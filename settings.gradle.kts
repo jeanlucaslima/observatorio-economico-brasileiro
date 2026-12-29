@@ -34,7 +34,7 @@ includeViaductApplication {
     modulePackagePrefix("observatorio")
 
     includeModule {
-        project(":")
-        modulePackageSuffix("smoke")
+        project(":tenants:catalog")
+        modulePackageSuffix("catalog")
     }
 }

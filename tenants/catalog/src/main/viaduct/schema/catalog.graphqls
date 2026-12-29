@@ -1,0 +1,226 @@
+extend type Query {
+  catalog: Catalog
+}
+
+"Discovery. Lists are ordered by ID and return at most `limit` entries (1 to 500)."
+type Catalog @namespaceType {
+  sources: [Source!] @resolver
+  datasets(publisherId: ID @idOf(type: "Source")): [Dataset!] @resolver
+  indicators(search: String, limit: Int! = 50): [Indicator!] @resolver
+  series(filter: SeriesFilter, limit: Int! = 50): [Series!] @resolver
+}
+
+input SeriesFilter {
+  indicatorId: ID @idOf(type: "Indicator")
+  datasetId: ID @idOf(type: "Dataset")
+  frequency: Frequency
+  "A series must match every entry."
+  dimensions: [DimensionFilter!]
+}
+
+input DimensionFilter {
+  dimension: String!
+  code: String!
+  "The code list that `code` belongs to. Omit to match any."
+  scheme: String
+}
+
+"An organization that produces or publishes data."
+type Source implements Node @resolver(isBatching: true) {
+  id: ID!
+  code: String
+  name: String
+  url: String
+  "Datasets this source publishes."
+  datasets: [Dataset!] @resolver
+}
+
+"A collection published by one source, with one access method and release process."
+type Dataset implements Node @resolver(isBatching: true) {
+  id: ID!
+  code: String
+  title: String
+  url: String
+  license: String
+  "Who publishes the dataset, which may differ from who produces its indicators."
+  publisher: Source
+  series(limit: Int! = 50): [Series!] @resolver
+}
+
+"What is measured, independent of who republishes it."
+type Indicator implements Node @resolver(isBatching: true) {
+  id: ID!
+  code: String
+  name: String
+  description: String
+  producer: Source
+  methodologies: [Methodology!]
+  series(limit: Int! = 50): [Series!] @resolver
+}
+
+type Methodology implements Node @resolver(isBatching: true) {
+  id: ID!
+  title: String
+  summary: String
+  url: String
+  effectiveFrom: Date
+  effectiveTo: Date
+}
+
+"One indicator, from one dataset, with fixed unit, frequency, transformation and dimensions."
+type Series implements Node @resolver(isBatching: true) {
+  id: ID!
+  "The publisher's own identifier."
+  externalCode: String
+  title: String
+  frequency: Frequency
+  transformation: Transformation
+  unit: Unit
+  dimensions: [SeriesDimension!]
+  indicator: Indicator
+  dataset: Dataset
+
+  """
+  Values for periods starting within `from` to `to`, both inclusive.
+
+  `asOf` returns what was known at the close of that day in Brazil. Omit it for everything known now.
+  `limit` accepts 1 to 10000.
+  """
+  observations(from: Date, to: Date, asOf: Date, limit: Int! = 1000): ObservationTable @resolver
+
+  "One period's value and history. Null if nothing was known about it at `asOf`."
+  observation(periodStart: Date!, startAt: DateTime, asOf: Date): Observation @resolver
+}
+
+type Unit {
+  code: String
+  name: String
+  symbol: String
+}
+
+"""
+One fixed coordinate of a series.
+
+The `geography` dimension always uses public codes: `iso-3166-1-alpha-2`, `ibge-uf` or `ibge-municipality`.
+"""
+type SeriesDimension {
+  dimension: String
+  scheme: String
+  code: String
+  label: String
+}
+
+"""
+Observations stored as columns.
+
+- Alignment: every column has exactly `count` entries, and entry i of each describes the same period.
+- Ordering: periods are distinct and ascending.
+- Truncation: `truncated` is true exactly when later matching periods were left out. The rows
+  returned are always the earliest matches.
+"""
+type ObservationTable {
+  count: Int!
+  truncated: Boolean!
+  asOf: Date
+  periodStarts: [Date!]!
+  periodEnds: [Date!]!
+  "Entries are null unless the period is sub-daily."
+  startTimes: [DateTime]!
+  "Entries are null exactly where the kind is MISSING."
+  values: [BigDecimal]!
+  kinds: [ValueKind!]!
+  stages: [ReleaseStage!]!
+  "When the returned revision, not the first one, became known."
+  knownFrom: [Date!]!
+}
+
+"The value of a series for one reference period, with the history known at the requested `asOf`."
+type Observation {
+  period: ReferencePeriod
+  value: BigDecimal
+  kind: ValueKind
+  stage: ReleaseStage
+  "The revision that `value`, `kind` and `stage` come from. Always the last of `revisions`."
+  revision: Revision
+  "Oldest first. Never includes revisions that became known after `asOf`."
+  revisions: [Revision!]
+}
+
+"An inclusive span of days. `startAt` and `endAt` are set only for sub-daily periods."
+type ReferencePeriod {
+  start: Date
+  end: Date
+  startAt: DateTime
+  endAt: DateTime
+}
+
+"One immutable recorded version of an observation."
+type Revision {
+  number: Int
+  value: BigDecimal
+  kind: ValueKind
+  stage: ReleaseStage
+  publishedOn: Date
+  "As reported by the source. Provenance only, unless `knownFromBasis` is SOURCE_MODIFIED."
+  sourceModifiedOn: Date
+  "The first day this revision can be shown to have been available."
+  knownFrom: Date
+  knownFromBasis: KnownFromBasis
+  methodology: Methodology
+  retrieval: Retrieval
+}
+
+"One fetch from a source, linked by hash to its unmodified raw snapshot."
+type Retrieval implements Node @resolver(isBatching: true) {
+  id: ID!
+  retrievedAt: DateTime
+  requestUrl: String
+  contentSha256: String
+  parserVersion: String
+  dataset: Dataset
+}
+
+enum KnownFromBasis {
+  PUBLISHED
+  "Used only for datasets documented to give modification dates this meaning."
+  SOURCE_MODIFIED
+  RETRIEVED
+}
+
+enum ValueKind {
+  "Measured, or in force, for a period that had ended or was current when retrieved."
+  OBSERVED
+  "Already decided and announced for a future period."
+  SCHEDULED
+  "A prediction."
+  FORECAST
+  "Inferred by the source instead of measured."
+  ESTIMATED
+  "The source reports the period without a value, or has withdrawn it."
+  MISSING
+}
+
+"Whether the source expects to revise a value. Independent of `ValueKind`."
+enum ReleaseStage {
+  UNSPECIFIED
+  PROVISIONAL
+  FINAL
+}
+
+enum Frequency {
+  HOURLY
+  DAILY
+  BUSINESS_DAILY
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+  IRREGULAR
+}
+
+enum Transformation {
+  NONE
+  CHANGE_ON_PREVIOUS_PERIOD
+  CHANGE_OVER_12_MONTHS
+  CHANGE_YEAR_TO_DATE
+}
