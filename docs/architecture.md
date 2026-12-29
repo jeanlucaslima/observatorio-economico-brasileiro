@@ -1,0 +1,67 @@
+# Architecture and domain model
+
+> Source-oriented ingestion, domain-oriented composition, unified execution.
+
+Everything runs in one JVM process. There is no server, database, scheduler or live connector.
+
+```
+command line / tests
+        │ GraphQL, in-process
+KnowledgeRuntime (Viaduct 3.0.0)
+  ├── tenants/economy ──GraphQL──▶ tenants/catalog
+  └── tenants/catalog ──▶ CatalogReader, ObservationReader   (knowledge)
+                                   ▲
+                          InMemoryKnowledgeStore             (memory-store)
+```
+
+## Projects
+
+| Project | Owns | Depends on |
+|---|---|---|
+| `knowledge` | Model, `asOf` and evidence rules, storage interfaces. Plain Kotlin. | Nothing |
+| `memory-store` | `InMemoryKnowledgeStore`, `SampleKnowledge` | `knowledge` |
+| `tenants/catalog` | The shared graph vocabulary, and the only access to storage | `knowledge`, Viaduct |
+| `tenants/economy` | Economic concepts and derived values | Viaduct only |
+| root | `KnowledgeRuntime` wiring, `Main`, GraphQL tests | All of the above |
+
+Tenants never depend on each other in Gradle. Viaduct merges their schemas, and Economy reads series
+by running a GraphQL query (`ObservationsQuery`). It names its canonical series by internal ID in
+`CanonicalSeries`.
+
+## Domain model
+
+| Concept | Meaning | Sample |
+|---|---|---|
+| Source | Organization that produces or publishes data | IBGE, BCB |
+| Dataset | Collection published by one source, with its own release process | SIDRA 1737, SGS |
+| Indicator | What is measured, whoever republishes it | IPCA |
+| Series | One indicator from one dataset, with fixed unit, frequency, transformation and dimensions | `ibge-sidra-1737-63` |
+| Observation | A series' value for one reference period | November 2026 |
+| Revision | One immutable version of an observation | 0.36, known from 2026-12-29 |
+| Retrieval | One fetched artifact, identified by content hash | One API response |
+| Evidence | What one retrieval establishes about one revision | See [temporal and evidence semantics](temporal-and-evidence.md) |
+
+- `Indicator.producer` and `Dataset.publisher` are separate because sources republish each other.
+- A different unit, frequency, transformation or dimension makes a new series. A different value,
+  kind or stage for the same period makes a new revision.
+- Datasets, indicators, series, units and dimensions are data, so adding them needs no schema change.
+- Geography uses ISO 3166-1 alpha-2, IBGE state or IBGE municipality codes. `Dimension` enforces this.
+- Observations, revisions and evidence have no global ID. They are reached through their series.
+
+## Bulk observations
+
+`Series.observations` returns columns, with these guarantees:
+
+- **Alignment:** every column has `count` entries, and entry *i* of each describes the same period.
+- **Ordering:** periods are distinct and ascending.
+- **Truncation:** `truncated` is true exactly when later matches were left out. The rows returned are
+  the earliest matches.
+
+`ObservationPage` enforces the ordering, and `SeriesObservationsResolver` builds every column from the
+same rows.
+
+## Ex post real interest rate
+
+`economy.exPostRealInterestRate` compounds the effective daily Selic over the 12 months ending with
+the given month and divides by 12-month IPCA. It returns a reason instead of a number when an input is
+unavailable, incomplete or not observed. `knownFrom` is the latest `knownFrom` among its inputs.
