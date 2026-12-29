@@ -1,0 +1,4 @@
+# Placeholder that proves the runtime works. Replace once the schema is agreed.
+extend type Query {
+  ping: String @resolver
+}

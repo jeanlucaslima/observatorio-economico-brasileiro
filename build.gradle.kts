@@ -1,0 +1,25 @@
+plugins {
+    kotlin("jvm") version "2.3.21"
+    id("com.google.devtools.ksp") version "2.3.7"
+    id("com.airbnb.viaduct.application-gradle-plugin")
+    id("com.airbnb.viaduct.module-gradle-plugin")
+    application
+}
+
+val viaductVersion: String by project
+
+dependencies {
+    implementation("com.airbnb.viaduct:api:$viaductVersion")
+    implementation("com.airbnb.viaduct:runtime:$viaductVersion")
+
+    // Viaduct does not bundle these two; the application must supply them.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
+    runtimeOnly("org.jetbrains.kotlin:kotlin-reflect:2.3.21")
+
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.17.3")
+    runtimeOnly("org.slf4j:slf4j-nop:2.0.16")
+}
+
+application {
+    mainClass.set("observatorio.MainKt")
+}
