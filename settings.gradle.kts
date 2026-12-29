@@ -37,4 +37,8 @@ includeViaductApplication {
         project(":tenants:catalog")
         modulePackageSuffix("catalog")
     }
+    includeModule {
+        project(":tenants:economy")
+        modulePackageSuffix("economy")
+    }
 }

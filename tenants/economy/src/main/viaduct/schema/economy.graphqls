@@ -1,0 +1,70 @@
+extend type Query {
+  economy: Economy
+}
+
+"Economic concepts, built from series in the catalog."
+type Economy @namespaceType {
+  policyRate: PolicyRate @resolver
+
+  "Null if the code is not a known consumer price index."
+  consumerPriceIndex(code: String! = "IPCA"): ConsumerPriceIndex @resolver
+
+  """
+  The real interest rate actually earned over the 12 months ending with the month containing `month`:
+  the effective Selic compounded daily, deflated by 12-month IPCA.
+
+  Uses only observed values known at the close of `asOf`. Not an ex ante rate, which would use
+  expected inflation.
+  """
+  exPostRealInterestRate(month: Date!, asOf: Date): ExPostRealInterestRate @resolver
+}
+
+"The Selic."
+type PolicyRate {
+  name: String
+  "The rate set by Copom, in percent per year. Includes scheduled future days."
+  target: Series
+  "The rate realized in the market, in percent per business day."
+  effective: Series
+}
+
+type ConsumerPriceIndex implements Node @resolver {
+  id: ID!
+  code: String
+  name: String
+  indicator: Indicator
+  monthlyChange: Series
+  twelveMonthChange: Series
+  indexLevel: Series
+}
+
+"Derived here, not published by a source. Either `realPercent` or `unavailableReason` is set."
+type ExPostRealInterestRate {
+  "The 12 months covered."
+  period: ReferencePeriod
+  asOf: Date
+  "Compounded effective Selic, rounded to 4 decimal places."
+  nominalPercent: BigDecimal
+  inflationPercent: BigDecimal
+  "Computed from unrounded inputs, then rounded to 4 decimal places."
+  realPercent: BigDecimal
+  "FINAL only if every input is final. PROVISIONAL if any input is."
+  stage: ReleaseStage
+  "The first day every input can be shown to have been available."
+  knownFrom: Date
+  unavailableReason: RealRateUnavailableReason
+  formula: String
+  inputs: [Series!]
+}
+
+enum RealRateUnavailableReason {
+  "No 12-month inflation was known for the month."
+  INFLATION_UNAVAILABLE
+  """
+  The daily rate has a gap longer than any run of Brazilian non-business days. Shorter gaps are not
+  detected, because the catalog has no business-day calendar yet.
+  """
+  INTEREST_INCOMPLETE
+  "An input is scheduled, forecast, estimated or missing."
+  INPUT_NOT_OBSERVED
+}
