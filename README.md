@@ -30,9 +30,11 @@ provenance. Sources and tenants need not match one to one: Economy already combi
 
 ## Rules
 
-- **`asOf` means the close of that day in Brazil.** A revision counts from its publication date if
-  known. A source's modification date counts only if the dataset is documented to give it that
-  meaning. Otherwise the revision counts from the day we retrieved it.
+- **`asOf` means the close of that day in Brazil.** A revision counts from its publication date only
+  with evidence that this exact version was public then. A source's modification date counts only if
+  the dataset is documented to give it that meaning. Otherwise the revision counts from the day we
+  first retrieved its value.
+- **Every fact cites evidence**: which retrieved artifact establishes it, and where to look in it.
 - **Revisions are immutable.** Record a new one when the value, kind or stage changes, including when
   a scheduled value is confirmed or a value is withdrawn.
 - **Kind and stage are separate.** Kind is observed, scheduled, forecast, estimated or missing. Stage

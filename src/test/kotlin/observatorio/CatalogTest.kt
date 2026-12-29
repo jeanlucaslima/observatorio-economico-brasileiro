@@ -9,6 +9,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import observatorio.knowledge.Dataset
 import observatorio.knowledge.Dimension
+import observatorio.knowledge.Evidence
+import observatorio.knowledge.EvidenceClaim
 import observatorio.knowledge.Frequency
 import observatorio.knowledge.GeographyScheme
 import observatorio.knowledge.Indicator
@@ -35,7 +37,7 @@ class CatalogTest {
             value kind stage
             revision { number value }
             revisions { number value kind stage publishedOn sourceModifiedOn knownFrom knownFromBasis
-              methodology { title } retrieval { contentSha256 dataset { code } } }
+              methodology { title } evidence { claim locator retrieval { contentSha256 dataset { code publisher { code } } } } }
           }
         } } }
         """,
@@ -93,8 +95,28 @@ class CatalogTest {
         assertEquals("2026-01-10", revision.at("publishedOn"))
         assertEquals("PUBLISHED", revision.at("knownFromBasis"))
         assertEquals("Method", revision.at("methodology", "title"))
-        assertEquals("abc", revision.at("retrieval", "contentSha256"))
-        assertEquals("REPUB", revision.at("retrieval", "dataset", "code"))
+
+        val evidence = revision.at("evidence") as List<*>
+        assertEquals(
+            listOf("OBSERVATION_VALUE" to "/0/v", "VERSION_AVAILABILITY" to "page=1", "METHODOLOGY" to null),
+            evidence.map { it.at("claim") to it.at("locator") },
+        )
+        assertEquals("abc", evidence.at(0, "retrieval", "contentSha256"))
+        assertEquals("REPUBLISHER", evidence.at(0, "retrieval", "dataset", "publisher", "code"))
+        assertEquals("PRODUCER", evidence.at(1, "retrieval", "dataset", "publisher", "code"))
+    }
+
+    @Test
+    fun `a publication date without version evidence is shown but not used for availability`() {
+        fun january4(asOf: String) = runtime.data(
+            """{ catalog { series(filter: { frequency: DAILY }) { observation(periodStart: "2026-01-04", asOf: "$asOf") {
+              value revision { publishedOn knownFrom knownFromBasis } } } } }""",
+        ).at("catalog", "series", 0, "observation")
+        assertNull(january4("2026-01-19"))
+        val revision = january4("2026-01-20").at("revision")
+        assertEquals("2026-01-05", revision.at("publishedOn"))
+        assertEquals("2026-01-20", revision.at("knownFrom"))
+        assertEquals("RETRIEVED", revision.at("knownFromBasis"))
     }
 
     @Test
@@ -107,13 +129,13 @@ class CatalogTest {
     @Test
     fun `columns stay aligned through missing and future values`() {
         val table = table("")
-        assertEquals(4, table.at("count"))
+        assertEquals(5, table.at("count"))
         assertEquals(false, table.at("truncated"))
         val columns = listOf("periodStarts", "periodEnds", "startTimes", "values", "kinds", "stages", "knownFrom")
-        columns.forEach { assertEquals(4, (table.at(it) as List<*>).size, it) }
-        assertEquals(listOf("2026-01-01", "2026-01-02", "2026-01-03", "2026-02-01"), table.at("periodStarts"))
-        assertEquals(listOf(BigDecimal("1.5"), BigDecimal("2.0"), null, BigDecimal("4.0")), table.at("values"))
-        assertEquals(listOf("OBSERVED", "OBSERVED", "MISSING", "SCHEDULED"), table.at("kinds"))
+        columns.forEach { assertEquals(5, (table.at(it) as List<*>).size, it) }
+        assertEquals(listOf("2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-02-01"), table.at("periodStarts"))
+        assertEquals(listOf(BigDecimal("1.5"), BigDecimal("2.0"), null, BigDecimal("3.0"), BigDecimal("4.0")), table.at("values"))
+        assertEquals(listOf("OBSERVED", "OBSERVED", "MISSING", "OBSERVED", "SCHEDULED"), table.at("kinds"))
     }
 
     @Test
@@ -121,7 +143,7 @@ class CatalogTest {
         val table = table("(limit: 3)")
         assertEquals(true, table.at("truncated"))
         assertEquals(listOf("2026-01-01", "2026-01-02", "2026-01-03"), table.at("periodStarts"))
-        assertEquals(false, table("(limit: 4)").at("truncated"))
+        assertEquals(false, table("(limit: 5)").at("truncated"))
     }
 
     @Test
@@ -142,7 +164,9 @@ class CatalogTest {
         val day: LocalDate = LocalDate.parse("2026-01-01")
 
         fun revision(period: ReferencePeriod, value: String?, kind: ValueKind = ValueKind.OBSERVED, series: String = "daily") =
-            RecordedRevision(series, period, value?.let(::BigDecimal), kind, retrievalId = "r")
+            RecordedRevision(series, period, value?.let(::BigDecimal), kind, listOf(Evidence("r", EvidenceClaim.OBSERVATION_VALUE, "/0/v")))
+
+        val release = Evidence("release", EvidenceClaim.VERSION_AVAILABILITY, "page=1")
 
         fun hour(hour: Int) = Instant.parse("2026-01-01T%02d:00:00Z".format(hour)).let {
             ReferencePeriod(day, day, it, it.plusSeconds(3600))
@@ -153,26 +177,51 @@ class CatalogTest {
 
         val data = KnowledgeData(
             sources = listOf(Source("p", "PRODUCER", "Producer"), Source("q", "REPUBLISHER", "Republisher")),
-            datasets = listOf(Dataset("d", "REPUB", "Republished", publisherId = "q")),
+            datasets = listOf(
+                Dataset("d", "REPUB", "Republished", publisherId = "q"),
+                Dataset("releases", "RELEASES", "Press releases", publisherId = "p"),
+            ),
             indicators = listOf(Indicator("i", "CPI", "Consumer prices", producerId = "p", methodologyIds = listOf("m"))),
             methodologies = listOf(Methodology("m", "Method")),
             series = listOf(
                 Series("daily", "1", "Daily", "i", "d", Frequency.DAILY, Transformation.NONE, percent, listOf(brazil)),
                 Series("hourly", "2", "Hourly", "i", "d", Frequency.HOURLY, Transformation.NONE, percent, listOf(brazil)),
             ),
-            retrievals = listOf(Retrieval("r", "d", Instant.parse("2026-01-20T12:00:00Z"), "https://example.org", "abc", "test")),
+            retrievals = listOf(
+                Retrieval("r", "d", Instant.parse("2026-01-20T12:00:00Z"), "https://example.org", "abc", "test"),
+                Retrieval("release", "releases", Instant.parse("2026-01-20T12:00:00Z"), "https://example.org", "def", "test"),
+            ),
             revisions = listOf(
                 revision(ReferencePeriod.day(LocalDate.parse("2026-02-01")), "4.0", ValueKind.SCHEDULED),
                 revision(ReferencePeriod.day(day.plusDays(2)), null, ValueKind.MISSING),
-                revision(ReferencePeriod.day(day.plusDays(1)), "2.0").copy(sourceModifiedOn = LocalDate.parse("2026-01-03")),
+                revision(ReferencePeriod.day(day.plusDays(3)), "3.0").copy(
+                    publishedOn = LocalDate.parse("2026-01-05"),
+                    evidence = listOf(
+                        Evidence("r", EvidenceClaim.OBSERVATION_VALUE),
+                        Evidence("release", EvidenceClaim.PUBLICATION_TIMING),
+                    ),
+                ),
+                revision(ReferencePeriod.day(day.plusDays(1)), "2.0").copy(
+                    sourceModifiedOn = LocalDate.parse("2026-01-03"),
+                    evidence = listOf(
+                        Evidence("r", EvidenceClaim.OBSERVATION_VALUE),
+                        Evidence("r", EvidenceClaim.MODIFICATION_TIMING),
+                    ),
+                ),
                 revision(ReferencePeriod.day(day), "1.5").copy(
                     stage = ReleaseStage.FINAL,
                     publishedOn = LocalDate.parse("2026-01-10"),
                     methodologyId = "m",
+                    evidence = listOf(
+                        Evidence("r", EvidenceClaim.OBSERVATION_VALUE, "/0/v"),
+                        release,
+                        Evidence("release", EvidenceClaim.METHODOLOGY),
+                    ),
                 ),
                 revision(ReferencePeriod.day(day), "1.0").copy(
                     stage = ReleaseStage.PROVISIONAL,
                     publishedOn = LocalDate.parse("2026-01-05"),
+                    evidence = listOf(Evidence("r", EvidenceClaim.OBSERVATION_VALUE), release),
                 ),
                 revision(hour(11), "11", series = "hourly"),
                 revision(hour(10), "10", series = "hourly"),

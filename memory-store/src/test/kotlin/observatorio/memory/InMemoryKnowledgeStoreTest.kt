@@ -12,6 +12,8 @@ import kotlinx.coroutines.runBlocking
 import observatorio.knowledge.Dataset
 import observatorio.knowledge.Dimension
 import observatorio.knowledge.DimensionFilter
+import observatorio.knowledge.Evidence
+import observatorio.knowledge.EvidenceClaim
 import observatorio.knowledge.Frequency
 import observatorio.knowledge.GeographyScheme
 import observatorio.knowledge.Indicator
@@ -32,7 +34,10 @@ class InMemoryKnowledgeStoreTest {
         period = ReferencePeriod.month(YearMonth.of(2026, month)),
         value = BigDecimal(value),
         kind = ValueKind.OBSERVED,
-        retrievalId = retrieval,
+        evidence = listOf(
+            Evidence(retrieval, EvidenceClaim.OBSERVATION_VALUE),
+            Evidence(retrieval, EvidenceClaim.VERSION_AVAILABILITY),
+        ),
         publishedOn = LocalDate.parse(publishedOn),
     )
 

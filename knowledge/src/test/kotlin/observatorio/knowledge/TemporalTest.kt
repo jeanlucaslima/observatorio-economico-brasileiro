@@ -12,20 +12,37 @@ import kotlin.test.assertNull
 class TemporalTest {
     private val retrievedAt = Instant.parse("2026-06-10T15:00:00Z")
 
+    private val dataset = Dataset("d", "D", "Dataset", "src")
+    private val value = Evidence("value", EvidenceClaim.OBSERVATION_VALUE)
+
     private fun revision(
         value: String? = "1.0",
         kind: ValueKind = ValueKind.OBSERVED,
         publishedOn: String? = null,
+        publicationClaim: EvidenceClaim = EvidenceClaim.VERSION_AVAILABILITY,
         modifiedOn: String? = null,
     ) = RecordedRevision(
         seriesId = "s",
         period = ReferencePeriod.month(YearMonth.of(2026, 1)),
         value = value?.let(::BigDecimal),
         kind = kind,
-        retrievalId = "r",
+        evidence = listOfNotNull(
+            this.value,
+            publishedOn?.let { Evidence("other", publicationClaim) },
+            modifiedOn?.let { Evidence("other", EvidenceClaim.MODIFICATION_TIMING) },
+        ),
         publishedOn = publishedOn?.let(LocalDate::parse),
         sourceModifiedOn = modifiedOn?.let(LocalDate::parse),
     )
+
+    private fun RecordedRevision.date(
+        valueRetrievedAt: String = "2026-06-10T15:00:00Z",
+        otherRetrievedAt: String = "2026-06-10T15:00:00Z",
+        valueDataset: String = "d",
+    ) = dateRevision(this, dataset) { id ->
+        val (at, from) = if (id == "other") otherRetrievedAt to "calendar" else valueRetrievedAt to valueDataset
+        Retrieval(id, from, Instant.parse(at), "https://example.org", "00", "test")
+    }
 
     private fun dated(value: String, knownFrom: String, retrieved: Instant = retrievedAt) =
         DatedRevision(revision(value), retrieved, Availability(LocalDate.parse(knownFrom), KnownFromBasis.PUBLISHED))
@@ -48,7 +65,7 @@ class TemporalTest {
     }
 
     @Test
-    fun `a publication date wins over every other date`() {
+    fun `a publication date proven for this version wins over every other date`() {
         val availability = availabilityOf(
             revision(publishedOn = "2026-02-09", modifiedOn = "2026-03-01"),
             retrievedAt,
@@ -99,18 +116,77 @@ class TemporalTest {
     }
 
     @Test
-    fun `a future period can be scheduled or forecast but not observed`() {
-        val earlier = Instant.parse("2026-01-15T12:00:00Z")
-        requireConsistent(revision(kind = ValueKind.SCHEDULED), earlier)
-        requireConsistent(revision(kind = ValueKind.FORECAST), earlier)
-        assertFailsWith<IllegalArgumentException> { requireConsistent(revision(), earlier) }
+    fun `a period's publication date does not show which version was published`() {
+        val calendarOnly = revision(publishedOn = "2026-02-09", publicationClaim = EvidenceClaim.PUBLICATION_TIMING)
+        assertEquals(Availability(LocalDate.parse("2026-06-10"), KnownFromBasis.RETRIEVED), calendarOnly.date().availability)
+
+        val datedRelease = revision(publishedOn = "2026-02-09")
+        assertEquals(Availability(LocalDate.parse("2026-02-09"), KnownFromBasis.PUBLISHED), datedRelease.date().availability)
     }
 
     @Test
-    fun `a revision cannot be published after it was retrieved`() {
-        assertFailsWith<IllegalArgumentException> {
-            requireConsistent(revision(publishedOn = "2026-06-11"), retrievedAt)
+    fun `a policy decision does not establish availability`() {
+        val decided = revision().let { it.copy(evidence = it.evidence + Evidence("other", EvidenceClaim.POLICY_DECISION)) }
+        assertEquals(KnownFromBasis.RETRIEVED, decided.date().availability.basis)
+    }
+
+    @Test
+    fun `availability falls back to the value's retrieval, not to other evidence`() {
+        val dated = revision(modifiedOn = "2026-02-09")
+            .date(valueRetrievedAt = "2026-06-10T15:00:00Z", otherRetrievedAt = "2026-03-01T15:00:00Z")
+        assertEquals(LocalDate.parse("2026-06-10"), dated.availability.knownFrom)
+    }
+
+    @Test
+    fun `a value confirmed twice counts from its first retrieval`() {
+        val confirmed = revision().copy(
+            evidence = listOf(value.copy(retrievalId = "later"), value.copy(retrievalId = "first")),
+        )
+        val dated = dateRevision(confirmed, dataset) { id ->
+            val at = if (id == "first") "2026-03-01T15:00:00Z" else "2026-06-10T15:00:00Z"
+            Retrieval(id, "d", Instant.parse(at), "https://example.org", "00", "test")
         }
+        assertEquals(LocalDate.parse("2026-03-01"), dated.availability.knownFrom)
+    }
+
+    @Test
+    fun `every recorded fact needs its own evidence`() {
+        val full = revision(publishedOn = "2026-02-09", modifiedOn = "2026-02-09")
+        fun without(claim: EvidenceClaim) = full.evidence.filterNot { it.claim == claim }
+        listOf(EvidenceClaim.OBSERVATION_VALUE, EvidenceClaim.VERSION_AVAILABILITY, EvidenceClaim.MODIFICATION_TIMING)
+            .forEach { claim ->
+                assertFailsWith<IllegalArgumentException>(claim.name) { full.copy(evidence = without(claim)) }
+            }
+        assertFailsWith<IllegalArgumentException> { full.copy(publishedOn = null) }
+        assertFailsWith<IllegalArgumentException> { full.copy(methodologyId = "m") }
+        assertFailsWith<IllegalArgumentException> { full.copy(evidence = full.evidence + value) }
+        assertFailsWith<IllegalArgumentException> { Evidence("value", EvidenceClaim.OBSERVATION_VALUE, " ") }
+    }
+
+    @Test
+    fun `a planned release date is not evidence of publication`() {
+        val planned = revision(publishedOn = "2026-02-09", publicationClaim = EvidenceClaim.PUBLICATION_TIMING)
+        assertFailsWith<IllegalArgumentException> { planned.date(otherRetrievedAt = "2026-01-05T15:00:00Z") }
+    }
+
+    @Test
+    fun `the value must come from the series' own dataset, other evidence need not`() {
+        revision(publishedOn = "2026-02-09").date()
+        assertFailsWith<IllegalArgumentException> { revision().date(valueDataset = "elsewhere") }
+    }
+
+    @Test
+    fun `a future period can be scheduled or forecast but not observed`() {
+        val early = "2026-01-15T12:00:00Z"
+        revision(kind = ValueKind.SCHEDULED).date(early)
+        revision(kind = ValueKind.FORECAST).date(early)
+        assertFailsWith<IllegalArgumentException> { revision().date(early) }
+        assertFailsWith<IllegalArgumentException>("announced in advance") { revision(publishedOn = "2026-01-15").date() }
+    }
+
+    @Test
+    fun `a value cannot be retrieved before it was available`() {
+        assertFailsWith<IllegalArgumentException> { revision(publishedOn = "2026-06-10").date("2026-06-09T15:00:00Z") }
     }
 
     @Test

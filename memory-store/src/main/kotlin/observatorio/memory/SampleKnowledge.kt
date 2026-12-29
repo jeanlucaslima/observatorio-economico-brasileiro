@@ -6,6 +6,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 import observatorio.knowledge.Dataset
 import observatorio.knowledge.Dimension
+import observatorio.knowledge.Evidence
+import observatorio.knowledge.EvidenceClaim
 import observatorio.knowledge.Frequency
 import observatorio.knowledge.GeographyScheme
 import observatorio.knowledge.Indicator
@@ -23,7 +25,6 @@ import observatorio.knowledge.knowledgeDate
  * Real Selic and IPCA values captured once from BCB and IBGE on 2026-12-29, December 2025 onwards.
  *
  * Neither source states when a value was first published, so all of it is known only from that day.
- * IBGE's modification dates came from its separate `/agregados/1737/periodos` endpoint.
  */
 object SampleKnowledge {
     private const val PARSER = "manual-sample-1"
@@ -82,6 +83,11 @@ object SampleKnowledge {
                     "https://apisidra.ibge.gov.br/values/t/1737/n1/all/v/63,2265,2266/p/last%2013",
                     "72653d8e5c5a0ea5b472414b6db3a02ddb827321471e996f722cfee0c8831851", PARSER,
                 ),
+                Retrieval(
+                    "sample-ibge-sidra-1737-periods", "ibge-sidra-1737", Instant.parse("2026-12-29T23:34:14Z"),
+                    "https://servicodados.ibge.gov.br/api/v3/agregados/1737/periodos",
+                    "3877527545b9eb4ca486763a5191b814779bc8697a83176e358b27531af49dfd", PARSER,
+                ),
             ),
             revisions = selic("bcb-sgs-11") + selic("bcb-sgs-432") + ipcaRevisions(),
         )
@@ -93,7 +99,7 @@ object SampleKnowledge {
             Frequency.MONTHLY, transformation, unit, brazil,
         )
 
-    private fun selic(seriesId: String) = rows(seriesId).map { (date, value) ->
+    private fun selic(seriesId: String) = rows(seriesId).mapIndexed { index, (date, value) ->
         val day = LocalDate.parse(date)
         RecordedRevision(
             seriesId = seriesId,
@@ -101,17 +107,22 @@ object SampleKnowledge {
             value = BigDecimal(value),
             // BCB lists the target up to the next Copom decision, so later days are decided, not observed.
             kind = if (day > retrievedAt.knowledgeDate()) ValueKind.SCHEDULED else ValueKind.OBSERVED,
-            retrievalId = "sample-$seriesId",
+            evidence = listOf(Evidence("sample-$seriesId", EvidenceClaim.OBSERVATION_VALUE, "/$index/valor")),
         )
     }
 
-    private fun ipcaRevisions() = rows("ibge-sidra-1737").map { (variable, month, value, modified) ->
+    private fun ipcaRevisions() = rows("ibge-sidra-1737").map { row ->
+        val (variable, month, value, modified, valueLocator) = row
+        val modifiedLocator = row[5]
         RecordedRevision(
             seriesId = "ibge-sidra-1737-$variable",
             period = ReferencePeriod.month(YearMonth.parse(month)),
             value = BigDecimal(value),
             kind = ValueKind.OBSERVED,
-            retrievalId = "sample-ibge-sidra-1737",
+            evidence = listOf(
+                Evidence("sample-ibge-sidra-1737", EvidenceClaim.OBSERVATION_VALUE, valueLocator),
+                Evidence("sample-ibge-sidra-1737-periods", EvidenceClaim.MODIFICATION_TIMING, modifiedLocator),
+            ),
             sourceModifiedOn = LocalDate.parse(modified),
         )
     }

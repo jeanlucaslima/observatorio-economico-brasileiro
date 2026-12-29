@@ -5,6 +5,8 @@ import observatorio.knowledge.ObservationQuery
 import observatorio.knowledge.ObservationReader
 import observatorio.knowledge.Revision as KnownRevision
 import viaduct.api.context.ResolverExecutionContext
+import viaduct.api.grts.Evidence
+import viaduct.api.grts.EvidenceClaim
 import viaduct.api.grts.KnownFromBasis
 import viaduct.api.grts.Methodology
 import viaduct.api.grts.Observation
@@ -84,5 +86,13 @@ private fun KnownRevision.toGraph(ctx: ResolverExecutionContext<*>): Revision =
         .knownFrom(availability.knownFrom)
         .knownFromBasis(KnownFromBasis.valueOf(availability.basis.name))
         .methodology(recorded.methodologyId?.let { ctx.ref(ctx.globalIDFor(Methodology.Reflection, it)) })
-        .retrieval(ctx.ref(ctx.globalIDFor(Retrieval.Reflection, recorded.retrievalId)))
+        .evidence(
+            recorded.evidence.map {
+                Evidence.Builder(ctx)
+                    .claim(EvidenceClaim.valueOf(it.claim.name))
+                    .locator(it.locator)
+                    .retrieval(ctx.ref(ctx.globalIDFor(Retrieval.Reflection, it.retrievalId)))
+                    .build()
+            },
+        )
         .build()

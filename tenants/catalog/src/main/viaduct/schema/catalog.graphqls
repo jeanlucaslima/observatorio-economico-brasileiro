@@ -160,6 +160,10 @@ type Revision {
   value: BigDecimal
   kind: ValueKind
   stage: ReleaseStage
+  """
+  When the source published something for this period. That may have been an earlier version, so this
+  is provenance only, unless `knownFromBasis` is PUBLISHED.
+  """
   publishedOn: Date
   "As reported by the source. Provenance only, unless `knownFromBasis` is SOURCE_MODIFIED."
   sourceModifiedOn: Date
@@ -167,7 +171,31 @@ type Revision {
   knownFrom: Date
   knownFromBasis: KnownFromBasis
   methodology: Methodology
+  "Always includes OBSERVATION_VALUE evidence. May cite artifacts we retrieved after `asOf`."
+  evidence: [Evidence!]
+}
+
+"One thing that one retrieved artifact establishes about a revision."
+type Evidence {
+  claim: EvidenceClaim
+  "Where to look in the artifact: a JSON Pointer for JSON, or a URL fragment such as `page=3`."
+  locator: String
   retrieval: Retrieval
+}
+
+enum EvidenceClaim {
+  "The source gave this value, or gave no value, for this period."
+  OBSERVATION_VALUE
+  "The source published something for this period on `publishedOn`. Not which version it was."
+  PUBLICATION_TIMING
+  "This exact version was public on `publishedOn`."
+  VERSION_AVAILABILITY
+  "The source reports `sourceModifiedOn` for this period."
+  MODIFICATION_TIMING
+  "This version was produced with `methodology`."
+  METHODOLOGY
+  "A decision by an authority set this value. Says nothing about availability."
+  POLICY_DECISION
 }
 
 "One fetch from a source, linked by hash to its unmodified raw snapshot."
@@ -181,9 +209,11 @@ type Retrieval implements Node @resolver(isBatching: true) {
 }
 
 enum KnownFromBasis {
+  "Used only with VERSION_AVAILABILITY evidence."
   PUBLISHED
   "Used only for datasets documented to give modification dates this meaning."
   SOURCE_MODIFIED
+  "When we first retrieved the value."
   RETRIEVED
 }
 

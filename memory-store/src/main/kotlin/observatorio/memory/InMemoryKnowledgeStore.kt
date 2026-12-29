@@ -18,9 +18,8 @@ import observatorio.knowledge.Retrieval
 import observatorio.knowledge.Series
 import observatorio.knowledge.SeriesFilter
 import observatorio.knowledge.Source
-import observatorio.knowledge.availabilityOf
+import observatorio.knowledge.dateRevision
 import observatorio.knowledge.observationAsOf
-import observatorio.knowledge.requireConsistent
 
 data class KnowledgeData(
     val sources: List<Source> = emptyList(),
@@ -65,14 +64,8 @@ class InMemoryKnowledgeStore(data: KnowledgeData) : CatalogReader, ObservationRe
     }
 
     private fun date(revision: RecordedRevision, datasetId: String): DatedRevision {
-        val retrieval = retrievals.require("retrieval", revision.retrievalId)
-        require(retrieval.datasetId == datasetId) {
-            "${revision.seriesId} belongs to $datasetId but was retrieved from ${retrieval.datasetId}"
-        }
         revision.methodologyId?.let { methodologies.require("methodology", it) }
-        requireConsistent(revision, retrieval.retrievedAt)
-        val meaning = datasets.getValue(datasetId).modificationDateMeaning
-        return DatedRevision(revision, retrieval.retrievedAt, availabilityOf(revision, retrieval.retrievedAt, meaning))
+        return dateRevision(revision, datasets.getValue(datasetId)) { retrievals.require("retrieval", it) }
     }
 
     override suspend fun sources() = sources.values.toList()

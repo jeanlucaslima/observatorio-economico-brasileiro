@@ -4,6 +4,8 @@ import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
+import observatorio.knowledge.Evidence
+import observatorio.knowledge.EvidenceClaim
 import observatorio.knowledge.KnownFromBasis
 import observatorio.knowledge.ObservationQuery
 import observatorio.knowledge.ValueKind
@@ -21,6 +23,18 @@ class SampleKnowledgeTest {
         assertEquals(LocalDate.parse("2026-12-29"), byKind.getValue(ValueKind.OBSERVED).last().period.start)
         assertEquals(LocalDate.parse("2026-12-30"), byKind.getValue(ValueKind.SCHEDULED).first().period.start)
         assertEquals(LocalDate.parse("2027-01-27"), byKind.getValue(ValueKind.SCHEDULED).last().period.start)
+    }
+
+    @Test
+    fun `IPCA revisions cite both IBGE artifacts and where to look in them`() {
+        val november = observations("ibge-sidra-1737-63").last().current.recorded
+        assertEquals(
+            listOf(
+                Evidence("sample-ibge-sidra-1737", EvidenceClaim.OBSERVATION_VALUE, "/13/V"),
+                Evidence("sample-ibge-sidra-1737-periods", EvidenceClaim.MODIFICATION_TIMING, "/563/modificacao"),
+            ),
+            november.evidence,
+        )
     }
 
     @Test

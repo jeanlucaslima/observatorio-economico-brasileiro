@@ -5,6 +5,8 @@ import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import observatorio.knowledge.Evidence
+import observatorio.knowledge.EvidenceClaim
 import observatorio.knowledge.RecordedRevision
 import observatorio.knowledge.ReleaseStage
 import observatorio.knowledge.ValueKind
@@ -107,12 +109,19 @@ class EconomyTest {
     /** Synthetic history: sample Selic as if published daily, with the given 12-month inflation revisions. */
     private fun published(vararg inflation: RecordedRevision): KnowledgeData {
         val selic = SampleKnowledge.data.revisions.filter { it.seriesId == "bcb-sgs-11" }
-            .map { it.copy(publishedOn = it.period.start, stage = ReleaseStage.FINAL) }
+            .map { it.publishedAs(it.period.start, ReleaseStage.FINAL) }
         return SampleKnowledge.data.copy(revisions = selic + inflation)
     }
 
     private fun inflation(value: String, publishedOn: String, stage: ReleaseStage) =
         SampleKnowledge.data.revisions
             .single { it.seriesId == "ibge-sidra-1737-2265" && it.period.start == LocalDate.parse("2026-11-01") }
-            .copy(value = BigDecimal(value), publishedOn = LocalDate.parse(publishedOn), stage = stage)
+            .copy(value = BigDecimal(value))
+            .publishedAs(LocalDate.parse(publishedOn), stage)
+
+    private fun RecordedRevision.publishedAs(date: LocalDate, stage: ReleaseStage) = copy(
+        publishedOn = date,
+        stage = stage,
+        evidence = evidence + Evidence(evidence.first().retrievalId, EvidenceClaim.VERSION_AVAILABILITY),
+    )
 }
