@@ -5,6 +5,8 @@ pluginManagement {
         mavenCentral()
     }
     plugins {
+        kotlin("jvm") version "2.3.21"
+        id("com.google.devtools.ksp") version "2.3.7"
         id("com.airbnb.viaduct.settings-gradle-plugin") version viaductVersion
         id("com.airbnb.viaduct.application-gradle-plugin") version viaductVersion
         id("com.airbnb.viaduct.module-gradle-plugin") version viaductVersion
@@ -22,6 +24,9 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "observatorio-economico-brasil"
+
+// Plain Kotlin: no Viaduct, no database.
+include(":knowledge")
 
 includeViaductApplication {
     project(":")

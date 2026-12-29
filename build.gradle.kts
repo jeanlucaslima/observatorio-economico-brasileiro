@@ -1,6 +1,6 @@
 plugins {
-    kotlin("jvm") version "2.3.21"
-    id("com.google.devtools.ksp") version "2.3.7"
+    kotlin("jvm")
+    id("com.google.devtools.ksp")
     id("com.airbnb.viaduct.application-gradle-plugin")
     id("com.airbnb.viaduct.module-gradle-plugin")
     application
