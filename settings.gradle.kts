@@ -27,6 +27,7 @@ rootProject.name = "observatorio-economico-brasil"
 
 // Plain Kotlin: no Viaduct, no database.
 include(":knowledge")
+include(":memory-store")
 
 includeViaductApplication {
     project(":")
