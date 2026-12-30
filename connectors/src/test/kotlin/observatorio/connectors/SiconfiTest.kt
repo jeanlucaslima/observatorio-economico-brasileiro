@@ -175,7 +175,9 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
     @Test
     fun `the states' accounts are ingested by name only, never by a run that names nothing`() {
         val portfolio = Portfolio()
-        assertEquals(portfolio.series.filter { it.datasetId == "stn-siconfi-dca" }.map { it.id }.toSet(), portfolio.onRequest)
-        assertEquals(567, portfolio.onRequest.size)
+        // Other publishers have series on request too.
+        val accounts = portfolio.series.filter { it.datasetId == "stn-siconfi-dca" }.map { it.id }.toSet()
+        assertEquals(accounts, portfolio.onRequest.filterTo(mutableSetOf()) { it.startsWith("stn-siconfi-") })
+        assertEquals(567, accounts.size)
     }
 }
