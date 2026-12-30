@@ -32,6 +32,7 @@ include(":ingestion")
 // Implementations of the storage interfaces.
 include(":memory-store")
 include(":artifact-store")
+include(":postgres-store")
 
 includeViaductApplication {
     project(":")

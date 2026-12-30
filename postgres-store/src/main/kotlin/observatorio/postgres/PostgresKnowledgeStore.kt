@@ -1,0 +1,710 @@
+package observatorio.postgres
+
+import java.math.BigDecimal
+import java.sql.Connection
+import java.sql.Date
+import java.sql.ResultSet
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import javax.sql.DataSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import observatorio.ingestion.Attempt
+import observatorio.ingestion.AttemptOutcome
+import observatorio.ingestion.BatchContext
+import observatorio.ingestion.CatalogEntries
+import observatorio.ingestion.CommitResult
+import observatorio.ingestion.Execution
+import observatorio.ingestion.ExecutionOutcome
+import observatorio.ingestion.IngestionStore
+import observatorio.ingestion.PublicationBatch
+import observatorio.ingestion.Recorded
+import observatorio.ingestion.RetrievalGroup
+import observatorio.ingestion.citedRetrievals
+import observatorio.ingestion.citedRevisions
+import observatorio.ingestion.nextRecordedAt
+import observatorio.ingestion.requireSameSeries
+import observatorio.ingestion.validate
+import observatorio.knowledge.ArtifactPointer
+import observatorio.knowledge.Check
+import observatorio.knowledge.CheckEntry
+import observatorio.knowledge.Commit
+import observatorio.knowledge.Dataset
+import observatorio.knowledge.DatasetInterpretationEntry
+import observatorio.knowledge.Dimension
+import observatorio.knowledge.Distribution
+import observatorio.knowledge.Evidence
+import observatorio.knowledge.EvidenceClaim
+import observatorio.knowledge.EvidenceEntry
+import observatorio.knowledge.Finding
+import observatorio.knowledge.Frequency
+import observatorio.knowledge.Indicator
+import observatorio.knowledge.Interpreter
+import observatorio.knowledge.MeasurementUnit
+import observatorio.knowledge.Methodology
+import observatorio.knowledge.MissingReason
+import observatorio.knowledge.ModificationDateMeaning
+import observatorio.knowledge.Observation
+import observatorio.knowledge.ObservationLog
+import observatorio.knowledge.ObservationPage
+import observatorio.knowledge.ObservationQuery
+import observatorio.knowledge.PublicationNotice
+import observatorio.knowledge.QualityDimension
+import observatorio.knowledge.QuarantinedRecord
+import observatorio.knowledge.RecordedRevision
+import observatorio.knowledge.ReferencePeriod
+import observatorio.knowledge.ReleaseStage
+import observatorio.knowledge.Retrieval
+import observatorio.knowledge.RetractionEntry
+import observatorio.knowledge.RevisionEntry
+import observatorio.knowledge.Series
+import observatorio.knowledge.SeriesFilter
+import observatorio.knowledge.Severity
+import observatorio.knowledge.Source
+import observatorio.knowledge.Transformation
+import observatorio.knowledge.ValueKind
+import observatorio.knowledge.observation
+import org.postgresql.ds.PGSimpleDataSource
+
+private const val COMMIT_COLUMNS =
+    "c.id commit_id, c.sequence commit_sequence, c.recorded_at, c.service_id, c.parser_version, c.execution_id"
+
+/** Marks a period that is not sub-daily, because primary key columns cannot be null. */
+private val NO_START = OffsetDateTime.MIN
+
+/**
+ * Keeps everything in one PostgreSQL schema.
+ *
+ * SQL only selects log entries. What they mean is decided by the same Kotlin rules as in every store.
+ */
+class PostgresKnowledgeStore private constructor(private val dataSource: DataSource) : IngestionStore {
+    companion object {
+        /** Migrates [schema] if needed and opens it. [url] is a JDBC URL without a `currentSchema`. */
+        fun open(url: String, schema: String = "knowledge"): PostgresKnowledgeStore {
+            fun source() = PGSimpleDataSource().apply { setURL(url) }
+            Migrations.run(source(), schema)
+            return PostgresKnowledgeStore(source().apply { currentSchema = schema })
+        }
+    }
+
+    /** One transaction on one snapshot. */
+    private suspend fun <T> read(block: Connection.() -> T): T = transaction(Connection.TRANSACTION_REPEATABLE_READ, true, block)
+
+    private suspend fun <T> write(block: Connection.() -> T): T = transaction(Connection.TRANSACTION_READ_COMMITTED, false, block)
+
+    private suspend fun <T> transaction(isolation: Int, readOnly: Boolean, block: Connection.() -> T): T =
+        withContext(Dispatchers.IO) {
+            dataSource.connection.use { connection ->
+                connection.transactionIsolation = isolation
+                connection.isReadOnly = readOnly
+                connection.autoCommit = false
+                // Closing without a commit rolls back.
+                connection.block().also { connection.commit() }
+            }
+        }
+
+    // Catalog
+
+    override suspend fun register(entries: CatalogEntries) = write {
+        query("SELECT pg_advisory_xact_lock(hashtext(current_schema() || ':catalog'))") {}
+        fun <T> unique(kind: String, items: List<T>, id: (T) -> String) =
+            require(items.distinctBy(id).size == items.size) { "Duplicate $kind IDs" }
+        unique("source", entries.sources) { it.id }
+        unique("dataset", entries.datasets) { it.id }
+        unique("distribution", entries.distributions) { it.id }
+        unique("indicator", entries.indicators) { it.id }
+        unique("methodology", entries.methodologies) { it.id }
+        unique("series", entries.series) { it.id }
+
+        entries.sources.forEach {
+            update(
+                "INSERT INTO sources VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET code = excluded.code, " +
+                    "name = excluded.name, url = excluded.url",
+                it.id, it.code, it.name, it.url,
+            )
+        }
+        entries.datasets.forEach {
+            exists("sources", "source", it.publisherId)
+            val updated = update(
+                "INSERT INTO datasets VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET code = excluded.code, " +
+                    "title = excluded.title, url = excluded.url, license = excluded.license " +
+                    "WHERE datasets.publisher_id = excluded.publisher_id",
+                it.id, it.code, it.title, it.publisherId, it.url, it.license,
+            )
+            require(updated == 1) { "Dataset '${it.id}' cannot change publisher" }
+        }
+        entries.distributions.forEach {
+            exists("datasets", "dataset", it.datasetId)
+            val updated = update(
+                "INSERT INTO distributions VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, " +
+                    "url = excluded.url WHERE distributions.dataset_id = excluded.dataset_id",
+                it.id, it.datasetId, it.title, it.url,
+            )
+            require(updated == 1) { "Distribution '${it.id}' cannot change dataset" }
+        }
+        entries.methodologies.forEach {
+            update(
+                "INSERT INTO methodologies VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, " +
+                    "summary = excluded.summary, url = excluded.url, effective_from = excluded.effective_from, " +
+                    "effective_to = excluded.effective_to",
+                it.id, it.title, it.summary, it.url, it.effectiveFrom, it.effectiveTo,
+            )
+        }
+        entries.indicators.forEach { indicator ->
+            exists("sources", "source", indicator.producerId)
+            val updated = update(
+                "INSERT INTO indicators VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET code = excluded.code, " +
+                    "name = excluded.name, description = excluded.description " +
+                    "WHERE indicators.producer_id = excluded.producer_id",
+                indicator.id, indicator.code, indicator.name, indicator.producerId, indicator.description,
+            )
+            require(updated == 1) { "Indicator '${indicator.id}' cannot change producer" }
+            indicator.methodologyIds.forEach { exists("methodologies", "methodology", it) }
+            update("DELETE FROM indicator_methodologies WHERE indicator_id = ?", indicator.id)
+            insert(
+                "indicator_methodologies", "indicator_id, position, methodology_id",
+                indicator.methodologyIds.mapIndexed { i, id -> listOf(indicator.id, i, id) },
+            )
+        }
+        val existing = findSeries("s.id = ANY (?)", texts(entries.series.map { it.id })).associateBy { it.id }
+        entries.series.forEach { new ->
+            exists("indicators", "indicator", new.indicatorId)
+            exists("datasets", "dataset", new.datasetId)
+            existing[new.id]?.let { requireSameSeries(it, new) }
+            update(
+                "INSERT INTO series VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET " +
+                    "title = excluded.title, unit_name = excluded.unit_name, unit_symbol = excluded.unit_symbol",
+                new.id, new.externalCode, new.title, new.indicatorId, new.datasetId, new.frequency, new.transformation,
+                new.unit.code, new.unit.name, new.unit.symbol,
+            )
+            update("DELETE FROM series_dimensions WHERE series_id = ?", new.id)
+            insert(
+                "series_dimensions", "series_id, position, dimension, scheme, code, label",
+                new.dimensions.mapIndexed { i, it -> listOf(new.id, i, it.dimension, it.scheme, it.code, it.label) },
+            )
+        }
+    }
+
+    private fun Connection.exists(table: String, kind: String, id: String) =
+        require(query("SELECT 1 FROM $table WHERE id = ?", id) {}.isNotEmpty()) { "Unknown $kind '$id'" }
+
+    override suspend fun sources() = read { query("SELECT * FROM sources ORDER BY id COLLATE \"C\"", read = ::source) }
+
+    override suspend fun datasets(publisherId: String?) = read {
+        query("SELECT * FROM datasets WHERE ?::text IS NULL OR publisher_id = ? ORDER BY id COLLATE \"C\"", publisherId, publisherId, read = ::dataset)
+    }
+
+    override suspend fun indicators(search: String?, limit: Int) = read {
+        val pattern = search?.replace("\\", "\\\\")?.replace("%", "\\%")?.replace("_", "\\_")?.let { "%$it%" }
+        findIndicators("?::text IS NULL OR i.code ILIKE ? OR i.name ILIKE ? OR i.description ILIKE ?", limit, pattern, pattern, pattern, pattern)
+    }
+
+    override suspend fun series(filter: SeriesFilter, limit: Int) = read {
+        val conditions = mutableListOf("true")
+        val parameters = mutableListOf<Any?>()
+        fun add(condition: String, vararg values: Any?) {
+            conditions += condition
+            parameters.addAll(values)
+        }
+        filter.indicatorId?.let { add("s.indicator_id = ?", it) }
+        filter.datasetId?.let { add("s.dataset_id = ?", it) }
+        filter.frequency?.let { add("s.frequency = ?", it) }
+        filter.dimensions.forEach {
+            add(
+                "EXISTS (SELECT 1 FROM series_dimensions d WHERE d.series_id = s.id AND d.dimension = ? AND d.code = ? " +
+                    "AND (?::text IS NULL OR d.scheme = ?))",
+                it.dimension, it.code, it.scheme, it.scheme,
+            )
+        }
+        findSeries(conditions.joinToString(" AND "), *parameters.toTypedArray(), limit = limit)
+    }
+
+    override suspend fun sourcesById(ids: Set<String>) =
+        read { query("SELECT * FROM sources WHERE id = ANY (?)", texts(ids), read = ::source) }.associateBy { it.id }
+
+    override suspend fun datasetsById(ids: Set<String>) =
+        read { query("SELECT * FROM datasets WHERE id = ANY (?)", texts(ids), read = ::dataset) }.associateBy { it.id }
+
+    override suspend fun distributionsById(ids: Set<String>) = read {
+        query("SELECT * FROM distributions WHERE id = ANY (?)", texts(ids)) {
+            Distribution(it.text("id"), it.text("dataset_id"), it.text("title"), it.textOrNull("url"))
+        }
+    }.associateBy { it.id }
+
+    override suspend fun indicatorsById(ids: Set<String>) =
+        read { findIndicators("i.id = ANY (?)", Int.MAX_VALUE, texts(ids)) }.associateBy { it.id }
+
+    override suspend fun methodologiesById(ids: Set<String>) = read {
+        query("SELECT * FROM methodologies WHERE id = ANY (?)", texts(ids)) {
+            Methodology(
+                it.text("id"), it.text("title"), it.textOrNull("summary"), it.textOrNull("url"),
+                it.dateOrNull("effective_from"), it.dateOrNull("effective_to"),
+            )
+        }
+    }.associateBy { it.id }
+
+    override suspend fun seriesById(ids: Set<String>) = read { findSeries("s.id = ANY (?)", texts(ids)) }.associateBy { it.id }
+
+    override suspend fun retrievalsById(ids: Set<String>) = read { findRetrievals(ids) }
+
+    private fun Connection.findIndicators(condition: String, limit: Int, vararg parameters: Any?): List<Indicator> = query(
+        "SELECT i.*, ARRAY(SELECT methodology_id FROM indicator_methodologies m WHERE m.indicator_id = i.id ORDER BY position) " +
+            "methodology_ids FROM indicators i WHERE $condition ORDER BY i.id COLLATE \"C\" LIMIT ?",
+        *parameters, limit,
+    ) {
+        Indicator(
+            it.text("id"), it.text("code"), it.text("name"), it.text("producer_id"), it.textOrNull("description"),
+            it.items("methodology_ids"),
+        )
+    }
+
+    private fun Connection.findSeries(condition: String, vararg parameters: Any?, limit: Int = Int.MAX_VALUE): List<Series> {
+        val found = query("SELECT s.* FROM series s WHERE $condition ORDER BY s.id COLLATE \"C\" LIMIT ?", *parameters, limit) {
+            Series(
+                it.text("id"), it.text("external_code"), it.text("title"), it.text("indicator_id"), it.text("dataset_id"),
+                Frequency.valueOf(it.text("frequency")), Transformation.valueOf(it.text("transformation")),
+                MeasurementUnit(it.text("unit_code"), it.text("unit_name"), it.text("unit_symbol")),
+            )
+        }
+        val dimensions = query(
+            "SELECT * FROM series_dimensions WHERE series_id = ANY (?) ORDER BY series_id, position", texts(found.map { it.id }),
+        ) { it.text("series_id") to Dimension(it.text("dimension"), it.text("scheme"), it.text("code"), it.text("label")) }
+            .groupBy({ it.first }, { it.second })
+        return found.map { it.copy(dimensions = dimensions[it.id].orEmpty()) }
+    }
+
+    private fun Connection.findRetrievals(ids: Set<String>): Map<String, Retrieval> =
+        query("SELECT * FROM retrievals WHERE id = ANY (?)", texts(ids), read = ::retrieval).associateBy { it.id }
+
+    // Log
+
+    override suspend fun head(datasetId: String): Long = read { headOf(datasetId) }
+
+    private fun Connection.headOf(datasetId: String): Long =
+        query("SELECT coalesce(max(sequence), 0) head FROM commits WHERE dataset_id = ?", datasetId) { it.getLong("head") }.single()
+
+    override suspend fun commit(batch: PublicationBatch, basedOn: Long, now: Instant): CommitResult = write {
+        // Taken first and held to the end, so writers go one at a time and each sees all earlier commits.
+        val (lastSequence, lastRecordedAt) = query("SELECT * FROM log_head FOR UPDATE") {
+            it.getLong("sequence") to it.instantOrNull("recorded_at")
+        }.single()
+        query("SELECT $COMMIT_COLUMNS FROM commits c WHERE id = ?", batch.id, read = ::commit).singleOrNull()
+            ?.let { return@write CommitResult.AlreadyCommitted(it) }
+        val head = headOf(batch.datasetId)
+        if (head != basedOn) return@write CommitResult.Stale(head)
+
+        batch.validate(contextOf(batch))
+        batch.groupId?.let { exists("retrieval_groups", "retrieval group", it) }
+        batch.cursors.keys.forEach { exists("distributions", "distribution", it) }
+
+        val commit = Commit(batch.id, lastSequence + 1, nextRecordedAt(lastRecordedAt, now), batch.interpreter, batch.executionId)
+        update("UPDATE log_head SET sequence = ?, recorded_at = ?", commit.sequence, commit.recordedAt)
+        update(
+            "INSERT INTO commits (sequence, id, dataset_id, recorded_at, service_id, parser_version, execution_id, group_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            commit.sequence, commit.id, batch.datasetId, commit.recordedAt, commit.interpreter.serviceId,
+            commit.interpreter.version, commit.executionId, batch.groupId,
+        )
+        insertEntries(batch, commit.sequence)
+        CommitResult.Committed(commit)
+    }
+
+    private fun Connection.contextOf(batch: PublicationBatch): BatchContext {
+        val dataset = query("SELECT * FROM datasets WHERE id = ?", batch.datasetId, read = ::dataset).singleOrNull()
+        val cited = batch.citedRevisions() + batch.revisions.map { it.id }
+        val revisions = findRevisions("r.id = ANY (?)", texts(cited)).associate { it.id to it.revision }
+        val series = (batch.revisions.map { it.revision.seriesId } + batch.checks.map { it.seriesId } +
+            batch.notices.map { it.seriesId } + revisions.values.map { it.seriesId }).toSet()
+        val methodologies = (batch.revisions.flatMap { it.revision.evidence } + batch.evidence.map { it.evidence })
+            .filter { it.claim == EvidenceClaim.METHODOLOGY }.mapNotNull { it.refersTo }
+        return BatchContext(
+            requireNotNull(dataset) { "Unknown dataset '${batch.datasetId}'" },
+            findSeries("s.id = ANY (?)", texts(series)).associateBy { it.id },
+            query("SELECT id FROM methodologies WHERE id = ANY (?)", texts(methodologies)) { it.text("id") }.toSet(),
+            findRetrievals(batch.citedRetrievals()),
+            revisions,
+        )
+    }
+
+    private fun Connection.insertEntries(batch: PublicationBatch, sequence: Long) {
+        fun rows(entries: List<List<Any?>>) = entries.mapIndexed { i, it -> listOf<Any?>(sequence, i) + it }
+
+        val periods = batch.revisions.map { it.revision.seriesId to it.revision.period }.distinct()
+        prepareStatement(
+            "INSERT INTO observations (series_id, period_start, start_at, period_end, end_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+        ).use { statement ->
+            periods.forEach { (series, it) ->
+                statement.bind(listOf(series, it.start, it.startAt ?: NO_START, it.end, it.endAt))
+                statement.addBatch()
+            }
+            statement.executeBatch()
+        }
+        insert(
+            "revisions", "sequence, position, id, series_id, period_start, start_at, value, kind, stage, missing_reason",
+            rows(
+                batch.revisions.map { (id, it) ->
+                    listOf(id, it.seriesId, it.period.start, it.period.startAt ?: NO_START, it.value, it.kind, it.stage, it.missingReason)
+                },
+            ),
+        )
+        // An existing period with another end was left alone above, so it shows up here.
+        val stored = findRevisions("r.sequence = ?", sequence, withEvidence = false).associate { it.id to it.revision.period }
+        batch.revisions.forEach { (id, it) ->
+            require(stored[id] == it.period) { "${it.seriesId} has different periods with the same start" }
+        }
+        insert(
+            "evidence", "sequence, position, revision_id, retrieval_id, claim, locator, claim_date, refers_to",
+            rows(
+                (batch.revisions.flatMap { (id, revision) -> revision.evidence.map { id to it } } +
+                    batch.evidence.map { it.revisionId to it.evidence })
+                    .map { (id, it) -> listOf(id, it.retrievalId, it.claim, it.locator, it.date, it.refersTo) },
+            ),
+        )
+        batch.retractions.forEach {
+            val inserted = update(
+                "INSERT INTO retractions (revision_id, sequence, reason) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+                it.revisionId, sequence, it.reason,
+            )
+            require(inserted == 1) { "Revision '${it.revisionId}' is already retracted" }
+        }
+        insert(
+            "checks", "sequence, position, series_id, distribution_id, from_date, to_date, checked_at, retrieval_ids, except_dates",
+            rows(
+                batch.checks.map {
+                    listOf(
+                        it.seriesId, it.distributionId, it.from, it.to, it.checkedAt, texts(it.retrievalIds),
+                        Items("date", it.except.sorted().map(Date::valueOf)),
+                    )
+                },
+            ),
+        )
+        batch.modificationDateMeaning?.let {
+            update(
+                "INSERT INTO dataset_interpretations (sequence, dataset_id, modification_date_meaning) VALUES (?, ?, ?)",
+                sequence, batch.datasetId, it,
+            )
+        }
+        insert(
+            "notices", "sequence, position, series_id, period_start, retrieval_id, locator, published_on, modified_on",
+            rows(
+                batch.notices.map {
+                    listOf(it.seriesId, it.periodStart, it.source.retrievalId, it.source.locator, it.publishedOn, it.modifiedOn)
+                },
+            ),
+        )
+        insert(
+            "findings",
+            "sequence, position, dataset_id, rule_id, dimension, severity, message, series_id, period_start, evidence_retrievals, evidence_locators",
+            rows(
+                batch.findings.map {
+                    listOf(it.datasetId, it.ruleId, it.dimension, it.severity, it.message, it.seriesId, it.periodStart) + pointers(it.evidence)
+                },
+            ),
+        )
+        insert(
+            "quarantine",
+            "sequence, position, dataset_id, series_id, period_start, content, reasons, evidence_retrievals, evidence_locators",
+            rows(
+                batch.quarantine.map {
+                    listOf(it.datasetId, it.seriesId, it.periodStart, it.content, texts(it.reasons)) + pointers(it.evidence)
+                },
+            ),
+        )
+        batch.cursors.forEach { (distribution, cursor) ->
+            update("INSERT INTO cursors (distribution_id, sequence, cursor) VALUES (?, ?, ?)", distribution, sequence, cursor)
+        }
+    }
+
+    private fun Connection.findRevisions(condition: String, vararg parameters: Any?, withEvidence: Boolean = true): List<RevisionEntry> {
+        class Row(val id: String, val commit: Commit, val revision: (List<Evidence>) -> RecordedRevision)
+
+        val rows = query(
+            "SELECT r.*, o.period_end, o.end_at, $COMMIT_COLUMNS FROM revisions r JOIN commits c USING (sequence) " +
+                "JOIN observations o USING (series_id, period_start, start_at) WHERE $condition " +
+                "ORDER BY r.period_start, r.start_at, r.sequence, r.position",
+            *parameters,
+        ) {
+            val endAt = it.instantOrNull("end_at")
+            val seriesId = it.text("series_id")
+            val period = ReferencePeriod(
+                it.date("period_start"), it.date("period_end"), if (endAt == null) null else it.instant("start_at"), endAt,
+            )
+            val value: BigDecimal? = it.getBigDecimal("value")
+            val kind = ValueKind.valueOf(it.text("kind"))
+            val stage = ReleaseStage.valueOf(it.text("stage"))
+            val reason = it.textOrNull("missing_reason")?.let(MissingReason::valueOf)
+            Row(it.text("id"), commit(it)) { evidence -> RecordedRevision(seriesId, period, value, kind, evidence, stage, reason) }
+        }
+        if (!withEvidence) {
+            val placeholder = listOf(Evidence("", EvidenceClaim.OBSERVATION_VALUE))
+            return rows.map { RevisionEntry(it.id, it.revision(placeholder), it.commit) }
+        }
+        // The revision's own evidence is what was recorded in the same commit.
+        val evidence = query(
+            "SELECT e.* FROM evidence e JOIN revisions r ON r.id = e.revision_id AND r.sequence = e.sequence " +
+                "WHERE e.revision_id = ANY (?) ORDER BY e.sequence, e.position",
+            texts(rows.map { it.id }),
+        ) { it.text("revision_id") to evidence(it) }.groupBy({ it.first }, { it.second })
+        return rows.map { RevisionEntry(it.id, it.revision(evidence.getValue(it.id)), it.commit) }
+    }
+
+    override suspend fun logs(seriesId: String, from: LocalDate?, to: LocalDate?) = read { findLogs(seriesId, from, to) }
+
+    private fun Connection.findLogs(seriesId: String, from: LocalDate?, to: LocalDate?): Map<ReferencePeriod, ObservationLog> {
+        val revisions = findRevisions(
+            "r.series_id = ? AND r.period_start BETWEEN coalesce(?::date, '-infinity') AND coalesce(?::date, 'infinity')", seriesId, from, to,
+        )
+        if (revisions.isEmpty()) return emptyMap()
+        val ids = texts(revisions.map { it.id })
+        val evidence = query(
+            "SELECT e.*, $COMMIT_COLUMNS FROM evidence e JOIN commits c USING (sequence) JOIN revisions r ON r.id = e.revision_id " +
+                "WHERE e.revision_id = ANY (?) AND e.sequence > r.sequence ORDER BY e.sequence, e.position",
+            ids,
+        ) { EvidenceEntry(it.text("revision_id"), evidence(it), commit(it)) }.groupBy { it.revisionId }
+        val retractions = query(
+            "SELECT t.*, $COMMIT_COLUMNS FROM retractions t JOIN commits c USING (sequence) WHERE revision_id = ANY (?)", ids,
+        ) { RetractionEntry(it.text("revision_id"), it.text("reason"), commit(it)) }.associateBy { it.revisionId }
+        val checks = query(
+            "SELECT k.*, $COMMIT_COLUMNS FROM checks k JOIN commits c USING (sequence) WHERE series_id = ? ORDER BY sequence, position", seriesId,
+        ) { CheckEntry(check(it), commit(it)) }
+        val meanings = query(
+            "SELECT d.*, $COMMIT_COLUMNS FROM dataset_interpretations d JOIN commits c USING (sequence) " +
+                "WHERE d.dataset_id = (SELECT dataset_id FROM series WHERE id = ?) ORDER BY sequence",
+            seriesId,
+        ) {
+            DatasetInterpretationEntry(
+                it.text("dataset_id"), ModificationDateMeaning.valueOf(it.text("modification_date_meaning")), commit(it),
+            )
+        }
+        return revisions.groupBy { it.revision.period }.mapValues { (period, entries) ->
+            ObservationLog(
+                entries,
+                entries.flatMap { evidence[it.id].orEmpty() },
+                entries.mapNotNull { retractions[it.id] },
+                checks.filter { it.check.covers(period) },
+                meanings,
+            )
+        }
+    }
+
+    /** Applies the shared rules to stored logs, keeping their order. */
+    private fun Connection.answer(logs: Collection<ObservationLog>, asOf: LocalDate?, recordedBy: Instant?): List<Observation> {
+        val cited = logs.flatMapTo(mutableSetOf()) { log ->
+            log.revisions.flatMap { it.revision.evidence }.map { it.retrievalId } + log.evidence.map { it.evidence.retrievalId }
+        }
+        val retrievals = findRetrievals(cited)
+        return logs.mapNotNull { it.observation(asOf, recordedBy, retrievals::getValue) }
+    }
+
+    override suspend fun observations(query: ObservationQuery): ObservationPage = read {
+        val found = mutableListOf<Observation>()
+        var from = query.from
+        // Periods may turn out to be unknown at `asOf`, so keep reading until there are enough.
+        while (found.size <= query.limit) {
+            val end = query(
+                "SELECT period_start FROM observations WHERE series_id = ? AND period_start " +
+                    "BETWEEN coalesce(?::date, '-infinity') AND coalesce(?::date, 'infinity') ORDER BY period_start, start_at LIMIT ?",
+                query.seriesId, from, query.to, query.limit + 1,
+            ) { it.date("period_start") }.lastOrNull() ?: break
+            found += answer(findLogs(query.seriesId, from, end).values, query.asOf, query.recordedBy)
+            from = end.plusDays(1)
+        }
+        val snapshot = query(
+            "SELECT recorded_at FROM commits WHERE ?::timestamptz IS NULL OR recorded_at <= ? ORDER BY sequence DESC LIMIT 1",
+            query.recordedBy, query.recordedBy,
+        ) { it.instant("recorded_at") }.singleOrNull()
+        ObservationPage(found.take(query.limit), truncated = found.size > query.limit, snapshot)
+    }
+
+    override suspend fun observation(
+        seriesId: String,
+        periodStart: LocalDate,
+        startAt: Instant?,
+        asOf: LocalDate?,
+        recordedBy: Instant?,
+    ): Observation? = read {
+        val log = findLogs(seriesId, periodStart, periodStart).entries.find { it.key.startAt == startAt }?.value
+        answer(listOfNotNull(log), asOf, recordedBy).singleOrNull()
+    }
+
+    // Retrieval and synchronization
+
+    override suspend fun record(retrieval: Retrieval, requestKey: String): Unit = write {
+        val belongs = query("SELECT 1 FROM distributions WHERE id = ? AND dataset_id = ?", retrieval.distributionId, retrieval.datasetId) {}
+        require(belongs.isNotEmpty()) { "Retrieval '${retrieval.id}' names a distribution of another dataset" }
+        val inserted = update(
+            "INSERT INTO retrievals (id, dataset_id, distribution_id, retrieved_at, request_url, request_key, content_sha256, " +
+                "content_type, byte_count, retained) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            retrieval.id, retrieval.datasetId, retrieval.distributionId, retrieval.retrievedAt, retrieval.requestUrl, requestKey,
+            retrieval.contentSha256, retrieval.contentType, retrieval.byteCount, retrieval.retained,
+        )
+        require(inserted == 1) { "Duplicate retrieval ID '${retrieval.id}'" }
+    }
+
+    override suspend fun unclaimed(requestKeys: Set<String>, since: Instant): Map<String, Retrieval> = read {
+        query(
+            "SELECT * FROM retrievals r WHERE request_key = ANY (?) AND retrieved_at >= ? " +
+                "AND NOT EXISTS (SELECT 1 FROM retrieval_group_members m WHERE m.retrieval_id = r.id) ORDER BY retrieved_at",
+            texts(requestKeys), since,
+        ) { it.text("request_key") to retrieval(it) }.toMap()
+    }
+
+    override suspend fun close(group: RetrievalGroup): Unit = write {
+        group.retrievalIds.forEach { exists("retrievals", "retrieval", it) }
+        val inserted = update(
+            "INSERT INTO retrieval_groups (id, dataset_id, distribution_id, service_id, series_ids, from_date, to_date, captured_at) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            group.id, group.datasetId, group.distributionId, group.serviceId, texts(group.seriesIds), group.from, group.to, group.capturedAt,
+        )
+        require(inserted == 1) { "Duplicate group ID '${group.id}'" }
+        insert(
+            "retrieval_group_members", "group_id, position, retrieval_id",
+            group.retrievalIds.mapIndexed { i, it -> listOf(group.id, i, it) },
+        )
+    }
+
+    override suspend fun groups(datasetId: String) = read { findGroups("g.dataset_id = ?", datasetId) }
+
+    override suspend fun uninterpretedGroups(datasetId: String) = read {
+        findGroups("g.dataset_id = ? AND NOT EXISTS (SELECT 1 FROM commits c WHERE c.group_id = g.id)", datasetId)
+    }
+
+    private fun Connection.findGroups(condition: String, vararg parameters: Any?): List<RetrievalGroup> = query(
+        "SELECT g.*, ARRAY(SELECT retrieval_id FROM retrieval_group_members m WHERE m.group_id = g.id ORDER BY m.position) " +
+            "retrieval_ids FROM retrieval_groups g WHERE $condition ORDER BY g.captured_at, g.position",
+        *parameters,
+    ) {
+        RetrievalGroup(
+            it.text("id"), it.text("dataset_id"), it.text("distribution_id"), it.text("service_id"), it.items("series_ids"),
+            it.date("from_date"), it.date("to_date"), it.instant("captured_at"), it.items("retrieval_ids"),
+        )
+    }
+
+    override suspend fun record(attempt: Attempt): Unit = write {
+        update(
+            "INSERT INTO attempts (dataset_id, distribution_id, series_ids, from_date, to_date, attempted_at, outcome, " +
+                "service_version, message, retry_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            attempt.datasetId, attempt.distributionId, texts(attempt.seriesIds), attempt.from, attempt.to, attempt.at,
+            attempt.outcome, attempt.serviceVersion, attempt.message, attempt.retryAt,
+        )
+    }
+
+    override suspend fun attempts(datasetId: String) = read {
+        query("SELECT * FROM attempts WHERE dataset_id = ? ORDER BY position", datasetId) {
+            Attempt(
+                it.text("dataset_id"), it.text("distribution_id"), it.items("series_ids"), it.date("from_date"), it.date("to_date"),
+                it.instant("attempted_at"), AttemptOutcome.valueOf(it.text("outcome")), it.text("service_version"),
+                it.textOrNull("message"), it.instantOrNull("retry_at"),
+            )
+        }
+    }
+
+    override suspend fun checks(seriesId: String) =
+        read { query("SELECT * FROM checks WHERE series_id = ? ORDER BY sequence, position", seriesId, read = ::check) }
+
+    override suspend fun notices(seriesId: String) = read {
+        query("SELECT * FROM notices WHERE series_id = ? ORDER BY sequence, position", seriesId) {
+            PublicationNotice(
+                it.text("series_id"), it.date("period_start"), ArtifactPointer(it.text("retrieval_id"), it.textOrNull("locator")),
+                it.dateOrNull("published_on"), it.dateOrNull("modified_on"),
+            )
+        }
+    }
+
+    override suspend fun cursor(distributionId: String) = read {
+        query("SELECT cursor FROM cursors WHERE distribution_id = ? ORDER BY sequence DESC LIMIT 1", distributionId) { it.text("cursor") }
+            .singleOrNull()
+    }
+
+    // Reports and quality
+
+    override suspend fun open(execution: Execution): Unit = write {
+        val inserted = update(
+            "INSERT INTO executions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            execution.id, execution.serviceId, execution.trigger, execution.startedAt, execution.finishedAt, execution.outcome,
+            *details(execution),
+        )
+        require(inserted == 1) { "Duplicate execution ID '${execution.id}'" }
+    }
+
+    override suspend fun finish(execution: Execution): Unit = write {
+        val updated = update(
+            "UPDATE executions SET finished_at = ?, outcome = ?, requested = ?, count_names = ?, count_values = ?, missing = ?, " +
+                "condition_series = ?, conditions = ? WHERE id = ? AND finished_at IS NULL",
+            execution.finishedAt, execution.outcome, *details(execution), execution.id,
+        )
+        require(updated == 1) { "Execution '${execution.id}' is unknown or already finished" }
+    }
+
+    private fun details(it: Execution): Array<Any?> = arrayOf(
+        texts(it.requested), texts(it.counts.keys), Items("int4", it.counts.values), texts(it.missing),
+        texts(it.conditions.keys), texts(it.conditions.values),
+    )
+
+    override suspend fun executions(limit: Int) = read {
+        query("SELECT * FROM executions ORDER BY started_at DESC LIMIT ?", limit) {
+            Execution(
+                it.text("id"), it.text("service_id"), it.text("trigger"), it.instant("started_at"), it.instantOrNull("finished_at"),
+                it.textOrNull("outcome")?.let(ExecutionOutcome::valueOf), it.items("requested"),
+                it.items<String>("count_names").zip(it.items<Int>("count_values")).toMap(), it.items("missing"),
+                it.items<String>("condition_series").zip(it.items<String>("conditions")).toMap(),
+            )
+        }
+    }
+
+    override suspend fun findings(datasetId: String) = read {
+        query("SELECT f.*, $COMMIT_COLUMNS FROM findings f JOIN commits c USING (sequence) WHERE f.dataset_id = ? ORDER BY sequence, position", datasetId) {
+            Recorded(
+                Finding(
+                    it.text("rule_id"), QualityDimension.valueOf(it.text("dimension")), Severity.valueOf(it.text("severity")),
+                    datasetId, it.text("message"), it.textOrNull("series_id"), it.dateOrNull("period_start"), pointers(it),
+                ),
+                commit(it),
+            )
+        }
+    }
+
+    override suspend fun quarantine(datasetId: String) = read {
+        query("SELECT q.*, $COMMIT_COLUMNS FROM quarantine q JOIN commits c USING (sequence) WHERE q.dataset_id = ? ORDER BY sequence, position", datasetId) {
+            Recorded(
+                QuarantinedRecord(
+                    datasetId, it.textOrNull("series_id"), it.dateOrNull("period_start"), it.text("content"), it.items("reasons"), pointers(it),
+                ),
+                commit(it),
+            )
+        }
+    }
+}
+
+private fun source(it: ResultSet) = Source(it.text("id"), it.text("code"), it.text("name"), it.textOrNull("url"))
+
+private fun dataset(it: ResultSet) = Dataset(
+    it.text("id"), it.text("code"), it.text("title"), it.text("publisher_id"), it.textOrNull("url"), it.textOrNull("license"),
+)
+
+private fun retrieval(it: ResultSet) = Retrieval(
+    it.text("id"), it.text("dataset_id"), it.text("distribution_id"), it.instant("retrieved_at"), it.text("request_url"),
+    it.text("content_sha256"), it.textOrNull("content_type"), it.getLong("byte_count").takeUnless { _ -> it.wasNull() },
+    it.getBoolean("retained"),
+)
+
+private fun commit(it: ResultSet) = Commit(
+    it.text("commit_id"), it.getLong("commit_sequence"), it.instant("recorded_at"),
+    Interpreter(it.text("service_id"), it.text("parser_version")), it.textOrNull("execution_id"),
+)
+
+private fun evidence(it: ResultSet) = Evidence(
+    it.text("retrieval_id"), EvidenceClaim.valueOf(it.text("claim")), it.textOrNull("locator"), it.dateOrNull("claim_date"),
+    it.textOrNull("refers_to"),
+)
+
+private fun check(it: ResultSet) = Check(
+    it.text("series_id"), it.text("distribution_id"), it.date("from_date"), it.date("to_date"), it.instant("checked_at"),
+    it.items("retrieval_ids"), it.items<Date>("except_dates").mapTo(mutableSetOf(), Date::toLocalDate),
+)
+
+private fun pointers(pointers: List<ArtifactPointer>) = listOf(texts(pointers.map { it.retrievalId }), texts(pointers.map { it.locator }))
+
+private fun pointers(it: ResultSet) =
+    it.items<String>("evidence_retrievals").zip(it.items<String?>("evidence_locators")) { id, locator -> ArtifactPointer(id, locator) }

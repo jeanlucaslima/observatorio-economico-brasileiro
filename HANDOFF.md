@@ -1,8 +1,8 @@
 # Handoff
 
-State as of 2026-12-29. The knowledge runtime phase is complete: Catalog and Economy run in Viaduct
-against a fixed in-memory store. The ingestion architecture is **approved**. None of it is
-implemented yet.
+State as of 2026-12-29. Catalog and Economy run in Viaduct against the in-memory sample. Of the approved
+[ingestion architecture](docs/ingestion.md), section 14, steps 1 (temporal log) and 2 (PostgreSQL) are
+done. Steps 3 to 7 are not started.
 
 ## Read first
 
@@ -13,21 +13,22 @@ implemented yet.
 
 ## Next session
 
-Implement [the ingestion architecture](docs/ingestion.md) in the order of its section 14, starting with
-the temporal log. Section 5 explains how conflicting evidence must be handled. `LateEvidenceExperiment.kt`
-still models the rejected guard: replace it with real tests.
+Continue with step 3 of [section 14](docs/ingestion.md): source service contracts and publication policies.
 
 Not allowed yet: real connectors, continuous scheduling, HTTP serving, MCP, frontends, pushing.
 
 ### PostgreSQL
 
-Approved for persistence. Inspected read-only on 2026-12-29. Nothing has been created.
-
-- Postgres.app 18.4 on `localhost:5432`. Tools are in `/Applications/Postgres.app/Contents/Versions/18/bin`.
-- Local connections use the operating system user and need no password.
-- Planned databases: `observatorio_dev` and `observatorio_test`. Neither name was taken.
-- The server hosts many unrelated databases. Do not touch them, any role, or the server configuration.
-- Postgres.app may ask the user to allow a new client such as Java the first time it connects.
+- Postgres.app 18.4 on `localhost:5432`, databases `observatorio_dev` (empty) and `observatorio_test`.
+- Connect as the role `observatorio`. It owns both databases and can reach no others. Its password is
+  only in `~/.pgpass`, which JDBC and `psql` read on their own.
+- Its access rules are at the top of the server's `pg_hba.conf`. The previous file is beside it, as
+  `pg_hba.conf.before-observatorio-20261229`.
+- Do not connect from Java as the operating system user. Postgres.app then shows a permission dialog
+  for every connection.
+- Do not touch the server's other databases, roles or configuration.
+- Tests create a throwaway schema each. `OBSERVATORIO_TEST_DATABASE_URL` points them elsewhere.
+- Before real data or deployment, split the role in two: one that migrates, one that only reads and adds.
 
 ## What the sources returned on 2026-12-29
 
@@ -41,7 +42,7 @@ Approved for persistence. Inspected read-only on 2026-12-29. Nothing has been cr
 
 ## Working here
 
-- `mise install` provides Java 21. `./gradlew build` runs all tests. The README shows how to query.
+- `mise install` provides Java 21. `./gradlew build` runs all tests, and needs PostgreSQL. The README shows how to query.
 - Do not upgrade Kotlin past 2.3: Viaduct 3.0.0 accepts only 2.2 or 2.3.
 - Use the Viaduct docs from the `v3.0.0` tag of `airbnb/viaduct`.
 - Keep the memory settings in `gradle.properties`. Repeated builds fail without them.

@@ -1,12 +1,13 @@
 # Observatório Econômico do Brasil
 
 An experimental, executable knowledge graph of Brazilian economic data, built on
-[Viaduct](https://github.com/airbnb/viaduct). It runs locally and in-process: no server, database or
-live connectors yet. The data is a small sample of Selic and IPCA captured on 2026-12-29.
+[Viaduct](https://github.com/airbnb/viaduct). It runs locally and in-process: no server or live
+connectors yet. The data is a small sample of Selic and IPCA captured on 2026-12-29.
 
 ## Run
 
-Needs Java 21, which `mise install` provides.
+Needs Java 21, which `mise install` provides. The tests also need PostgreSQL: see the
+[handoff](HANDOFF.md#postgresql).
 
 ```shell
 ./gradlew build

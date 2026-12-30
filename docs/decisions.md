@@ -14,6 +14,9 @@
 | Conflicting evidence is kept, and an unsettled order is reported as ambiguous | A contradiction may reflect a late or stale distribution. Neither evidence nor certainty may be invented or lost |
 | `AMBIGUOUS` appears as a kind in the graph, never in storage | Consumers that accept only `OBSERVED` values stay safe without changes |
 | The earliest proven date sets availability | More evidence must never make a version known later. This replaced a fixed order of precedence |
+| PostgreSQL through plain JDBC and a small migration runner | No framework is needed for one schema and few queries |
+| A dedicated `observatorio` role | Least privilege. A bug cannot reach the server's other databases |
+| `asOf` rules run in Kotlin, not SQL | One implementation for every store. SQL can narrow the rows later if it gets slow |
 | Strict availability | Missing history is safer than false history |
 | Revisions cite evidence, not one retrieval | A value and its dates can come from different artifacts |
 | Kind and stage are separate fields | A value can be both estimated and provisional |

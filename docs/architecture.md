@@ -2,7 +2,8 @@
 
 > Source-oriented ingestion, domain-oriented composition, unified execution.
 
-Everything runs in one JVM process. There is no server, database, scheduler or live connector.
+Everything runs in one JVM process. There is no server, scheduler or live connector. Queries still read
+the in-memory sample; PostgreSQL is implemented but nothing outside its tests uses it yet.
 
 ```
 command line / tests
@@ -19,7 +20,10 @@ KnowledgeRuntime (Viaduct 3.0.0)
 | Project | Owns | Depends on |
 |---|---|---|
 | `knowledge` | Model, `asOf` and evidence rules, storage interfaces. Plain Kotlin. | Nothing |
-| `memory-store` | `InMemoryKnowledgeStore`, `SampleKnowledge` | `knowledge` |
+| `ingestion` | Storage interfaces for writing, the rules every store applies, and their contract tests | `knowledge` |
+| `memory-store` | `InMemoryKnowledgeStore`, `SampleKnowledge` | `ingestion` |
+| `artifact-store` | `FileArtifactStore`: raw bytes by SHA-256 | `ingestion` |
+| `postgres-store` | `PostgresKnowledgeStore` and its migrations | `ingestion` |
 | `tenants/catalog` | The shared graph vocabulary, and the only access to storage | `knowledge`, Viaduct |
 | `tenants/economy` | Economic concepts and derived values | Viaduct only |
 | root | `KnowledgeRuntime` wiring, `Main`, GraphQL tests | All of the above |
@@ -27,6 +31,18 @@ KnowledgeRuntime (Viaduct 3.0.0)
 Tenants never depend on each other in Gradle. Viaduct merges their schemas, and Economy reads series
 by running a GraphQL query (`ObservationsQuery`). It names its canonical series by internal ID in
 `CanonicalSeries`.
+
+## Storage
+
+- **One contract.** `IngestionStoreContract` runs against every `IngestionStore`. Stores only select log
+  entries. `PublicationBatch.validate` and the `knowledge` rules decide what they mean.
+- **Commits.** A batch is one transaction. Writers lock the `log_head` row, so commit order is also
+  visibility order. A repeated batch ID returns the first result, and an outdated `basedOn` is refused.
+- **Append-only.** Triggers reject changes to log tables. This guards against mistakes, not against the
+  owner of the tables.
+- **Snapshots.** Each read is one repeatable-read transaction. Each opens a connection: no pool yet.
+- **Migrations.** `postgres-store/src/main/resources/migrations`, run in order when a store opens and
+  verified by checksum. Never edit one that has run. Add another and list it in `Migrations`.
 
 ## Domain model
 

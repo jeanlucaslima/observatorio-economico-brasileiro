@@ -1,7 +1,8 @@
 # Ingestion architecture
 
-**Status: approved on 2026-12-29, not implemented yet.** Decisions 1 to 4 in section 13 are approved,
-except that the evidence guard is replaced: see section 5. Only `LateEvidenceExperiment.kt` exists. Kotlin blocks are sketches and have not been compiled.
+**Status: approved on 2026-12-29. Steps 1 and 2 of section 14 are implemented.** For those, the code and
+[temporal and evidence semantics](temporal-and-evidence.md) are authoritative where they differ from
+this document. Other Kotlin blocks are sketches.
 
 > The system reasons about what data it is missing, not which jobs it failed to execute.
 
@@ -166,7 +167,7 @@ distribution or incomplete history. Four things stay distinct:
 | The source says this version replaced that one | A new authoritative ordering claim |
 | Which version was current | Derived on read, never stored |
 
-Planned derivation, not yet tested:
+Derivation, implemented in `Chronology.kt`:
 
 - An authoritative ordering outranks every inferred one.
 - Order is inferred when one distribution served A and later B, or when all dated evidence for A
