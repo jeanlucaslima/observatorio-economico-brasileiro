@@ -1,0 +1,201 @@
+package observatorio.connectors
+
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import observatorio.knowledge.Retrieval
+import observatorio.knowledge.Severity
+import observatorio.source.Artifact
+import observatorio.source.Interpretation
+import observatorio.source.NeedReason
+import observatorio.source.SourceRequest
+import observatorio.source.SourceService
+import observatorio.source.SourceServiceContract
+import observatorio.source.SyncNeed
+
+private const val LOAD_HEADER = "id_subsistema;nom_subsistema;din_instante;val_cargaenergiamwmed"
+private const val LOAD_ADDRESS = "https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/carga_energia_di/CARGA_ENERGIA_"
+private val AT: Instant = Instant.parse("2026-12-30T04:00:00Z")
+
+private fun service(dataset: String): SourceService = Portfolio().services.single { service -> service.datasets.any { it.dataset.id == dataset } }
+
+private fun file(vararg lines: String) = lines.joinToString("") { "$it\n" }
+
+private fun need(dataset: String, series: String, from: String, to: String) =
+    SyncNeed(dataset, "$dataset-files", listOf(series), LocalDate.parse(from), LocalDate.parse(to), setOf(NeedReason.REQUESTED))
+
+/** Interprets [content] as the answer to the only request for that window. */
+private fun SourceService.read(content: String, from: String, to: String): Interpretation {
+    val dataset = datasets.single().dataset.id
+    val request = plan(need(dataset, datasets.single().series.first().seriesId, from, to)).single().requests.single()
+    return interpret(listOf(Artifact(Retrieval("r", dataset, request.distributionId, AT, request.uri.toString(), "h"), content.toByteArray())))
+}
+
+private fun Interpretation.values() = candidates.map { "${it.seriesId} ${it.period.start} ${it.value!!.toPlainString()} ${it.evidence.single().locator}" }
+
+private fun Interpretation.rules() = problems.map { Triple(it.ruleId, it.seriesId, it.periodStart?.toString()) }
+
+/** Lines with full precision are copied from the real files. The others are made up. */
+class OnsLoadServiceTest : SourceServiceContract() {
+    override val service = service("ons-daily-load")
+    override val need = need("ons-daily-load", "ons-load-n", "2012-12-31", "2013-01-02")
+    override val retrievedAt = AT
+
+    override fun answer(request: SourceRequest) = when {
+        "2012.csv" in request.uri.toString() -> file(LOAD_HEADER, "N;Norte;2012-12-31;3717.34833333")
+        else -> file(LOAD_HEADER, "N;Norte;2013-01-01 00:00:00;3564.39750000")
+    }.toByteArray()
+
+    private fun read(vararg lines: String, from: String = "2026-01-01", to: String = "2026-12-30") = service.read(file(LOAD_HEADER, *lines), from, to)
+
+    @Test
+    fun `asks for one file per year, for every subsystem`() {
+        val groups = service.plan(need("ons-daily-load", "ons-load-n", "2024-11-15", "2026-12-30"))
+        assertEquals(listOf("2024-11-15..2024-12-31", "2025-01-01..2025-12-31", "2026-01-01..2026-12-30"), groups.map { "${it.from}..${it.to}" })
+        assertEquals("${LOAD_ADDRESS}2024.csv#from=2024-11-15&to=2024-12-31", groups.first().requests.single().uri.toString())
+        assertTrue(groups.all { it.seriesIds == listOf("ons-load-n", "ons-load-ne", "ons-load-se", "ons-load-s") })
+        assertEquals(27, service.plan(need("ons-daily-load", "ons-load-n", "2000-01-01", "2026-12-30")).size)
+    }
+
+    @Test
+    fun `uses the subsystems the EPE's series already have, and no geography`() {
+        val part = ons()
+        assertEquals(16, part.series.size)
+        val known = EPE_PLACES.flatMap { it.dimensions }.toSet()
+        part.series.forEach { assertTrue(it.dimensions.single() in known, it.id) }
+        assertEquals("MWmed", part.series.single { it.id == "ons-load-se" }.unit.symbol)
+    }
+
+    @Test
+    fun `reads each day exactly as stored, says where, and claims nothing after the last day`() {
+        val result = read(
+            "N;Norte;2026-12-27;8916.734916666663", "SE;Sudeste/Centro-Oeste;2026-12-27;50300.463500000005",
+            "N;Norte;2026-12-28;9482.357041666666", "NE;Nordeste;2026-12-28;16433.79504166666", "S;Sul;2026-12-28;15114.065541666669",
+            "SE;Sudeste/Centro-Oeste;2026-12-28;53839.14950000001",
+            from = "2026-12-27",
+        )
+        assertEquals(emptyList(), result.problems)
+        assertEquals(
+            listOf(
+                "ons-load-n 2026-12-27 8916.734916666663 line=2&column=val_cargaenergiamwmed",
+                "ons-load-se 2026-12-27 50300.463500000005 line=3&column=val_cargaenergiamwmed",
+                "ons-load-n 2026-12-28 9482.357041666666 line=4&column=val_cargaenergiamwmed",
+                "ons-load-ne 2026-12-28 16433.79504166666 line=5&column=val_cargaenergiamwmed",
+                "ons-load-s 2026-12-28 15114.065541666669 line=6&column=val_cargaenergiamwmed",
+                "ons-load-se 2026-12-28 53839.14950000001 line=7&column=val_cargaenergiamwmed",
+            ),
+            result.values(),
+        )
+        assertTrue(result.candidates.all { it.period.start == it.period.end })
+        assertEquals("2026-12-27..2026-12-28", result.covers.single { it.seriesId == "ons-load-se" }.let { "${it.from}..${it.to}" })
+        assertEquals(4, result.covers.size)
+    }
+
+    @Test
+    fun `reads the dates of 2013, and an empty line beside a value does not hide it`() {
+        val result = read(
+            "S;Sul;2013-02-02 00:00:00;10941.04154167", "S;Sul;2013-02-02 00:00:01;", "S;Sul;2013-12-01 00:00:00;",
+            from = "2013-01-01", to = "2013-12-31",
+        )
+        assertEquals(emptyList(), result.problems)
+        assertEquals(listOf("ons-load-s 2013-02-02 10941.04154167 line=2&column=val_cargaenergiamwmed"), result.values())
+        assertEquals(LocalDate.parse("2013-12-01"), result.covers.single().to)
+    }
+
+    @Test
+    fun `days outside the window are left out, days of another year are an error`() {
+        val lines = arrayOf("N;Norte;2026-03-01;1.5", "X;?;2026-03-01;?", "N;Norte;2026-03-02;2.5", "N;Norte;2026-03-03;3.5")
+        val result = read(*lines, from = "2026-03-02", to = "2026-03-02")
+        assertEquals(emptyList(), result.problems)
+        assertEquals(listOf("2.5"), result.candidates.map { "${it.value}" })
+        assertEquals("2026-03-02..2026-03-02", result.covers.single().let { "${it.from}..${it.to}" })
+
+        val unpublished = read(*lines, from = "2026-12-29")
+        assertEquals(Interpretation(emptyList(), emptyList()), unpublished)
+
+        assertEquals(listOf(Triple("ons.year", null, "2025-03-01")), read("N;Norte;2025-03-01;1.5").rules())
+    }
+
+    @Test
+    fun `a day stated twice has no value`() {
+        val result = read("N;Norte;2026-01-01;1.5", "N;Norte;2026-01-01;1.5", "S;Sul;2026-01-01;2.5")
+        assertEquals(listOf(Triple("ons.duplicate", "ons-load-n", "2026-01-01")), result.rules())
+        assertEquals(listOf("ons-load-s"), result.candidates.map { it.seriesId })
+    }
+
+    @Test
+    fun `a line that cannot be read is an error, and the others are read`() {
+        listOf(
+            "SIN;Brasil;2026-01-01;1.5" to Triple("ons.subsystem", null, "2026-01-01"),
+            "n;Norte;2026-01-01;1.5" to Triple("ons.subsystem", null, "2026-01-01"),
+            "N;Norte;01/01/2026;1.5" to Triple("ons.date", null, null),
+            "N;Norte;2026-02-30;1.5" to Triple("ons.date", null, null),
+            "N;Norte;2026-01-01 12:00:00;1.5" to Triple("ons.date", null, null),
+            "N;Norte;2026-01-01" to Triple("ons.columns", null, "2026-01-01"),
+            "N;Norte;2026-01-01;1.5;" to Triple("ons.columns", null, "2026-01-01"),
+            "N;Norte;2026-01-01;1234,5" to Triple("ons.value", "ons-load-n", "2026-01-01"),
+            "N;Norte;2026-01-01;1.5e3" to Triple("ons.value", "ons-load-n", "2026-01-01"),
+            "N;Norte;2026-01-01;0.0" to Triple("ons.value", "ons-load-n", "2026-01-01"),
+        ).forEach { (line, expected) ->
+            val result = read(line, "S;Sul;2026-01-01;2.5")
+            assertEquals(listOf(expected), result.rules(), line)
+            assertEquals(Severity.ERROR, result.problems.single().severity)
+            assertTrue(result.problems.single().evidence.single().locator!!.startsWith("line=2"))
+            assertEquals(listOf("ons-load-s"), result.candidates.map { it.seriesId }, line)
+        }
+    }
+
+    @Test
+    fun `refuses other columns and a file cut short`() {
+        val line = "N;Norte;2026-01-01;1.5"
+        listOf(
+            file("id_subsistema;nom_subsistema;din_instante;val_cargaenergiamwh", line),
+            file(LOAD_HEADER.replace(';', ','), line),
+            file("$LOAD_HEADER;extra", line),
+            file(LOAD_HEADER, line).removeSuffix("\n"),
+            file(LOAD_HEADER),
+            "<html>\n",
+            "",
+        ).forEach { content ->
+            val result = service.read(content, "2026-01-01", "2026-12-30")
+            assertEquals(listOf(Triple<String, String?, String?>("ons.layout", null, null)), result.rules())
+            assertTrue(result.candidates.isEmpty() && result.covers.isEmpty())
+        }
+    }
+}
+
+/** Lines with full precision are copied from the real files. The others are made up. */
+class OnsStoredEnergyServiceTest : SourceServiceContract() {
+    private val header = "id_subsistema;nom_subsistema;ear_data;ear_max_subsistema;ear_verif_subsistema_mwmes;ear_verif_subsistema_percentual"
+    override val service = service("ons-daily-stored-energy")
+    override val need = need("ons-daily-stored-energy", "ons-ear-percent-n", "2026-01-01", "2026-12-30")
+    override val retrievedAt = AT
+
+    override fun answer(request: SourceRequest) = file(header, "NE;NORDESTE;2026-12-28;51616.053;29828.045;57.7883", "S ;SUL;2026-12-28;19907.678;17235.748;86.5784").toByteArray()
+
+    @Test
+    fun `reads three measures of a padded subsystem`() {
+        val group = service.plan(need).single()
+        assertEquals("https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/ear_subsistema_di/EAR_DIARIO_SUBSISTEMA_2026.csv#from=2026-01-01&to=2026-12-30", group.requests.single().uri.toString())
+        assertEquals(12, group.seriesIds.size)
+        val result = service.interpret(fetch(group))
+        assertEquals(
+            listOf(
+                "ons-ear-percent-s 2026-12-28 86.5784 line=3&column=ear_verif_subsistema_percentual",
+                "ons-ear-mwmonth-s 2026-12-28 17235.748 line=3&column=ear_verif_subsistema_mwmes",
+                "ons-ear-capacity-s 2026-12-28 19907.678 line=3&column=ear_max_subsistema",
+            ),
+            result.values().filter { "-s " in it },
+        )
+        assertEquals(6, result.covers.size)
+    }
+
+    @Test
+    fun `an empty or unreadable cell leaves the others of its line`() {
+        val result = service.read(file(header, "N ;NORTE;2026-12-28;15596.595;;?"), "2026-01-01", "2026-12-30")
+        assertEquals(listOf("ons-ear-capacity-n"), result.candidates.map { it.seriesId })
+        assertEquals(listOf(Triple("ons.value", "ons-ear-percent-n", "2026-12-28")), result.rules())
+    }
+}

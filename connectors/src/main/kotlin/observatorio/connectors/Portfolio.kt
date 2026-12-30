@@ -37,7 +37,8 @@ class Portfolio(
     comexUrl: String = COMEX_PUBLISHED,
 ) {
     private val parts = listOf(
-        bcbSgs(sgsUrl), ibgeSidra(sidraUrl), treasury(), treasuryDebt(), treasuryTaxBurden(), receitaFederal(), epe(), worldBank(), bcbRealEstate(), comexStat(readFrom = comexUrl), archives(),
+        bcbSgs(sgsUrl), ibgeSidra(sidraUrl), treasury(), treasuryDebt(), treasuryTaxBurden(), receitaFederal(), epe(), ons(), worldBank(), bcbRealEstate(),
+        comexStat(readFrom = comexUrl), archives(),
     )
 
     val sources = parts.flatMap { it.sources }.distinct()
