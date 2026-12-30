@@ -43,7 +43,10 @@ class Observatory(
     private val fetcher = RoutingFetcher(http, FileFetcher(inbox))
     private val events = JsonLines(home.resolve("logs"), clock)
 
-    /** Fetches periods starting within [from]..[to], or everything up to today, for [series] or for all. */
+    /**
+     * Fetches periods starting within [from]..[to], or everything up to today, for [series] or, when none is named, for
+     * all but those the portfolio ingests on request only.
+     */
     suspend fun ingest(series: Set<String> = emptySet(), from: LocalDate? = null, to: LocalDate? = null, trigger: String = "manual"): Execution {
         val today = clock.instant().atZone(KNOWLEDGE_ZONE).toLocalDate()
         val known = portfolio.series.map { it.id }.toSet()
@@ -51,7 +54,7 @@ class Observatory(
         val tasks = portfolio.services.flatMap { service ->
             service.datasets.flatMap { dataset ->
                 // Series that share a distribution and a window are one need, so a file or a table is asked for once.
-                dataset.series.filter { series.isEmpty() || it.seriesId in series }.groupBy { it.distributionId to (from ?: it.coverage.from) }
+                dataset.series.filter { if (series.isEmpty()) it.seriesId !in portfolio.onRequest else it.seriesId in series }.groupBy { it.distributionId to (from ?: it.coverage.from) }
                     .map { (shared, described) ->
                         IngestionTask(service, SyncNeed(dataset.dataset.id, shared.first, described.map { it.seriesId }, shared.second, to ?: today, setOf(NeedReason.REQUESTED)))
                     }

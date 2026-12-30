@@ -196,6 +196,8 @@ internal fun siconfi(url: String = "https://apidatalake.tesouro.gov.br/ords/sico
             )
         },
         services = listOf(SiconfiDcaService(SICONFI_DCA, api, descriptors)),
+        // One request per state and year: 378 for the whole history, of the 500 a run may make. Accounts come once a year.
+        onRequest = true,
     )
 }
 

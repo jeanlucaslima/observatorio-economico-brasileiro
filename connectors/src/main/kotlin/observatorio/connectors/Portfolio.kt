@@ -14,6 +14,9 @@ import observatorio.source.SourceService
  * One publisher's share of the portfolio: its catalog entries and the services that read them.
  *
  * A distribution without a service is an archive: its files are kept by `capture` and wait for a parser.
+ *
+ * A part [onRequest] is left out of a run that names no series, such as the nightly one. It is for a source that
+ * costs too many requests to ask for whole each night: its series are ingested by name, a span of years at a time.
  */
 class PortfolioPart(
     val sources: List<Source> = emptyList(),
@@ -22,6 +25,7 @@ class PortfolioPart(
     val indicators: List<Indicator> = emptyList(),
     val series: List<Series> = emptyList(),
     val services: List<SourceService> = emptyList(),
+    val onRequest: Boolean = false,
 )
 
 /**
@@ -47,6 +51,9 @@ class Portfolio(
     val indicators = parts.flatMap { it.indicators }
     val series = parts.flatMap { it.series }
     val services = parts.flatMap { it.services }
+
+    /** Series that only a run naming them ingests. See [PortfolioPart.onRequest]. */
+    val onRequest = parts.filter { it.onRequest }.flatMap { it.series }.mapTo(mutableSetOf()) { it.id }
 
     init {
         listOf(sources.map { it.id }, datasets.map { it.id }, distributions.map { it.id }, indicators.map { it.id }, series.map { it.id }).forEach { ids ->

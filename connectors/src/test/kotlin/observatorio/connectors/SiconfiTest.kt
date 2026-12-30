@@ -171,4 +171,11 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals((2018..2025).toList(), years("stn-siconfi-dca-revenue-icms-uf12"))
         assertEquals((2013..2025).toList(), years("stn-siconfi-dca-revenue-total-uf12"))
     }
+
+    @Test
+    fun `the states' accounts are ingested by name only, never by a run that names nothing`() {
+        val portfolio = Portfolio()
+        assertEquals(portfolio.series.filter { it.datasetId == "stn-siconfi-dca" }.map { it.id }.toSet(), portfolio.onRequest)
+        assertEquals(567, portfolio.onRequest.size)
+    }
 }
