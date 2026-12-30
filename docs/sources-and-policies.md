@@ -124,12 +124,12 @@ The other services, each in a file of its own in `connectors`:
 | `SiconfiRgfService` (`SiconfiRgf.kt`) | Treasury, SICONFI API | Each state's debt and executive personnel spending against net current revenue at year end (RGF) | 1 per state and year: 324. On request only |
 | `ReceitaFederal.kt` | Receita Federal, two workbooks | Federal collection by tax, 1994 onwards; and the monthly report's table III | 3 |
 | `Epe.kt` | EPE, one workbook | Electricity consumption by class, region, state and captive or free market, and consumers by region | 1 |
-| `Ons.kt` | ONS, one CSV per year and dataset | Daily load and stored energy by subsystem; on request only, daily natural inflow energy and the weekly marginal operation cost | 2 per year: 54. On request, 50 more |
+| `Ons.kt` | ONS, one CSV per year and dataset | Daily load and stored energy by subsystem; on request only, daily natural inflow energy and the weekly marginal operation cost, averaged and by load level | 2 per year: 54. On request, 50 more |
 | `WorldBank.kt` | World Bank, the Pink Sheet's monthly workbook | Commodity prices and indices | 1 |
 | `BcbRealEstate.kt` | Banco Central, Olinda | Real estate credit and its sources, monthly | 2 |
 | `ComexStat.kt` | MDIC, three workbooks | Exports and imports: total, by state, by economic category | 3, read from the inbox: see below |
 | `Anp.kt`, `AnpPrices.kt` | ANP, one CSV and two workbooks | Monthly fuel sales by state; average retail prices for Brazil and the states | 3 |
-| `AnpProduction.kt` | ANP, six CSVs | Monthly oil, gas and gas-liquids production by state, on and off shore; imports and exports of oil, derivatives and gas | 6 |
+| `AnpProduction.kt` | ANP, ten CSVs | Monthly oil, gas and gas-liquids production by state, on and off shore; gas reinjected, flared and lost, used by the producers and available; imports and exports of oil, derivatives and gas | 10 |
 | `BcbPayments.kt` | Banco Central, Olinda | Pix, TED, boleto and cheque by month; cards and withdrawals by quarter; Pix users | 3 |
 | `MapaDeEmpresas.kt` | MEMP, one workbook per month | Companies opened, closed and active, and opening time, by state | 1 page and 1 per month still linked: 7 |
 | `Aneel.kt` | ANEEL, three CSVs | Installed generation capacity by state and by source; the tariff flag's charge | 3 |

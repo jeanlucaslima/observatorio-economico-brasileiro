@@ -76,7 +76,7 @@ class OnsLoadServiceTest : SourceServiceContract() {
     @Test
     fun `uses the subsystems the EPE's series already have, and no geography`() {
         val part = ons()
-        assertEquals(36, part.series.size)
+        assertEquals(48, part.series.size)
         val known = EPE_PLACES.flatMap { it.dimensions }.toSet()
         part.series.forEach { assertTrue(it.dimensions.single() in known, it.id) }
         assertEquals("MWmed", part.series.single { it.id == "ons-load-se" }.unit.symbol)
@@ -271,11 +271,20 @@ class OnsMarginalCostServiceTest : SourceServiceContract() {
         file(COST_HEADER, "SE;SUDESTE;2021-08-20;3044.45000000;2995.74000000;3069.18000000;3091.73000000").toByteArray()
 
     @Test
-    fun `a week runs from the Saturday to the Friday the file states, and only its average is read`() {
+    fun `a week runs from the Saturday to the Friday the file states, with its average and each load level`() {
         val result = service.interpret(fetch(service.plan(need).single()))
-        assertEquals(listOf("ons-cmo-weekly-se 2021-08-14 3044.45000000 line=2&column=val_cmomediasemanal"), result.values())
-        assertEquals(LocalDate.parse("2021-08-20"), result.candidates.single().period.end)
-        assertEquals(ValueKind.ESTIMATED, result.candidates.single().kind)
+        assertEquals(
+            listOf(
+                "ons-cmo-weekly-se 2021-08-14 3044.45000000 line=2&column=val_cmomediasemanal",
+                "ons-cmo-light-se 2021-08-14 2995.74000000 line=2&column=val_cmoleve",
+                "ons-cmo-medium-se 2021-08-14 3069.18000000 line=2&column=val_cmomedia",
+                "ons-cmo-heavy-se 2021-08-14 3091.73000000 line=2&column=val_cmopesada",
+            ),
+            result.values(),
+        )
+        assertTrue(result.candidates.all { "${it.period.end}" == "2021-08-20" && it.kind == ValueKind.ESTIMATED })
+        val series = ons()
+        assertTrue(series.series.filter { "-cmo-" in it.id }.all { it.id in series.seriesOnRequest })
     }
 
     @Test
@@ -301,7 +310,8 @@ class OnsMarginalCostServiceTest : SourceServiceContract() {
             "2005-01-01", "2005-01-07",
         )
         assertEquals(emptyList(), result.problems)
-        assertEquals(listOf("0.00000000", "0.94000000"), result.candidates.map { it.value!!.toPlainString() })
+        assertEquals(listOf("0.00000000", "0.94000000"), result.candidates.filter { "-weekly-" in it.seriesId }.map { it.value!!.toPlainString() })
+        assertEquals(8, result.candidates.size)
         assertEquals("2005-01-01..2005-01-01", result.covers.first().let { "${it.from}..${it.to}" })
     }
 

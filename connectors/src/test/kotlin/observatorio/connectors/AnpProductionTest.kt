@@ -59,9 +59,9 @@ class AnpOilServiceTest : SourceServiceContract() {
     @Test
     fun `describes states by location, liquids by state, trade for Brazil, and no total`() {
         val part = anpProduction()
-        assertEquals(54, part.series.count { it.datasetId == "anp-production" })
+        assertEquals(142, part.series.count { it.datasetId == "anp-production" })
         assertEquals(66, part.series.count { it.datasetId == "anp-trade" })
-        assertEquals(6, part.services.size)
+        assertEquals(10, part.services.size)
         val oil = part.series.single { it.id == "anp-production-petroleo-offshore-uf33" }
         assertEquals("m³", oil.unit.symbol)
         assertEquals(listOf("33" to "Rio de Janeiro", "petroleo" to "PETRÓLEO", "offshore" to "MAR"), oil.dimensions.map { it.code to it.label })
@@ -134,6 +134,38 @@ class AnpOilServiceTest : SourceServiceContract() {
             ),
             result.values(),
         )
+    }
+
+    @Test
+    fun `reads each other measure of natural gas from its own file and column`() {
+        listOf(
+            Triple("reinjected", "reinjecao-gn-1000m3", "REINJETADO"),
+            Triple("flared-lost", "queima-e-perda-gn-1000m3.csv", "QUEIMADO"),
+            Triple("own-use", "consumo-proprio-gn1000m3.csv", "CONSUMO"),
+            Triple("available", "gn-disponivel-1000m3.csv", "DISPONÍVEL"),
+        ).forEach { (slug, path, column) ->
+            val service = service("anp-production-gas-$slug-csv")
+            assertEquals("$ARQUIVOS/ppgn-el/$path", service.datasets.single().distributions.single().distribution.url)
+            val header = "ANO;MÊS;GRANDE REGIÃO;UNIDADE DA FEDERAÇÃO;PRODUTO;LOCALIZAÇÃO;$column"
+            val result = service.read(file(header, "2000;JAN;REGIÃO NORTE;AMAZONAS;GÁS NATURAL;TERRA;79266"))
+            assertEquals(listOf("anp-gas-$slug-onshore-uf13 2000-01-01 79266 line=2&column=$column"), result.values())
+            assertEquals(22, result.run { service.datasets.single().series.size })
+            assertEquals(emptyList(), result.problems)
+        }
+    }
+
+    @Test
+    fun `keeps the negative values and the residues of the available gas`() {
+        val header = "ANO;MÊS;GRANDE REGIÃO;UNIDADE DA FEDERAÇÃO;PRODUTO;LOCALIZAÇÃO;DISPONÍVEL"
+        val start = "REGIÃO NORDESTE;BAHIA;GÁS NATURAL;MAR"
+        val result = service("anp-production-gas-available-csv").read(
+            file(header, "2000;JAN;$start;-2,2737", "2000;FEV;$start;-1,19904E-14", "2000;MAR;$start;5E-05"),
+        )
+        assertEquals(emptyList(), result.problems)
+        assertEquals(listOf("-2.2737", "-1.19904E-14", "0.00005"), result.candidates.map { "${it.value}" })
+        val gas = anpProduction().series.single { it.id == "anp-gas-available-offshore-uf29" }
+        assertEquals("mil m³", gas.unit.symbol)
+        assertEquals("DISPONÍVEL/GÁS NATURAL/29/MAR", gas.externalCode)
     }
 
     @Test

@@ -100,10 +100,21 @@ internal class OnsFiles(
     val kind: ValueKind = ValueKind.OBSERVED,
     val endedOnly: Boolean = false,
     val onRequest: Boolean = false,
+    /** The version of the reading: it changes when what is read of the same file does. */
+    val version: String = "1",
 )
 
 /** A zero of the CMO is written `0E-8` in the files of 2005 to 2022. No other number with an exponent was seen. */
 private fun marginalCost(text: String): BigDecimal? = if (text == "0E-8") BigDecimal(text) else number(text)
+
+/** The three load levels of the CMO's file: [word] is the ONS's own. */
+private fun loadLevel(column: String, code: String, level: String, word: String) = OnsMeasure(
+    column, "cmo-$code", BRL_PER_MEGAWATT_HOUR, "Marginal operation cost, $level load level",
+    "\"CMO no patamar de carga $word, em R$/MWh\": the cost of serving one more unit of load in the hours of the $level load level of " +
+        "the operative week, Saturday to Friday. It is estimated by the ONS's Decomp model, not measured, and can be zero. " +
+        "The data dictionary does not say which hours each level holds",
+    read = ::marginalCost, allows = { true },
+)
 
 private fun inflow(column: String, code: String, unit: MeasurementUnit, title: String, description: String, allows: (BigDecimal) -> Boolean = { it.signum() != 0 }) =
     OnsMeasure(column, code, unit, title, description, allows = allows)
@@ -191,8 +202,11 @@ internal val ONS_FILES = listOf(
                     "column and R$/MWh for those of the load levels",
                 read = ::marginalCost, allows = { true },
             ),
+            loadLevel("val_cmoleve", "light", "light", "leve"),
+            loadLevel("val_cmomedia", "medium", "medium", "média"),
+            loadLevel("val_cmopesada", "heavy", "heavy", "pesada"),
         ),
-        from = LocalDate.of(2005, 1, 1), length = 7, kind = ValueKind.ESTIMATED, endedOnly = true, onRequest = true,
+        from = LocalDate.of(2005, 1, 1), length = 7, kind = ValueKind.ESTIMATED, endedOnly = true, onRequest = true, version = "2",
     ),
 )
 
@@ -202,7 +216,7 @@ internal val ONS_SUBSYSTEMS = listOf("N" to "Norte", "NE" to "Nordeste", "SE" to
 
 internal fun onsSeriesId(measure: OnsMeasure, subsystem: String) = "ons-${measure.code}-${subsystem.lowercase()}"
 
-/** Daily load, stored energy and inflow energy, and the weekly marginal cost, by subsystem, from the national grid operator's open data. */
+/** Daily load, stored energy and inflow energy, and the weekly marginal cost and by load level, by subsystem, from the national grid operator's open data. */
 internal fun ons(url: String = "https://ons-aws-prod-opendata.s3.amazonaws.com/dataset"): PortfolioPart {
     val distributions = ONS_FILES.associateWith { Distribution("${it.dataset.id}-files", it.dataset.id, "One CSV file per year", "$url/${it.folder}") }
     val series = ONS_FILES.associateWith { files ->
@@ -251,7 +265,7 @@ internal fun ons(url: String = "https://ons-aws-prod-opendata.s3.amazonaws.com/d
  *   begins in December.
  */
 internal class OnsService(private val files: OnsFiles, private val distribution: Distribution, series: List<SeriesDescriptor>) : SourceService {
-    override val interpreter = Interpreter(files.interpreter, "1")
+    override val interpreter = Interpreter(files.interpreter, files.version)
     override val datasets = listOf(DatasetDescriptor(files.dataset, listOf(DistributionDescriptor(distribution)), series))
     private val seriesIds = series.map { it.seriesId }
     private val address = Regex("""/${files.prefix}(\d{4})\.csv#from=([\d-]+)&to=([\d-]+)$""")

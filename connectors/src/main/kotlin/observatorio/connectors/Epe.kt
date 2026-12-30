@@ -130,9 +130,16 @@ internal val EPE_MARKET_SHEETS = listOf(
 /** A sheet with a line for each state. [of] is the sheet by region that counts the same thing. */
 internal class EpeStateSheet(val name: String, val of: EpeSheet)
 
-/** The first is the sum of the four that follow it. The captive, free and consumers sheets by state are not read. */
+/** The first is the sum of the four that follow it. The consumers sheets by state are not read. */
 internal val EPE_STATE_SHEETS = listOf("CONSUMO", "CONSUMO RESIDENCIAL", "CONSUMO INDUSTRIAL", "CONSUMO COMERCIAL", "CONSUMO OUTROS")
     .mapIndexed { i, name -> EpeStateSheet("$name POR UF", EPE_SHEETS[i]) }
+
+/**
+ * The captive and free markets by state. A state has empty cells in the free market's sheet for months, in Roraima's case
+ * for all but the last three.
+ */
+internal val EPE_MARKET_STATE_SHEETS = listOf("CONSUMO CATIVO POR UF", "CONSUMO LIVRE POR UF")
+    .mapIndexed { i, name -> EpeStateSheet(name, EPE_MARKET_SHEETS[i]) }
 
 internal fun epeStateSeriesId(sheet: EpeStateSheet, state: String) = "epe-consumption-${sheet.of.slug}-uf$state"
 
@@ -154,7 +161,7 @@ internal fun epe(
         sheet.lines.map { place ->
             series(epeSeriesId(sheet, place), "${sheet.slug}${place.slug}", "${sheet.title}, ${place.title}", sheet, place.dimensions)
         }
-    } + EPE_STATE_SHEETS.flatMap { states ->
+    } + (EPE_STATE_SHEETS + EPE_MARKET_STATE_SHEETS).flatMap { states ->
         EPE_STATES.values.map { code ->
             val name = names.getValue(code)
             val geography = listOf(Dimension.geography(GeographyScheme.STATE, code, name))
@@ -201,7 +208,7 @@ internal class EpeConsumptionService(
     series: List<SeriesDescriptor>,
     private val workbook: URI,
 ) : SourceService {
-    override val interpreter = Interpreter("epe-consumption", "2")
+    override val interpreter = Interpreter("epe-consumption", "3")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
     private val seriesIds = series.map { it.seriesId }
 
@@ -227,7 +234,7 @@ internal class EpeConsumptionService(
         for (wanted in EPE_SHEETS + EPE_MARKET_SHEETS) {
             sheet(wanted.name) { read(it, wanted).mapKeys { (place, _) -> epeSeriesId(wanted, place) } }
         }
-        for (wanted in EPE_STATE_SHEETS) {
+        for (wanted in EPE_STATE_SHEETS + EPE_MARKET_STATE_SHEETS) {
             sheet(wanted.name) { readStates(it).mapKeys { (state, _) -> epeStateSeriesId(wanted, state) } }
         }
         problems += sums(artifact, values)
@@ -354,7 +361,7 @@ internal class EpeConsumptionService(
 
     /**
      * In the workbook we have seen, the four classes add up to the total, for Brazil, each part of it and each state,
-     * and the captive and free markets add up to it too, for Brazil and each part of it.
+     * and the captive and free markets add up to it too, for Brazil, each part of it and each state.
      */
     private fun sums(artifact: Artifact, values: Map<String, List<Value>>): List<Finding> {
         fun check(total: String, parts: List<String>, what: String): List<Finding> {
@@ -372,7 +379,9 @@ internal class EpeConsumptionService(
             check(epeSeriesId(total, place), energy.drop(1).map { epeSeriesId(it, place) }, "classes") +
                 check(epeSeriesId(total, place), EPE_MARKET_SHEETS.map { epeSeriesId(it, place) }, "captive and free markets")
         } + EPE_STATES.values.flatMap { state ->
-            check(epeStateSeriesId(EPE_STATE_SHEETS.first(), state), EPE_STATE_SHEETS.drop(1).map { epeStateSeriesId(it, state) }, "classes")
+            val stated = epeStateSeriesId(EPE_STATE_SHEETS.first(), state)
+            check(stated, EPE_STATE_SHEETS.drop(1).map { epeStateSeriesId(it, state) }, "classes") +
+                check(stated, EPE_MARKET_STATE_SHEETS.map { epeStateSeriesId(it, state) }, "captive and free markets")
         }
     }
 

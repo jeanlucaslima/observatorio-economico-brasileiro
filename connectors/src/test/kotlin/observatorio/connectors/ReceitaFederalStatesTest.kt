@@ -43,7 +43,7 @@ class RfbStateServiceTest : SourceServiceContract() {
     @Test
     fun `describes each column read for each of the 27 states, from the one file`() {
         val part = receitaFederalStates()
-        assertEquals(19 * 27, part.series.size)
+        assertEquals(25 * 27, part.series.size)
         assertEquals("R$", part.series.first().unit.symbol)
         assertTrue(part.indicators.all { "fiscal domicile" in it.description.orEmpty() })
         assertEquals("https://www.gov.br/receitafederal/dados/arrecadacao-estado.csv", service.plan(need).single().requests.single().uri.toString())
@@ -75,6 +75,23 @@ class RfbStateServiceTest : SourceServiceContract() {
         val finding = result.problems.single()
         assertEquals(Severity.WARNING, finding.severity)
         assertTrue(finding.message.startsWith("3 cells of 2002"))
+    }
+
+    @Test
+    fun `reads the taxes on tobacco, beverages, vehicles, exports, rural land and financial movements`() {
+        val result = read(
+            file(
+                "2000 Janeiro AL" to cells("export-tax" to "33873", "ipi-tobacco" to "1329338", "ipi-beverages" to "812470", "ipi-vehicles" to "0", "itr" to "97248", "cpmf" to "-0,01"),
+            ),
+        )
+        assertEquals(
+            listOf("export-tax", "ipi-tobacco", "ipi-beverages", "ipi-vehicles", "itr", "cpmf"),
+            result.values().map { it.substringBefore("-uf") },
+        )
+        assertEquals("-0.01", result.candidates.last().value!!.toPlainString())
+        assertEquals("line 2, column IPI - AUTOMÓVEIS", result.candidates[3].evidence.single().locator)
+        val cpmf = service.datasets.single().series.single { it.seriesId == "rfb-collection-state-cpmf-uf35" }
+        assertEquals(LocalDate.parse("2012-04-01"), cpmf.coverage.through)
     }
 
     @Test

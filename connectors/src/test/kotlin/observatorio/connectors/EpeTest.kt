@@ -31,7 +31,7 @@ class EpeConsumptionServiceTest : SourceServiceContract() {
     @Test
     fun `asks for the one workbook, for every series`() {
         val group = service.plan(need).single()
-        assertEquals(231, group.seriesIds.size)
+        assertEquals(285, group.seriesIds.size)
         assertEquals(
             "https://www.epe.gov.br/sites-pt/publicacoes-dados-abertos/publicacoes/Documents/CONSUMO%20MENSAL%20DE%20ENERGIA%20EL%c3%89TRICA%20POR%20CLASSE.xlsx",
             group.requests.single().uri.toString(),
@@ -54,7 +54,7 @@ class EpeConsumptionServiceTest : SourceServiceContract() {
         assertEquals("RESIDENCIAL!B35", south.evidence.single().locator)
         assertEquals("1035", south.value!!.toPlainString())
         assertEquals("CONSUMIDORES TOTAIS!B9", result.candidates.first { it.seriesId == "epe-consumption-consumers-region-north" && it.period.start.year == 2005 }.evidence.single().locator)
-        assertEquals(231, result.covers.size)
+        assertEquals(285, result.covers.size)
     }
 
     @Test
@@ -68,7 +68,7 @@ class EpeConsumptionServiceTest : SourceServiceContract() {
         assertEquals("CATIVO!B31", result.candidates.first { it.seriesId == "epe-consumption-captive-region-north" }.evidence.single().locator)
         val lacking = read(epeWorkbook(edit = { sheet, ref, xml -> if (sheet == "CATIVO" && ref == "A21") "" else xml }))
         assertEquals(listOf("epe.layout"), lacking.problems.map { it.ruleId })
-        assertEquals(true, lacking.candidates.none { it.seriesId.startsWith("epe-consumption-captive") })
+        assertEquals(true, lacking.candidates.none { it.seriesId.startsWith("epe-consumption-captive") && "-uf" !in it.seriesId })
     }
 
     @Test
@@ -80,7 +80,23 @@ class EpeConsumptionServiceTest : SourceServiceContract() {
         assertEquals("CONSUMO RESIDENCIAL POR UF!O9", acre.last().evidence.single().locator)
         assertEquals("122", acre.last().value!!.toPlainString())
         assertEquals(listOf(ReleaseStage.UNSPECIFIED, ReleaseStage.PROVISIONAL), listOf(acre.first().stage, acre.last().stage))
-        assertEquals(135, result.covers.count { "-uf" in it.seriesId })
+        assertEquals(189, result.covers.count { "-uf" in it.seriesId })
+    }
+
+    @Test
+    fun `reads the markets by state, where an empty cell of the free one is no value`() {
+        val result = read(epeWorkbook(edit = { sheet, ref, xml -> if (sheet == "CONSUMO LIVRE POR UF" && ref == "B9") text(ref, "") else xml }))
+        val free = result.candidates.filter { it.seriesId == "epe-consumption-free-uf12" }
+        assertEquals(listOf("2004-02-01", "2004-03-01", "2005-01-01", "2005-02-01"), free.map { "${it.period.start}" })
+        assertEquals("CONSUMO LIVRE POR UF!C9", free.first().evidence.single().locator)
+        assertEquals("10", free.first().value!!.toPlainString())
+        val captive = result.candidates.first { it.seriesId == "epe-consumption-captive-uf12" }
+        assertEquals("CONSUMO CATIVO POR UF!B9", captive.evidence.single().locator)
+        // The total of January 2004 is in B9, 1000 + 4 * 9, and the free market's is 10.
+        assertEquals("1026", captive.value!!.toPlainString())
+        assertEquals(emptyList(), result.problems)
+        val wrong = read(epeWorkbook(edit = { sheet, ref, xml -> if (sheet == "CONSUMO LIVRE POR UF" && ref == "B9") number(ref, "9999") else xml }))
+        assertEquals(listOf("epe-consumption-total-uf12"), wrong.problems.map { it.seriesId })
     }
 
     @Test
@@ -99,7 +115,7 @@ class EpeConsumptionServiceTest : SourceServiceContract() {
         ).forEach {
             val result = read(it)
             assertEquals(listOf("epe.layout" to Severity.ERROR), result.problems.map { p -> p.ruleId to p.severity })
-            assertEquals(204, result.covers.size)
+            assertEquals(258, result.covers.size)
         }
     }
 
@@ -131,7 +147,7 @@ class EpeConsumptionServiceTest : SourceServiceContract() {
             val result = read(it)
             assertEquals(listOf("epe.layout" to Severity.ERROR), result.problems.map { p -> p.ruleId to p.severity })
             assertEquals(0, result.candidates.count { c -> c.seriesId.startsWith("epe-consumption-commercial") && "-uf" !in c.seriesId })
-            assertEquals(220, result.covers.size)
+            assertEquals(274, result.covers.size)
         }
         assertEquals(listOf(Severity.ERROR), read("<html>".toByteArray()).problems.map { it.severity })
     }
@@ -154,6 +170,7 @@ class EpeConsumptionServiceTest : SourceServiceContract() {
  * The sheets read. A class's value is 1000 (2000, 3000, 4000) plus its row and, after January, month - 1.
  * The total's is their sum. The free market's is 1000 and the captive one's the rest of the total.
  * A state class's value is 100 times the class plus its row and the months before it; its total is their sum.
+ * The free market of a state is 10 and the captive one the rest of the total.
  * [edit] may replace the XML of any cell.
  */
 private fun epeWorkbook(edit: (String, String, String) -> String = { _, _, xml -> xml }): ByteArray {
@@ -224,7 +241,7 @@ private fun epeWorkbook(edit: (String, String, String) -> String = { _, _, xml -
     }
     // Columns B to M are 2004, with three months, and N to Y are 2005, with two.
     val across = ('B'..'Y').map { it.toString() }
-    val states = EPE_STATE_SHEETS.mapIndexed { index, sheet ->
+    val states = (EPE_STATE_SHEETS + EPE_MARKET_STATE_SHEETS).mapIndexed { index, sheet ->
         val rows = sortedMapOf<Int, MutableList<String>>()
         fun put(column: String, row: Int, xml: (String) -> String) {
             val ref = "$column$row"
@@ -242,7 +259,14 @@ private fun epeWorkbook(edit: (String, String, String) -> String = { _, _, xml -
             val row = 7 + i
             label(row, name)
             across.forEachIndexed { m, column ->
-                val value = if (index == 0) 1000 + 4 * (row + m) else 100 * index + row + m
+                // The free market's is 10 and the captive one's the rest of the total.
+                val total = 1000 + 4 * (row + m)
+                val value = when (index) {
+                    0 -> total
+                    5 -> total - 10
+                    6 -> 10
+                    else -> 100 * index + row + m
+                }
                 put(column, row) { if (m < 3 || m in 12..13) number(it, "$value") else text(it, "") }
             }
         }

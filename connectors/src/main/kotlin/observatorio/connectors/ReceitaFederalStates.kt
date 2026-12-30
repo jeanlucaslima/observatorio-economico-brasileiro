@@ -52,7 +52,11 @@ internal const val RFB_STATES_FILE = "https://www.gov.br/receitafederal/dados/ar
 private val REAIS = MeasurementUnit("brl", "Reais", "R$")
 
 /** One column of the file, named by [column] as its header writes it. [from] is the first month it has values. */
-internal class RfbStateTax(val key: String, val column: String, val title: String, val from: YearMonth = YearMonth.of(2000, 1), val note: String? = null) {
+internal class RfbStateTax(
+    val key: String, val column: String, val title: String, val from: YearMonth = YearMonth.of(2000, 1), val note: String? = null,
+    /** The last month with a value, for a column that the file no longer fills. */
+    val through: YearMonth? = null,
+) {
     fun seriesId(state: String) = "rfb-collection-state-$key-uf$state"
 }
 
@@ -65,6 +69,10 @@ private const val UNSPLIT = "Before 2004 the file does not split this contributi
  */
 internal val RFB_STATE_TAXES = listOf(
     RfbStateTax("import-tax", "IMPOSTO SOBRE IMPORTAÇÃO", "Import tax", note = "For September 2024 the states together are far below the national workbook, and the export tax column far above it"),
+    RfbStateTax("export-tax", "IMPOSTO SOBRE EXPORTAÇÃO", "Export tax", note = "For September 2024 the states together are far above the national workbook"),
+    RfbStateTax("ipi-tobacco", "IPI - FUMO", "IPI: tobacco"),
+    RfbStateTax("ipi-beverages", "IPI - BEBIDAS", "IPI: beverages"),
+    RfbStateTax("ipi-vehicles", "IPI - AUTOMÓVEIS", "IPI: motor vehicles"),
     RfbStateTax("ipi-imports", "IPI - VINCULADO À IMPORTACAO", "IPI: on imports"),
     RfbStateTax("ipi-other", "IPI - OUTROS", "IPI: other products (not tobacco, beverages, vehicles or imports)"),
     RfbStateTax("irpf", "IRPF", "Income tax: individuals"),
@@ -75,6 +83,11 @@ internal val RFB_STATE_TAXES = listOf(
     RfbStateTax("irrf-remittances", "IRRF - REMESSAS P/ EXTERIOR", "Income tax withheld at source: remittances abroad"),
     RfbStateTax("irrf-other", "IRRF - OUTROS RENDIMENTOS", "Income tax withheld at source: other income"),
     RfbStateTax("iof", "IMPOSTO S/ OPERAÇÕES FINANCEIRAS", "IOF (tax on financial operations)"),
+    RfbStateTax("itr", "IMPOSTO TERRITORIAL RURAL", "ITR (rural land tax)"),
+    RfbStateTax(
+        "cpmf", "CPMF", "CPMF (levy on financial transactions)",
+        note = "The file fills this column until April 2012 and leaves it empty afterwards", through = YearMonth.of(2012, 4),
+    ),
     RfbStateTax("cofins-financial", "COFINS - FINANCEIRAS", "Cofins: financial companies", SPLIT_FROM, UNSPLIT),
     RfbStateTax("cofins-other", "COFINS - DEMAIS", "Cofins: other companies", SPLIT_FROM, UNSPLIT),
     RfbStateTax("pis-pasep-financial", "CONTRIBUIÇÃO PARA O PIS/PASEP - FINANCEIRAS", "PIS/Pasep: financial companies", SPLIT_FROM, UNSPLIT),
@@ -111,7 +124,7 @@ internal fun receitaFederalStates(url: String = RFB_STATES_FILE): PortfolioPart 
     val descriptors = series.map { (tax, it) ->
         SeriesDescriptor(
             it.id, distribution.id, EveryMonths.MONTHLY, AfterPeriodEnds(Duration.ofDays(15), Duration.ofDays(75), KNOWLEDGE_ZONE),
-            HistoricalCoverage(tax.from.atDay(1)), RevisionPolicy(RevisionScope.Everything, Duration.ofDays(30)), Duration.ofHours(12),
+            HistoricalCoverage(tax.from.atDay(1), tax.through?.atDay(1)), RevisionPolicy(RevisionScope.Everything, Duration.ofDays(30)), Duration.ofHours(12),
         )
     }
     return PortfolioPart(
@@ -147,7 +160,7 @@ internal fun receitaFederalStates(url: String = RFB_STATES_FILE): PortfolioPart 
  * fetched is left out.
  */
 internal class RfbStateService(dataset: Dataset, private val distribution: Distribution, series: List<SeriesDescriptor>) : SourceService {
-    override val interpreter = Interpreter("rfb-collection-by-state", "1")
+    override val interpreter = Interpreter("rfb-collection-by-state", "2")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
     private val seriesIds = series.map { it.seriesId }
 

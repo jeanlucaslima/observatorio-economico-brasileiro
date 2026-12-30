@@ -56,6 +56,7 @@ private val ANP_TRADE = Dataset(
 internal val THOUSAND_CUBIC_METRES = MeasurementUnit("thousand-cubic-metres", "Thousands of cubic metres", "mil m³")
 
 private val ANP_PRODUCTION_FIRST: YearMonth = YearMonth.of(1997, 1)
+private val ANP_GAS_MEASURES_FIRST: YearMonth = YearMonth.of(2000, 1)
 private val ANP_TRADE_FIRST: YearMonth = YearMonth.of(2000, 1)
 
 private val OIL_AND_GAS_STATES = listOf("13", "21", "23", "24", "27", "28", "29", "32", "33", "35", "41")
@@ -80,13 +81,19 @@ internal class AnpTable(
 
 private val PRODUCTION_KEYS = listOf("UNIDADE DA FEDERAÇÃO", "PRODUTO", "LOCALIZAÇÃO")
 
-private fun productionTable(slug: String, file: String, name: String, title: String, unit: MeasurementUnit, states: List<String>, located: Boolean): AnpTable {
+/** What a file counts: the start of its series' IDs, its column of values and how its series are titled. */
+private class AnpMeasured(val id: String, val column: String, val title: String)
+
+private fun productionTable(
+    slug: String, file: String, name: String, title: String, unit: MeasurementUnit, states: List<String>, located: Boolean,
+    measured: AnpMeasured = AnpMeasured("anp-production-$slug", "PRODUÇÃO", "Production of $title"),
+): AnpTable {
     val names = STATES.toMap()
     val written = ANP_STATES.entries.associate { it.value to it.key }
     val places = if (located) listOf("TERRA" to "onshore", "MAR" to "offshore") else listOf(null to null)
     val series = states.flatMap { state ->
         places.map { (location, where) ->
-            val id = "anp-production-$slug" + (where?.let { "-$it" } ?: "") + "-uf$state"
+            val id = measured.id + (where?.let { "-$it" } ?: "") + "-uf$state"
             val stateName = names.getValue(state)
             val dimensions = listOfNotNull(
                 Dimension.geography(GeographyScheme.STATE, state, stateName),
@@ -94,16 +101,18 @@ private fun productionTable(slug: String, file: String, name: String, title: Str
                 location?.let { Dimension("location", "anp-location", where!!, it) },
             )
             listOfNotNull(written.getValue(state), name, location) to listOf(
-                "PRODUÇÃO" to Series(
-                    id, listOfNotNull(name, state, location).joinToString("/"), "Production of $title${where?.let { ", $it" } ?: ""}, $stateName",
-                    "anp-production-$slug", ANP_PRODUCTION.id, Frequency.MONTHLY, Transformation.NONE, unit, dimensions,
+                measured.column to Series(
+                    id, listOfNotNull(measured.column.takeIf { it != "PRODUÇÃO" }, name, state, location).joinToString("/"),
+                    "${measured.title}${where?.let { ", $it" } ?: ""}, $stateName", measured.id, ANP_PRODUCTION.id, Frequency.MONTHLY, Transformation.NONE, unit, dimensions,
                 ),
             )
         }
     }.toMap()
     val keys = if (located) PRODUCTION_KEYS else PRODUCTION_KEYS.dropLast(1)
-    val header = listOf("ANO", "MÊS", "GRANDE REGIÃO") + keys + "PRODUÇÃO"
-    return AnpTable(slug, "ppgn-el/$file", header, ANP_PRODUCTION_FIRST, keys, series)
+    val header = listOf("ANO", "MÊS", "GRANDE REGIÃO") + keys + measured.column
+    val table = if (measured.column == "PRODUÇÃO") slug else measured.id.removePrefix("anp-")
+    val first = if (measured.column == "PRODUÇÃO") ANP_PRODUCTION_FIRST else ANP_GAS_MEASURES_FIRST
+    return AnpTable(table, "ppgn-el/$file", header, first, keys, series)
 }
 
 /** [name] is the file's, in the column `PRODUTO`. [flows] are those the file has lines for. */
@@ -162,6 +171,34 @@ private val PRODUCTION_TABLES = listOf(
     productionTable("gas-natural", "producao-gas-natural-1000m3.csv", "GÁS NATURAL", "natural gas", THOUSAND_CUBIC_METRES, OIL_AND_GAS_STATES, located = true),
 )
 
+/** The other files of natural gas by state and location: the same layout, from 2000, each with its own column. */
+private class AnpGasMeasure(val slug: String, val file: String, val column: String, val title: String, val description: String)
+
+private val GAS_MEASURES = listOf(
+    // The address of this one, as the ANP's page links it, has no ".csv".
+    AnpGasMeasure("reinjected", "reinjecao-gn-1000m3", "REINJETADO", "Natural gas reinjected", "\"Volume reinjetado em mil m³\""),
+    AnpGasMeasure(
+        "flared-lost", "queima-e-perda-gn-1000m3.csv", "QUEIMADO", "Natural gas flared and lost",
+        "\"Volume queimado e/ou perdido em mil m³\". The column is headed QUEIMADO, and the file and its dictionary are of \"queima e perda\"",
+    ),
+    AnpGasMeasure(
+        "own-use", "consumo-proprio-gn1000m3.csv", "CONSUMO", "Natural gas used by the producers themselves",
+        "\"Consumo próprio de gás natural na E&P\": in the production areas and in the gas processing units the ANP's dictionary lists",
+    ),
+    AnpGasMeasure(
+        "available", "gn-disponivel-1000m3.csv", "DISPONÍVEL", "Natural gas available",
+        "\"Volume disponível em mil m³\". The ANP's dictionary does not define it, and the file states negative values, among them residues " +
+            "like -1,19904E-14. It does not always equal production less reinjection, flaring and losses and own use",
+    ),
+)
+
+private val GAS_MEASURE_TABLES = GAS_MEASURES.map {
+    productionTable(
+        "gas-natural", it.file, "GÁS NATURAL", "natural gas", THOUSAND_CUBIC_METRES, OIL_AND_GAS_STATES, located = true,
+        measured = AnpMeasured("anp-gas-${it.slug}", it.column, it.title),
+    )
+}
+
 private val TRADE_TABLES = listOf(
     tradeTable(
         "petroleum-trade", "petroleo/importacoes-exportacoes-petroleo-2000-2025.csv", OIL,
@@ -199,7 +236,7 @@ private val PRODUCTION_INDICATORS = listOf(
  */
 internal fun anpProduction(url: String = "$ANP_OPEN_DATA/arquivos"): PortfolioPart {
     // The delays are our estimate. The pages say each month is out by the end of the next one.
-    val books = (PRODUCTION_TABLES.map { ANP_PRODUCTION to it } + TRADE_TABLES.map { ANP_TRADE to it }).map { (dataset, table) ->
+    val books = ((PRODUCTION_TABLES + GAS_MEASURE_TABLES).map { ANP_PRODUCTION to it } + TRADE_TABLES.map { ANP_TRADE to it }).map { (dataset, table) ->
         val distribution = Distribution("${dataset.id}-${table.slug}-csv", dataset.id, "One CSV file with the whole history, overwritten each month", "$url/${table.path}")
         val series = table.series.values.flatten().map { it.second }
         val descriptors = series.map {
@@ -215,7 +252,12 @@ internal fun anpProduction(url: String = "$ANP_OPEN_DATA/arquivos"): PortfolioPa
         sources = listOf(ANP),
         datasets = listOf(ANP_PRODUCTION, ANP_TRADE),
         distributions = books.map { it.first },
-        indicators = PRODUCTION_INDICATORS + series.filter { it.datasetId == ANP_TRADE.id }.map {
+        indicators = PRODUCTION_INDICATORS + GAS_MEASURES.map {
+            Indicator(
+                "anp-gas-${it.slug}", "ANP_GAS_${it.slug.uppercase().replace('-', '_')}", it.title, ANP.id,
+                "Column ${it.column} of the ANP's open data, in thousands of cubic metres for the month: ${it.description}",
+            )
+        } + series.filter { it.datasetId == ANP_TRADE.id }.map {
             Indicator(
                 it.id, it.id.uppercase().replace('-', '_'), it.title.removeSuffix(", Brazil"), ANP.id,
                 "As the ANP states it in its open data on imports and exports, in ${it.unit.symbol} for the month",
@@ -230,7 +272,8 @@ internal fun anpProduction(url: String = "$ANP_OPEN_DATA/arquivos"): PortfolioPa
  * One of the CSV files: a line per month and series or pair of series, in no particular order.
  *
  * - UTF-8 with a byte order mark, `;` between columns, CRLF after every line. The header must be the one we know.
- * - Numbers are written as in the file of sales: see [AnpSalesService]. Zero is a value.
+ * - Numbers are written as in the file of sales: see [AnpSalesService]. The available gas also has negative values, and
+ *   some with an exponent. Zero is a value.
  * - Nothing is summed: there are no totals by state or for Brazil where the file states none.
  * - A month that had not ended when the file was fetched is not read.
  * - A month in which every number of the file is zero is not read either. The file of oil has such lines for the months
@@ -338,7 +381,7 @@ internal class AnpTableService(
     private companion object {
         val YEAR = Regex("""\d{4}""")
 
-        /** As in the file of sales. */
-        val NUMBER = Regex("""-?\d+(,\d+)?|\d,\d+E-\d{2}""")
+        /** As in the file of sales, and the residues of the available gas, such as `5E-05` and `-1,19904E-14`. */
+        val NUMBER = Regex("""-?\d+(,\d+)?|-?\d(,\d+)?E-\d{2}""")
     }
 }
