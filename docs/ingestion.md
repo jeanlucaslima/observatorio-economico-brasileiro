@@ -1,8 +1,8 @@
 # Ingestion architecture
 
-**Status: approved on 2026-12-29. Steps 1 and 2 of section 14 are implemented.** For those, the code and
-[temporal and evidence semantics](temporal-and-evidence.md) are authoritative where they differ from
-this document. Other Kotlin blocks are sketches.
+**Status: approved on 2026-12-29. Steps 1 to 3 of section 14 are implemented.** For those, the code,
+[temporal and evidence semantics](temporal-and-evidence.md) and
+[source services and policies](sources-and-policies.md) are authoritative. Other Kotlin blocks are sketches.
 
 > The system reasons about what data it is missing, not which jobs it failed to execute.
 
@@ -45,53 +45,16 @@ retries. Synthetic sources live in test code. The future ingestion command gets 
 
 ## 2. Source service contract
 
-```kotlin
-interface SourceService {
-    val id: String
-    val parserVersion: String
-    val datasets: List<DatasetProfile>              // distributions, series codes, policies, rules
-
-    fun plan(need: SyncNeed): List<RequestGroup>    // how to fetch what is missing
-    fun followUps(artifact: Artifact): List<SourceRequest> = emptyList()   // pagination, export jobs
-    fun interpret(artifacts: List<Artifact>): Interpretation
-}
-
-interface DiscoversDatasets {                       // optional capability
-    fun discoveryRequests(): List<SourceRequest>
-    fun discovered(artifacts: List<Artifact>): List<DatasetProposal>
-}
-
-data class SourceRequest(val distributionId: String, val uri: URI, val headers: Map<String, String>,
-                         val body: ByteString?, val credential: CredentialRef?, val required: Boolean = true)
-
-data class Interpretation(
-    val candidates: Sequence<ObservationCandidate>,
-    val problems: List<Finding>,                    // records that could not be read
-    val covers: List<Coverage>,                     // windows these artifacts state completely
-    val notices: List<PublicationNotice>,           // "period X is published", with evidence
-)
-```
-
-- `interpret` is a pure function of artifact bytes, retrieval facts and code. It has no clock:
-  `SCHEDULED` or `OBSERVED` depends on when the artifact was retrieved, not when it is parsed.
-- Parsing and normalization are one call. The engine has no use for a source's intermediate records,
-  and `Finding` says which of the two failed.
-- A `RequestGroup` is interpreted together, such as IBGE's values plus its modification index. If a
-  required request fails, the group publishes nothing.
-- `CredentialRef` names a secret. Only the fetcher resolves it, so requests can be stored as they are.
-  Secrets are absent by construction, not scrubbed. Services must not put them in `uri` or `headers`.
-- Discovery returns proposals. New catalog entries stay a reviewed step, because an indicator can
-  belong to several sources. A candidate for an unknown series is quarantined.
+Implemented. See [source services and policies](sources-and-policies.md).
 
 ## 3. Normalized candidates
 
-`ObservationCandidate` has the fields of `RecordedRevision` plus `edition`. It is a separate type for
-one reason: `RecordedRevision` cannot be constructed with contradictory facts, and quarantine has to
+`ObservationCandidate` has the fields of `RecordedRevision`. It is a separate type for one reason: `RecordedRevision` cannot be constructed with contradictory facts, and quarantine has to
 hold exactly those. A valid candidate becomes a `RecordedRevision`, and existing rules decide validity.
 
-`edition` is `CURRENT` (what the source says now) or `HISTORICAL` (an old release or vintage). A
-historical edition needs proof of when it was public. Without it, today's rules would date it by
-retrieval and make an old value current. The experiment demonstrates this.
+Its evidence says whether the value is served now (`OBSERVATION_VALUE`) or belongs to an old edition
+(`PAST_EDITION_VALUE`). An old edition needs proof of when it was public. Without it, dating by retrieval
+would make an old value current.
 
 ### Classification
 
@@ -191,51 +154,10 @@ version, which cannot hold two proofs with different days. Proposed: `Evidence` 
 
 ## 6. Policies, coverage and freshness
 
-Each dataset or series declares four independent things:
+Implemented. See [source services and policies](sources-and-policies.md).
 
-| Policy | Answers | Variants |
-|---|---|---|
-| `ObservationCalendar` | Which periods exist? | Every day, business days, monthly and so on. Says *unknown* beyond the holidays it has |
-| `PublicationPolicy` | When is a period expected? | Explicit calendar, periodic, continuous, event-driven, unknown. Each with a delay tolerance |
-| `HistoricalCoverage` | From when, to when? | Start, and an end for discontinued series |
-| `RevisionPolicy` | What to revisit, and how often? | Last N periods, everything, or guided by the source's modification index |
-
-One pure function gives every period one status. Gap detection, freshness and planning all use it.
-
-| Period status | Meaning |
-|---|---|
-| `RECORDED` | We hold an observed or estimated value |
-| `ANTICIPATED` | We hold only a scheduled or forecast value |
-| `NOT_APPLICABLE` | Outside the calendar or coverage |
-| `NOT_YET_DUE` | Expected later |
-| `DUE` | Expected by now, and not checked since |
-| `DELAYED` | Checked since it was due. The source did not have it, within the delay tolerance |
-| `ABSENT` | The same, past the delay tolerance |
-| `UNAVAILABLE`, `SUPPRESSED` | The source says so explicitly |
-| `QUARANTINED` | Retrieved but rejected |
-| `UNKNOWN` | No basis for an expectation |
-
-`UNAVAILABLE` and `SUPPRESSED` need a `missingReason` on `MISSING` revisions, which the model lacks.
-
-**Freshness** summarizes the most recent due periods. **Completeness** covers the whole expected
-range. They are reported separately, so a series can be up to date and still have a gap in 2019.
-
-| Freshness condition | When |
-|---|---|
-| `UP_TO_DATE` | Every due period is held, and the last revision check is recent enough |
-| `NOT_YET_DUE` | Nothing is held, and nothing is due |
-| `SYNC_REQUIRED` | Something due has not been checked, or a revision check is overdue |
-| `UPSTREAM_DELAYED` | Checked since it was due, and the source did not have it |
-| `SYNC_FAILED` | The latest attempt at something required failed |
-| `FRESHNESS_UNKNOWN` | No publication expectation exists |
-
-If several apply, failure ranks first, then required, delayed, unknown. The reasons are all listed.
-Expectation comes from the policy, confirmation from a `PublicationNotice`, and retrieval from a
-`Retrieval`. None implies another.
-
-**Absence.** A value missing from a response means something only if the response `covers` that
-period. Even then the recorded value stays, with a finding, unless the dataset declares that absence
-means withdrawal.
+When a value we hold is missing from an answer that covers its period, it stays and a finding is
+recorded, unless the dataset's descriptor says that absence means withdrawal. This belongs to step 4.
 
 ## 7. Execution
 

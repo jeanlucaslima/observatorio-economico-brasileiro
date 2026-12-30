@@ -9,6 +9,7 @@ import observatorio.knowledge.Retrieval
 import observatorio.knowledge.Series
 import observatorio.knowledge.checkEvidence
 import observatorio.knowledge.dateRevision
+import observatorio.knowledge.knowledgeDate
 
 /** What a store must look up, inside the committing transaction, to judge a batch. */
 class BatchContext(
@@ -42,7 +43,13 @@ fun PublicationBatch.validate(context: BatchContext) {
     }
     citedRetrievals().forEach(::retrieval)
     checks.forEach { checkSeries(it.seriesId) }
-    notices.forEach { checkSeries(it.seriesId) }
+    notices.forEach { notice ->
+        checkSeries(notice.seriesId)
+        val retrievedOn = retrieval(notice.source.retrievalId).retrievedAt.knowledgeDate()
+        require(listOfNotNull(notice.publishedOn, notice.modifiedOn).all { it <= retrievedOn }) {
+            "A notice for ${notice.seriesId} ${notice.periodStart} names a date after its retrieval. That is a plan, not a confirmation"
+        }
+    }
 
     val new = revisions.associate { it.id to it.revision }
     require(new.size == revisions.size) { "Duplicate revision IDs" }

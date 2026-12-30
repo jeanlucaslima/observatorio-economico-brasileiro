@@ -1,0 +1,92 @@
+# Source services and publication policies
+
+Implemented in `source-api`, with statuses in `knowledge/Coverage.kt`. Nothing here does I/O, reads a
+clock or keeps state. No real source exists yet: only synthetic ones, in the module's test fixtures.
+
+## Source service
+
+| Function | Returns |
+|---|---|
+| `datasets` | Descriptors: which datasets, distributions and series it serves, and how they behave |
+| `plan(need)` | Groups of requests that would fetch a missing window |
+| `followUps(artifact)` | More requests that an answer reveals, such as the next page |
+| `interpret(artifacts)` | Candidates, stated coverage, unreadable records, notices and a cursor |
+| `DiscoversDatasets` (optional) | Proposals for new datasets. A person decides what to register |
+
+- **Pure.** The same artifacts always give the same result. Time comes from `retrievedAt`.
+- **No secrets.** A request names a `CredentialRef`. Known secret headers and user names in addresses are
+  rejected. A secret in a query string cannot be recognized, so never put one there.
+- **Coverage is a claim.** `StatedCoverage` says the artifacts state everything the source has for a
+  window. Only then does a missing period mean the source lacks it. Incomplete answers must claim none.
+- **Candidates may be contradictory.** `toRevision()` applies the rules. The claim says whether a value
+  is served now (`OBSERVATION_VALUE`) or belongs to an old edition (`PAST_EDITION_VALUE`).
+
+New services should extend `SourceServiceContract` with recorded answers.
+
+## Descriptors
+
+`DatasetDescriptor` lists `DistributionDescriptor`s, each with its usual delay, and one
+`SeriesDescriptor` per series and distribution. Each part of the latter answers one question:
+
+| Part | Question | Implementations |
+|---|---|---|
+| `calendar` | Which periods exist? | `EveryDay`, `EveryWeek`, `EveryMonths`, `BusinessDays`, `IrregularPeriods` |
+| `publication` | When may each be published? | `ReleaseCalendar`, `AfterPeriodEnds`, `DaysOfMonth`, `Unscheduled`, `FirstExpectation` |
+| `coverage` | How far back and forward? | Start, and an end for series that ended |
+| `revisions` | Which values may change, and how often do we look? | None, the latest N, or everything |
+| `recheckEvery` | How long to wait before looking again? | A duration |
+
+What a dataset is stays in the catalog. A descriptor only says how it behaves.
+
+## Expected is not published
+
+| | Comes from | Can be evidence |
+|---|---|---|
+| Expected publication | `PublicationPolicy` | Never |
+| Confirmed publication | A `PublicationNotice`, or the value itself | Yes |
+| Successful retrieval | A `Retrieval` and the `Check` that cites it | Yes |
+
+An expectation is either `Unknown`, with a reason, or `Between` two moments. The distance between them is
+the uncertainty. Its basis says whether the source announced it or we inferred it from habit. Stores
+reject a notice dated after its own retrieval, because that is a plan.
+
+Calendars can be uncertain too. `BusinessDays` marks weekdays beyond its known holidays as possible, so
+an outdated holiday list gives `UNKNOWN` rather than a false gap.
+
+## Assessment
+
+`SeriesDescriptor.assess(facts, now)` is the only place that decides what is missing, late or out of
+date. It uses values held, checks, notices, quarantine and the latest failure. It uses no record of past
+runs, so weeks offline simply appear as periods nobody has looked for.
+
+| Status | Meaning |
+|---|---|
+| `RECORDED`, `UNAVAILABLE`, `SUPPRESSED` | Settled, unless revised |
+| `ANTICIPATED` | Only a scheduled or forecast value |
+| `NOT_YET_DUE` | Before the expected window |
+| `UNCHECKED` | May be out, and we have not looked since the window opened, or since it closed |
+| `ANNOUNCED` | The source says it published it. We do not hold it |
+| `AWAITED` | We looked. Not there, but not late |
+| `DELAYED` | We looked after the window closed. Not there |
+| `ABSENT` | Not there, and the source has moved on to later periods |
+| `QUARANTINED` | Rejected, and nothing else is held |
+| `UNKNOWN` | No basis to expect or rule out a value |
+
+Periods outside the calendar are not listed. A held value there is marked `onCalendar = false`.
+
+**Freshness** looks at the periods after the last settled one, and at overdue looks anywhere. In order of
+urgency: `SYNC_FAILED`, `SYNC_REQUIRED`, `UPSTREAM_DELAYED`, `FRESHNESS_UNKNOWN`, `NOT_YET_DUE`,
+`UP_TO_DATE`. All that apply are returned. Elapsed time alone never makes a series stale, and a source
+without a schedule is never called up to date.
+
+**Completeness** covers the whole range and is true, false or unknown.
+
+**Revisits** are due when the lookback interval has passed, or when the source reports a modification
+after our last look. A modification on the day of the last look is checked once more.
+
+## Limits
+
+- Periods are whole days. Sub-daily calendars need a new `ObservationCalendar`.
+- Versions that came and went between two looks cannot be recovered or detected.
+- Holiday lists and release calendars are given in code. How to keep them current is undecided.
+- Validation rules attached to a dataset come with step 6.

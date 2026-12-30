@@ -182,6 +182,9 @@ abstract class IngestionStoreContract {
             "retraction of an unknown revision" to batch("x", good).copy(retractions = listOf(Retraction("nope", "why"))),
             "superseding another period" to
                 batch("x", good, revision(3, "3", "r1", Evidence("r1", EvidenceClaim.SUPERSEDES, refersTo = "b1-0"))),
+            "a planned publication presented as a notice" to batch("x", good).copy(
+                notices = listOf(PublicationNotice("s", january(9), ArtifactPointer("r1"), publishedOn = NOW_DAY)),
+            ),
             "unknown group" to batch("x", good).copy(groupId = "nope"),
         )
         bad.forEach { (why, batch) -> assertFailsWith<IllegalArgumentException>(why) { store.commit(batch, 1, NOW) } }

@@ -27,6 +27,7 @@ rootProject.name = "observatorio-economico-brasil"
 
 // Plain Kotlin: no Viaduct, no database.
 include(":knowledge")
+include(":source-api")
 include(":ingestion")
 
 // Implementations of the storage interfaces.

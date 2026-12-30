@@ -28,6 +28,7 @@ The PostgreSQL tests need the [local setup](docs/postgresql.md).
 - [Architecture and domain model](docs/architecture.md)
 - [Temporal and evidence semantics](docs/temporal-and-evidence.md)
 - [Decisions, limitations and open questions](docs/decisions.md)
+- [Source services and publication policies](docs/sources-and-policies.md)
 - [Ingestion architecture](docs/ingestion.md)
 - [Local PostgreSQL setup and rollback](docs/postgresql.md)
 - [Handoff for the next session](HANDOFF.md)

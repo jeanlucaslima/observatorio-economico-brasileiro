@@ -20,6 +20,7 @@ KnowledgeRuntime (Viaduct 3.0.0)
 | Project | Owns | Depends on |
 |---|---|---|
 | `knowledge` | Model, `asOf` and evidence rules, storage interfaces. Plain Kotlin. | Nothing |
+| `source-api` | Source service contract, publication policies, and the assessment of what is missing | `knowledge` |
 | `ingestion` | Storage interfaces for writing, the rules every store applies, and their contract tests | `knowledge` |
 | `memory-store` | `InMemoryKnowledgeStore`, `SampleKnowledge` | `ingestion` |
 | `artifact-store` | `FileArtifactStore`: raw bytes by SHA-256 | `ingestion` |

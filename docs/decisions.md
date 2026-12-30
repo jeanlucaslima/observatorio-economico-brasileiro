@@ -17,6 +17,9 @@
 | PostgreSQL through plain JDBC and a small migration runner | No framework is needed for one schema and few queries |
 | A dedicated `observatorio` role | Least privilege. A bug cannot reach the server's other databases |
 | `asOf` rules run in Kotlin, not SQL | One implementation for every store. SQL can narrow the rows later if it gets slow |
+| An expected publication is an interval with a basis, or explicitly unknown | A single date would hide uncertainty and invite treating a plan as a fact |
+| `DELAYED` needs a look after the expected window closed | We cannot call a source late without having looked |
+| PostgreSQL tests run in `fullTest`, not `build` | Everyday builds need no database |
 | Strict availability | Missing history is safer than false history |
 | Revisions cite evidence, not one retrieval | A value and its dates can come from different artifacts |
 | Kind and stage are separate fields | A value can be both estimated and provisional |
@@ -45,6 +48,6 @@
 
 - **What proves `VERSION_AVAILABILITY`?** The acceptable artifacts are not defined for any source.
 - **What does IBGE's `modificacao` mean?** Until documented, table 1737 stays `UNVERIFIED`.
-- **How are withdrawals detected?** A withdrawal is a new `MISSING` revision, but nothing yet decides
-  whether a value absent from a response was withdrawn or simply not returned.
+- **How are holiday lists and release calendars kept current?** Policies accept them, but nothing supplies
+  or updates them.
 - **Should locators have a declared syntax?** They are plain strings today.

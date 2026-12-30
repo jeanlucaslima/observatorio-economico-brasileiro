@@ -34,7 +34,11 @@ data class QuarantinedRecord(
     val evidence: List<ArtifactPointer> = emptyList(),
 )
 
-/** The source says it published or modified a period, whether or not we hold the value. */
+/**
+ * The source says it has published or modified a period, whether or not we hold the value.
+ *
+ * A confirmation, never a plan: neither date can be later than the retrieval of [source].
+ */
 data class PublicationNotice(
     val seriesId: String,
     val periodStart: LocalDate,

@@ -1,8 +1,9 @@
 # Handoff
 
 State as of 2026-12-29. Catalog and Economy run in Viaduct against the in-memory sample. Of the approved
-[ingestion architecture](docs/ingestion.md), section 14, steps 1 (temporal log) and 2 (PostgreSQL) are
-done. Steps 3 to 7 are not started.
+[ingestion architecture](docs/ingestion.md), section 14, these steps are done: 1 (temporal log),
+2 (PostgreSQL) and 3 (source contracts and policies). Steps 4 to 7 are not started, so nothing can be
+ingested yet.
 
 ## Read first
 
@@ -10,10 +11,18 @@ done. Steps 3 to 7 are not started.
 2. [Temporal and evidence semantics](docs/temporal-and-evidence.md)
 3. [Decisions, limitations and open questions](docs/decisions.md)
 4. [Ingestion architecture](docs/ingestion.md)
+5. [Source services and publication policies](docs/sources-and-policies.md)
 
 ## Next session
 
-Continue with step 3 of [section 14](docs/ingestion.md): source service contracts and publication policies.
+Continue with step 4 of [section 14](docs/ingestion.md): artifact capture, ingestion, classification and
+atomic publication. Useful to know:
+
+- `ingestion` does not depend on `source-api` yet. The engine will need it.
+- `SyntheticUpstream`, its two services and `TestClock` are in the test fixtures of `source-api`.
+- `SourceServiceContract.fetch` shows how `followUps` is meant to be used.
+- Round retrieval times to microseconds. PostgreSQL keeps no more.
+- Section 3 of the architecture has the classification table. Section 7 has the failure table.
 
 Not allowed yet: real connectors, continuous scheduling, HTTP serving, MCP, frontends, pushing.
 
