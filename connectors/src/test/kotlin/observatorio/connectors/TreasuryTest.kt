@@ -22,9 +22,9 @@ private const val HEAD = """<?xml version="1.0" encoding="UTF-8"?>"""
 private const val MAIN = """xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main""""
 private const val OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
-private fun text(ref: String, value: String) = """<c r="$ref" t="inlineStr"><is><t xml:space="preserve">${value.replace("&", "&amp;").replace("<", "&lt;")}</t></is></c>"""
+internal fun text(ref: String, value: String) = """<c r="$ref" t="inlineStr"><is><t xml:space="preserve">${value.replace("&", "&amp;").replace("<", "&lt;")}</t></is></c>"""
 
-private fun number(ref: String, value: String, style: Int = 0) = """<c r="$ref" s="$style"><v>$value</v></c>"""
+internal fun number(ref: String, value: String, style: Int = 0) = """<c r="$ref" s="$style"><v>$value</v></c>"""
 
 /**
  * A workbook laid out as the Treasury's table 1.1: title, unit, months from January 1997 in row 5 as dates, labels in column A
@@ -47,6 +47,11 @@ private fun workbook(
     val last = 6 + RTN_LINES.size
     rows.append("""<row r="$last">${text("A$last", "8. RESULTADO PRIMÁRIO DO GOVERNO CENTRAL - ABAIXO DA LINHA (5 + 6 + 7)")}${number("B$last", "9")}</row>$extra""")
     rows.append("""<row r="${last + 3}">${text("A${last + 3}", "Obs.: Dados sujeitos à alteração.")}</row><row r="${last + 4}">${text("A${last + 4}", "1/ Apurado pelo conceito de caixa.")}</row>""")
+    return sheetWorkbook(sheet, rows.toString())
+}
+
+/** A workbook with one sheet, whose rows are given as XML. Style 1 is a date, style 2 a number format on an empty cell. */
+internal fun sheetWorkbook(sheet: String, rows: String): ByteArray {
     fun relationships(vararg items: Pair<String, String>) = """$HEAD<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""" +
         items.mapIndexed { i, (type, target) -> """<Relationship Id="rId${i + 1}" Type="$OFFICE/$type" Target="$target"/>""" }.joinToString("") + "</Relationships>"
     val parts = mapOf(

@@ -21,10 +21,6 @@ internal fun archives(): PortfolioPart {
         "memp-mapa-de-empresas", "MAPA_EMPRESAS", "Mapa de Empresas: arquivos mensais de dados", memp.id,
         "https://www.gov.br/memp/pt-br/acesso-a-informacao/dados-abertos/repositorio-de-dados-abertos",
     )
-    val dpf = Dataset(
-        "stn-dpf-stock", "DPF_ESTOQUE", "Estoque da Dívida Pública Federal", STN.id,
-        "https://www.tesourotransparente.gov.br/ckan/dataset/estoque-da-divida-publica-federal", "ODbL",
-    )
     val consumption = Dataset(
         "epe-electricity-consumption", "EPE_CONSUMO", "Consumo mensal de energia elétrica por classe", epe.id,
         "https://www.epe.gov.br/pt/publicacoes-dados-abertos/publicacoes/consumo-de-energia-eletrica",
@@ -34,11 +30,10 @@ internal fun archives(): PortfolioPart {
         "https://www.worldbank.org/en/research/commodity-markets", "CC BY 4.0",
     )
     return PortfolioPart(
-        sources = listOf(memp, epe, worldBank, STN),
-        datasets = listOf(mapa, dpf, consumption, pinkSheet),
+        sources = listOf(memp, epe, worldBank),
+        datasets = listOf(mapa, consumption, pinkSheet),
         distributions = listOf(
             Distribution("memp-mapa-de-empresas-files", mapa.id, "Monthly workbooks linked from the open data page", mapa.url),
-            Distribution("stn-dpf-stock-ckan", dpf.id, "Files of the Tesouro Transparente catalogue, overwritten each month", dpf.url),
             Distribution("epe-electricity-consumption-files", consumption.id, "Workbooks overwritten each month", consumption.url),
             Distribution("world-bank-pink-sheet-files", pinkSheet.id, "Monthly and annual historical workbooks, replaced each month", pinkSheet.url),
         ),
