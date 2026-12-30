@@ -15,8 +15,8 @@ the running log is `~/observatorio/overnight/progress.md`; research notes and sa
 `~/observatorio/overnight/research/`.
 
 ### Current state
-- **Commit:** the one that adds this section, on top of `29dfe9c Say what the Union's totals and the payment series include` (the last change before it; the final full run
-  was made on that build). 95 local commits after `5eb6a7c`. Working tree clean. Not pushed.
+- **Commit:** the one that adds this section, on top of `29dfe9c` (the last change to code; the final full run
+  was made on that build). 96 local commits after `5eb6a7c`. Working tree clean. Not pushed.
 - **Installed release:** `~/observatorio/app/current`, built from that commit by `ops/install.sh`.
 - **Database `observatorio`:** 14,297 series in 98 datasets, 14,274 with data; 1,748,433 revisions,
   5,681 retrievals (artifacts), 1,028 findings, 551 quarantine rows. Migrated to V003 (backup taken
@@ -143,7 +143,7 @@ by years or by dataset when a group is larger.
 - The 20 Mapa de Empresas "bulletins" in the archive are script-challenge pages, not PDFs.
 
 ### Decisions needed from the owner
-1. **Nightly request budget.** A run may make 500 requests and the nightly one now plans about 400, because `ingest` asks every source for its whole history every night. Credit by state and by modality (SGS), the states' accounts and fiscal reports (SICONFI) and the ONS inflow and marginal-cost series are therefore ingested only when named, and nothing refreshes them. Choose: a need-driven nightly run (ask only for what is due), a higher limit, or a second scheduled job. I changed neither the limit nor the scheduler.
+1. **Nightly request budget.** A run may make 500 requests and the nightly one now plans 429 first requests (445 made), because `ingest` asks every source for its whole history every night. About two thirds of the series are therefore ingested only when named (most SGS rounds, SICONFI, the yearly and census SIDRA tables, ONS inflow and marginal cost, SENATRAN, the yearbooks, Ipea, trade by partner), and nothing refreshes them. Choose: a need-driven nightly run (ask only for what is due), a higher limit, or a second scheduled job. I changed neither the limit nor the scheduler.
 2. **MDIC trade data needs a manual step.** `balanca.mdic.gov.br` omits its intermediate certificate. `ops/acquire-comex.sh` downloads with `curl` (which verifies) and records the acquisition; it is not in the nightly run. Alternative: allow the JDK to fetch missing intermediates (`com.sun.security.enableAIAcaIssuers`), which is a security setting and yours to decide.
 3. **Figures that would be our own sums.** Two connectors are written, tested and parked on local branches, not merged and not ingested: `pending/anac-sums` (air transport: national totals summed from airline rows) and `pending/transfers-sums` (constitutional transfers to states: months summed from ten-day amounts, incomplete months dropped by a rule). Decide whether derived sums may be stored as observations, and under which transformation.
 4. **Licences that forbid derivatives.** gov.br sites of the Receita Federal, MDIC, ANP, MEMP and MTE state CC BY-ND 3.0. Reading and storing is done; republishing transformed data needs your decision. SEADE, the MDS tool, SICONFI and the CTB state no licence. Two committed test fixtures are the Receita's real workbooks.
@@ -163,7 +163,7 @@ by years or by dataset when a group is larger.
 18. **Income at the latest year's prices (SIDRA 7533).** IBGE restates the whole history every year at the new year's prices. It is stored as plain reais with that in the title; each yearly release will revise every value. Accept, or drop the series.
 19. **BNDES.** Only the three open CSVs (ODbL) are read; they state no national total, and none is summed. A workbook on the BNDES site states the total and subsectors but shows "all rights reserved" and changes address every edition. Current-year figures are provisional by that workbook's footnote; they are stored as observed.
 20. **Capitals' fiscal accounts.** A full history is 676 requests, so it takes two runs by name (accounts, then reports). Like every on-request group, nothing refreshes it.
-21. **A kind that changes with the calendar.** CONAB's unmarked running year is stored as an estimate and becomes observed on 1 January with the same value; the engine records that as a revision (up to 891 on 1 January 2027) though CONAB changed nothing. Either accept, or give the engine an outcome of its own for "same value, kind changed".
+21. **A kind that changes with the calendar.** CONAB's latest unmarked crop year is stored as an estimate for as long as the year after it is a forecast (changed tonight after the third review; before, it became observed on 1 January). When CONAB drops the forecast mark the kind changes with the same value, which the engine records as a revision. Either accept, or give the engine an outcome of its own for "same value, kind changed".
 22. **General government statistics** (Treasury, GFSM 2014) are read from two publication pages that state no licence. Percent-of-GDP lines and quarterly state and municipal figures were left out.
 23. **Metropolitan regions.** IBGE's regional inflation covers ten metropolitan regions and six municipalities. The model's geography has country, state and municipality only, so only the six municipalities are held. Adding a metropolitan-region scheme is yours to decide (IBGE calls the level "metropolitan region until 2020, and municipality": what the areas are from 2021 needs settling first).
 24. **The nightly plan is at 429 of the 430 first requests the test allows** (a run may make 500; pages that lead to files add about a dozen). Anything more must be on request until decision 1 is taken.
