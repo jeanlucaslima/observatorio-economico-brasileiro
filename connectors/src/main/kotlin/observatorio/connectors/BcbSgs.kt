@@ -334,6 +334,123 @@ private val CREDIT_MODALITIES: List<SgsEntry> = listOf(
     of(20696, NEW_LENDING, "New lending, financing with BNDES funds, legal entities (earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, CORPORATIONS, EARMARKED, BNDES),
 )
 
+// New credit granted (concessões): what was contracted in the month, not a daily average. The headline totals and the
+// modalities held before are above and in [CREDIT_MODALITIES] and [PAYROLL_CREDIT]. A modality with a balance has the
+// same dimensions as its balance. The totals leave out revolving and instalment card credit (20653, 20654, 20679,
+// 20680), which the card totals include: the parts add to the total only without them.
+private val REVOLVING = modality("revolving-total", "Crédito rotativo")
+private val NON_REVOLVING = modality("non-revolving-total", "Crédito não rotativo")
+private val WORKING_CAPITAL_UP_TO_A_YEAR = modality("working-capital-up-to-365-days", "Capital de giro com prazo de até 365 dias")
+private val WORKING_CAPITAL_OVER_A_YEAR = modality("working-capital-over-365-days", "Capital de giro com prazo superior a 365 dias")
+private val WORKING_CAPITAL_REVOLVING = modality("working-capital-revolving", "Capital de giro rotativo")
+private val GUARANTEED_ACCOUNT = modality("guaranteed-account", "Conta garantida")
+private val CHEQUE_DISCOUNT = modality("cheque-discount", "Desconto de cheques")
+private val CARD_RECEIVABLES_ADVANCE = modality("credit-card-receivables-advance", "Antecipação de faturas de cartão de crédito")
+private val OTHER_GOODS = modality("other-goods-purchase", "Aquisição de outros bens")
+private val GOODS_TOTAL = modality("goods-purchase-total", "Aquisição de bens total")
+private val LEASING = modality("leasing-total", "Arrendamento mercantil total")
+private val VENDOR = modality("vendor", "Vendor")
+private val COMPROR = modality("compror", "Compror")
+private val CARD_CASH = modality("credit-card-cash", "Cartão de crédito à vista")
+private val ACC = modality("advance-on-exchange-contracts", "Adiantamento sobre contratos de câmbio (ACC)")
+private val IMPORT_FINANCING = modality("import-financing", "Financiamento a importações")
+private val EXPORT_FINANCING = modality("export-financing", "Financiamento a exportações")
+private val EXTERNAL_ONLENDING = modality("external-onlending", "Repasse externo")
+private val OTHER_FREE = modality("other-non-earmarked", "Outros créditos livres")
+private val PERSONAL_TOTAL = modality("personal-total", "Crédito pessoal total")
+private val DEBT_COMPOSITION = modality("non-payroll-personal-debt-composition", "Crédito pessoal não consignado vinculado à composição de dívidas")
+private val RURAL_MARKET = modality("rural-market-rates", "Crédito rural com taxas de mercado")
+private val RURAL_REGULATED = modality("rural-regulated-rates", "Crédito rural com taxas reguladas")
+private val REAL_ESTATE_MARKET = modality("real-estate-financing-market-rates", "Financiamento imobiliário com taxas de mercado")
+private val REAL_ESTATE_REGULATED = modality("real-estate-financing-regulated-rates", "Financiamento imobiliário com taxas reguladas")
+private val BNDES_WORKING_CAPITAL = modality("bndes-working-capital", "Capital de giro com recursos do BNDES")
+private val BNDES_INVESTMENT = modality("bndes-investment", "Financiamento de investimentos com recursos do BNDES")
+private val BNDES_AGROINDUSTRY = modality("bndes-agroindustrial", "Financiamento agroindustrial com recursos do BNDES")
+private val MICROCREDIT = modality("microcredit-total", "Microcrédito total")
+private val OTHER_EARMARKED = modality("other-earmarked", "Outros créditos direcionados")
+private val SMALL_COMPANY_PROGRAMMES = modality("small-company-programmes", "Crédito de programas destinados ao fomento de micro, pequenas e médias empresas")
+
+private fun granted(code: Int, title: String, vararg dimensions: Dimension, from: String = "2011-03-01") =
+    of(code, NEW_LENDING, title, Units.brlMillion, from, MONEY_AND_CREDIT, *dimensions)
+
+private fun grantedToCompanies(code: Int, words: String, modality: Dimension) =
+    granted(code, "New lending, $words, legal entities (non-earmarked)", CORPORATIONS, FREE, modality)
+
+private fun grantedToIndividuals(code: Int, words: String, modality: Dimension) =
+    granted(code, "New lending, $words, individuals (non-earmarked)", INDIVIDUALS, FREE, modality)
+
+private fun earmarkedToCompanies(code: Int, words: String, modality: Dimension) =
+    granted(code, "New lending, $words, legal entities (earmarked)", CORPORATIONS, EARMARKED, modality)
+
+private fun earmarkedToIndividuals(code: Int, words: String, modality: Dimension) =
+    granted(code, "New lending, $words, individuals (earmarked)", INDIVIDUALS, EARMARKED, modality)
+
+private val NEW_LENDING_DETAIL: List<SgsEntry> = listOf(
+    granted(20634, "New non-earmarked lending", FREE),
+    granted(20686, "New earmarked lending to legal entities", CORPORATIONS, EARMARKED),
+    grantedToCompanies(28163, "non-revolving credit", NON_REVOLVING),
+    grantedToCompanies(28164, "revolving credit", REVOLVING),
+    grantedToCompanies(20637, "cheque discount", CHEQUE_DISCOUNT),
+    grantedToCompanies(20638, "advance on credit card receivables", CARD_RECEIVABLES_ADVANCE),
+    grantedToCompanies(20639, "working capital up to 365 days", WORKING_CAPITAL_UP_TO_A_YEAR),
+    grantedToCompanies(20640, "working capital over 365 days", WORKING_CAPITAL_OVER_A_YEAR),
+    grantedToCompanies(20641, "revolving working capital", WORKING_CAPITAL_REVOLVING),
+    grantedToCompanies(20643, "guaranteed account (conta garantida)", GUARANTEED_ACCOUNT),
+    grantedToCompanies(20644, "overdraft (cheque especial)", OVERDRAFT),
+    grantedToCompanies(20645, "vehicle purchase", VEHICLES),
+    grantedToCompanies(20646, "purchase of other goods", OTHER_GOODS),
+    grantedToCompanies(20647, "purchase of goods, total", GOODS_TOTAL),
+    grantedToCompanies(20650, "leasing, total", LEASING),
+    grantedToCompanies(20651, "vendor", VENDOR),
+    grantedToCompanies(20652, "compror", COMPROR),
+    grantedToCompanies(20653, "revolving credit card credit", CARD_REVOLVING),
+    grantedToCompanies(20654, "instalment credit card credit", CARD_INSTALMENT),
+    grantedToCompanies(20655, "credit card purchases paid in full", CARD_CASH),
+    grantedToCompanies(20656, "all credit card credit", CARD_TOTAL),
+    grantedToCompanies(20657, "advances on exchange contracts (ACC)", ACC),
+    grantedToCompanies(20658, "import financing", IMPORT_FINANCING),
+    grantedToCompanies(20659, "export financing", EXPORT_FINANCING),
+    grantedToCompanies(20660, "external onlending", EXTERNAL_ONLENDING),
+    grantedToCompanies(20661, "other non-earmarked credit", OTHER_FREE),
+    grantedToIndividuals(20663, "non-revolving credit", NON_REVOLVING),
+    grantedToIndividuals(20664, "revolving credit", REVOLVING),
+    grantedToIndividuals(20667, "personal credit not deducted from payroll, tied to debt renegotiation", DEBT_COMPOSITION),
+    grantedToIndividuals(20672, "personal credit, total", PERSONAL_TOTAL),
+    grantedToIndividuals(20674, "purchase of other goods", OTHER_GOODS),
+    grantedToIndividuals(20675, "purchase of goods, total", GOODS_TOTAL),
+    grantedToIndividuals(20678, "leasing, total", LEASING),
+    grantedToIndividuals(20681, "credit card purchases paid in full", CARD_CASH),
+    grantedToIndividuals(20683, "cheque discount", CHEQUE_DISCOUNT),
+    grantedToIndividuals(20684, "other non-earmarked credit", OTHER_FREE),
+    earmarkedToCompanies(20687, "rural credit at market rates", RURAL_MARKET),
+    earmarkedToCompanies(20688, "rural credit at regulated rates", RURAL_REGULATED),
+    earmarkedToCompanies(20689, "rural credit", RURAL),
+    earmarkedToCompanies(20690, "real estate financing at market rates", REAL_ESTATE_MARKET),
+    earmarkedToCompanies(20691, "real estate financing at regulated rates", REAL_ESTATE_REGULATED),
+    earmarkedToCompanies(20692, "real estate financing", REAL_ESTATE),
+    earmarkedToCompanies(20693, "working capital with BNDES funds", BNDES_WORKING_CAPITAL),
+    earmarkedToCompanies(20694, "investment financing with BNDES funds", BNDES_INVESTMENT),
+    earmarkedToCompanies(20695, "agroindustrial financing with BNDES funds", BNDES_AGROINDUSTRY),
+    earmarkedToCompanies(20697, "other earmarked credit", OTHER_EARMARKED),
+    granted(29969, "New lending, programmes for micro, small and medium companies, legal entities (earmarked)", CORPORATIONS, EARMARKED, SMALL_COMPANY_PROGRAMMES, from = "2025-11-01"),
+    earmarkedToIndividuals(20699, "rural credit at market rates", RURAL_MARKET),
+    earmarkedToIndividuals(20700, "rural credit at regulated rates", RURAL_REGULATED),
+    earmarkedToIndividuals(20702, "real estate financing at market rates", REAL_ESTATE_MARKET),
+    earmarkedToIndividuals(20703, "real estate financing at regulated rates", REAL_ESTATE_REGULATED),
+    earmarkedToIndividuals(20708, "financing with BNDES funds", BNDES),
+    earmarkedToIndividuals(20712, "microcredit", MICROCREDIT),
+    earmarkedToIndividuals(20713, "other earmarked credit", OTHER_EARMARKED),
+    granted(24439, "New lending, total (seasonally adjusted)", ADJUSTED),
+    granted(24440, "New lending to legal entities (seasonally adjusted)", CORPORATIONS, ADJUSTED),
+    granted(24441, "New lending to individuals (seasonally adjusted)", INDIVIDUALS, ADJUSTED),
+    granted(24442, "New non-earmarked lending (seasonally adjusted)", FREE, ADJUSTED),
+    granted(24443, "New non-earmarked lending to legal entities (seasonally adjusted)", CORPORATIONS, FREE, ADJUSTED),
+    granted(24444, "New non-earmarked lending to individuals (seasonally adjusted)", INDIVIDUALS, FREE, ADJUSTED),
+    granted(24445, "New earmarked lending (seasonally adjusted)", EARMARKED, ADJUSTED),
+    granted(24446, "New earmarked lending to legal entities (seasonally adjusted)", CORPORATIONS, EARMARKED, ADJUSTED),
+    granted(24447, "New earmarked lending to individuals (seasonally adjusted)", INDIVIDUALS, EARMARKED, ADJUSTED),
+)
+
 private val INFLATION: List<SgsEntry> = listOf(
     change(11427, IPCA_CORE, "IPCA core inflation, exclusion core EX0, monthly change", "1991-01-01", core("ex0", "Núcleo por exclusão EX0")),
     change(16121, IPCA_CORE, "IPCA core inflation, exclusion core EX1, monthly change", "1991-01-01", core("ex1", "Núcleo por exclusão EX1")),
@@ -1208,7 +1325,7 @@ internal val SGS_SERIES: List<SgsEntry> = listOf(
     of(24364, IBC_BR, "Economic Activity Index (IBC-Br), seasonally adjusted", Units.index, "2003-01-01", ACTIVITY, ADJUSTED),
 ) + STATE_ACTIVITY + REGION_ACTIVITY + CREDIT_MODALITIES + STATE_CREDIT + INFLATION +
     RATES_AND_SAVINGS + BALANCE_OF_PAYMENTS + DEBT_BY_LEVEL + FORMAL_JOBS_SERIES + ROUND_FOUR +
-    PUBLIC_SECTOR_BY_LEVEL + BALANCE_OF_PAYMENTS_DETAIL
+    PUBLIC_SECTOR_BY_LEVEL + BALANCE_OF_PAYMENTS_DETAIL + NEW_LENDING_DETAIL
 
 /** The Banco Central's time series system: one dataset, one API, one line per series in [SGS_SERIES]. */
 internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): PortfolioPart {
@@ -1233,10 +1350,10 @@ internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): Portfoli
         indicators = entries.map { it.indicator }.distinct(),
         series = entries.map { Series(it.id, it.code.toString(), it.title, it.indicator.id, sgs.id, it.frequency, it.transformation, it.unit, it.geography + it.dimensions) },
         // One request per series, and a run may make 500 for all sources together. Credit by state (81 monthly series)
-        // by modality (47), most of the fourth round (131), the public sector's borrowing and debt by level (103) and the
-        // detail of the balance of payments (73) are therefore ingested by name: `ops/observatorio.sh ingest` followed by the ids.
+        // by modality (47), most of the fourth round (131), the public sector's borrowing and debt by level (103), the
+        // detail of the balance of payments (73) and that of new lending (63) are therefore ingested by name: `ops/observatorio.sh ingest` followed by the ids.
         seriesOnRequest = (STATE_CREDIT + CREDIT_MODALITIES + ROUND_FOUR.filter { it.code !in ROUND_FOUR_NIGHTLY } + PUBLIC_SECTOR_BY_LEVEL +
-            BALANCE_OF_PAYMENTS_DETAIL)
+            BALANCE_OF_PAYMENTS_DETAIL + NEW_LENDING_DETAIL)
             .filter { it in entries }.mapTo(mutableSetOf()) { it.id },
         services = listOf(
             SgsService(

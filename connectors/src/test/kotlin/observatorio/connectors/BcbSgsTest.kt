@@ -22,7 +22,7 @@ class BcbSgsTest {
     @Test
     fun `each code is listed once, and shared indicators tell their series apart`() {
         assertEquals(SGS_SERIES.size, entries.size)
-        assertEquals(652, SGS_SERIES.size)
+        assertEquals(715, SGS_SERIES.size)
         val identities = SGS_SERIES.map { entry -> Triple(entry.indicator.id, entry.frequency, (entry.geography + entry.dimensions).map { it.code }.toSet()) }
         assertEquals(identities.size, identities.toSet().size)
         assertEquals(SGS_SERIES.map { it.indicator }.distinct().size, SGS_SERIES.map { it.indicator.id }.distinct().size)
@@ -100,6 +100,15 @@ class BcbSgsTest {
         assertEquals(entries.getValue(22719).indicator, entries.getValue(22740).indicator)
         assertEquals(listOf("BR", "direct-investment", "distributed-profits-and-dividends"), dimensions(22812))
         assertEquals(listOf("BR", "liabilities", "debt-securities", "abroad"), dimensions(22945))
+    }
+
+    @Test
+    fun `new lending of a modality has the dimensions of its balance`() {
+        assertEquals("credit-new-lending", entries.getValue(20644).indicator.id)
+        assertEquals(listOf("BR", "legal-entities", "non-earmarked", "overdraft"), dimensions(20644))
+        for ((lending, balance) in listOf(20666 to 20574, 20673 to 20581, 20701 to 20609, 20704 to 20612)) assertEquals(dimensions(balance), dimensions(lending))
+        assertEquals(listOf("BR", "individuals", "earmarked", "bndes"), dimensions(20708))
+        assertEquals(listOf("BR", "non-earmarked", "seasonally-adjusted"), dimensions(24442))
     }
 
     /** The source numbers the states by name, not by IBGE code. */
