@@ -117,6 +117,7 @@ The other services, each in a file of its own in `connectors`:
 
 | Service | Publisher and file | Reads | Requests for the whole history |
 |---|---|---|---|
+| `RtnService` (`Treasury.kt`, `TreasuryTables.kt`) | Treasury, the monthly bulletin's historical-series workbook | Primary result of the central government and its details, investment, running costs, amounts paid, adjusted net revenue, and the main lines as a fraction of GDP | 2: the page, then the workbook |
 | `RmdService` (`TreasuryDebtReport.kt`) | Treasury, the debt report's ZIP of annexes | Composition by index, holders, maturities, average term and life, cost of the federal public debt | 2: the page, then the ZIP |
 | `CtbService` (`TreasuryTaxBurden.kt`) | Treasury, `Base CTB GG.xlsx` | Yearly gross tax burden by level of government, in reais and as a fraction of GDP | 2 |
 | `SiconfiDcaService` (`Siconfi.kt`) | Treasury, SICONFI API | Each state's yearly revenue and expenditure from its declared accounts (DCA) | 1 per state and year: 378. On request only |

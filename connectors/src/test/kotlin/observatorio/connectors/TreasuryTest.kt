@@ -82,8 +82,9 @@ private val STATEMENT = mapOf(
     "4" to listOf("70", "202381.91516781558", "200"), "5" to listOf("10.5", "-9060.5204429125297", "50"), "6" to listOf("0", "-19.5", null),
 )
 
+/** Table 1.1 alone. The others are in RtnTablesTest. */
 class RtnServiceTest : SourceServiceContract() {
-    override val service: SourceService = Portfolio().services.filterIsInstance<RtnService>().single()
+    override val service: SourceService = treasury(tables = listOf(RTN_PRIMARY_RESULT)).services.filterIsInstance<RtnService>().single()
     override val need = SyncNeed("stn-rtn", "stn-rtn-publication", listOf("stn-rtn-1.1-1"), LocalDate.parse("1997-01-01"), LocalDate.parse("2026-12-30"), setOf(NeedReason.REQUESTED))
     override val retrievedAt: Instant = Instant.parse("2026-12-30T04:00:00Z")
     private var book = workbook(STATEMENT)

@@ -1,6 +1,7 @@
 package observatorio.connectors
 
 import java.math.BigDecimal
+import java.math.MathContext
 import java.net.URI
 import java.time.Duration
 import java.time.LocalDate
@@ -57,12 +58,16 @@ internal val RTN_CKAN = Distribution(
 internal val CENTRAL_GOVERNMENT = Dimension("institutional-sector", "observatorio-sector", "central-government", "Governo Central")
 
 /**
- * One line of table 1.1. [code] is the Treasury's own numbering, and [label] the line as the workbook writes it, without
- * its footnote mark and extra spaces. Both must match: the numbering has changed before, and a number alone could then
- * silently come to mean something else.
+ * One line of a table, by default 1.1. [code] is the Treasury's own numbering, and [label] the line as the workbook writes
+ * it, without its footnote mark and extra spaces. Both must match: the numbering has changed before, and a number alone
+ * could then silently come to mean something else.
+ *
+ * [since] is the first period read. The breakdowns were not made from the start, and the months before hold 0 while the
+ * line they divide does not: those zeros say "not separated", not "nothing", so they are not read. Lines of 1.1 have the
+ * same zeros, but are kept as they were first recorded, from 1997.
  */
-internal class RtnLine(val code: String, val label: String, val title: String) {
-    val seriesId = "stn-rtn-1.1-$code"
+internal class RtnLine(val code: String, val label: String, val title: String, val sheet: String = "1.1", val since: YearMonth = YearMonth.of(1997, 1)) {
+    val seriesId = "stn-rtn-$sheet-$code"
 }
 
 /** Lines 1 to 7 of table 1.1. Lines 8 to 10 are the Banco Central's below-the-line figures, which we take from the Banco Central. */
@@ -137,58 +142,68 @@ internal val RTN_LINES = listOf(
 )
 
 /** The National Treasury's statistics of the central government. */
-internal fun treasury(page: String = RTN.url!!): PortfolioPart {
+internal fun treasury(page: String = RTN.url!!, tables: List<RtnTable> = RTN_TABLES): PortfolioPart {
+    val all = tables.flatMap { table -> table.lines.map { table to it } }
     // The bulletin comes out near the end of the following month, and each edition restates about six months. Both are
-    // what we saw, not a published rule.
-    val descriptors = RTN_LINES.map {
+    // what we saw, not a published rule. The yearly shares restate every year whose GDP was revised.
+    val descriptors = all.map { (table, line) ->
         SeriesDescriptor(
-            it.seriesId, RTN_PUBLICATION.id, EveryMonths.MONTHLY, AfterPeriodEnds(Duration.ofDays(25), Duration.ofDays(45), KNOWLEDGE_ZONE),
-            HistoricalCoverage(LocalDate.of(1997, 1, 1)), RevisionPolicy(RevisionScope.Everything, Duration.ofDays(30)), Duration.ofHours(12),
+            line.seriesId, RTN_PUBLICATION.id, if (table.kind == RtnKind.MONTHLY_AMOUNT) EveryMonths.MONTHLY else EveryMonths.YEARLY,
+            AfterPeriodEnds(Duration.ofDays(25), Duration.ofDays(45), KNOWLEDGE_ZONE),
+            HistoricalCoverage(line.since.atDay(1)), RevisionPolicy(RevisionScope.Everything, Duration.ofDays(30)), Duration.ofHours(12),
         )
     }
+    // Codes repeat from table to table. Those of 1.1 stand alone, because they came first.
+    fun indicator(table: RtnTable, line: RtnLine) = "central-government-rtn-${if (table.main) "" else "${table.sheet}-"}${line.code}"
     return PortfolioPart(
         sources = listOf(STN),
         datasets = listOf(RTN),
         distributions = listOf(RTN_PUBLICATION, RTN_CKAN),
-        indicators = RTN_LINES.map {
-            Indicator("central-government-rtn-${it.code}", "RTN_${it.code.replace('.', '_')}", it.label, STN.id, "${it.title}. Central government, cash basis, above the line (RTN table 1.1)")
+        indicators = all.map { (table, line) ->
+            val code = if (table.main) "RTN_${line.code}" else "RTN_TABLE_${table.sheet}_${line.code}"
+            Indicator(indicator(table, line), code.replace(Regex("[.-]"), "_").uppercase(), line.label, STN.id, "${line.title}. ${table.description}")
         },
-        series = RTN_LINES.map {
+        series = all.map { (table, line) ->
             Series(
-                it.seriesId, it.code, "Central government: ${it.title.replaceFirstChar(Char::lowercase)}", "central-government-rtn-${it.code}", RTN.id, Frequency.MONTHLY,
-                Transformation.NONE, Units.brlMillion, BRAZIL + CENTRAL_GOVERNMENT,
+                line.seriesId, if (table.main) line.code else "${table.sheet}/${line.code}", "Central government: ${line.title.replaceFirstChar(Char::lowercase)}", indicator(table, line), RTN.id,
+                if (table.kind == RtnKind.MONTHLY_AMOUNT) Frequency.MONTHLY else Frequency.YEARLY, Transformation.NONE,
+                if (table.kind == RtnKind.MONTHLY_AMOUNT) Units.brlMillion else FRACTION_OF_GDP, BRAZIL + CENTRAL_GOVERNMENT,
             )
         },
-        services = listOf(RtnService(RTN, RTN_PUBLICATION, descriptors, RTN_LINES, URI(page))),
+        services = listOf(RtnService(RTN, RTN_PUBLICATION, descriptors, tables, URI(page))),
     )
 }
 
 /**
- * Table 1.1 of the Treasury's historical series workbook: the central government's primary result, monthly, in
- * millions of reais at current prices.
+ * The Treasury's historical series workbook: table 1.1, the central government's primary result, monthly, in millions of
+ * reais at current prices, and the other [tables] of the same file.
  *
  * - The bulletin's page links the current workbook, whose address changes with every edition. So the page is asked
  *   first and the workbook is a follow-up. The catalogue's fixed address lags by days and is not used.
  * - Each edition holds the whole history and restates recent months, so every reading covers everything.
  * - Values are kept exactly as stored, which is with the full precision of the Treasury's own arithmetic.
  * - An empty cell is no value. It is never read as zero.
+ * - Each table stands or falls alone. One other than 1.1 is dropped with a warning, not an error, because an error that
+ *   names no period would put in doubt what the sound tables say.
  */
 internal class RtnService(
     dataset: Dataset,
     private val distribution: Distribution,
     series: List<SeriesDescriptor>,
-    private val lines: List<RtnLine>,
+    private val tables: List<RtnTable>,
     private val page: URI,
 ) : SourceService {
-    override val interpreter = Interpreter("stn-rtn", "1")
+    // Version 1 read table 1.1 alone.
+    override val interpreter = Interpreter("stn-rtn", "2")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
+    private val ids = tables.flatMap { table -> table.lines.map { it.seriesId } }
 
     init {
-        require(lines.map { it.seriesId }.toSet() == series.map { it.seriesId }.toSet()) { "Each series needs its line" }
+        require(ids.toSet() == series.map { it.seriesId }.toSet()) { "Each series needs its line" }
     }
 
     /** One group whatever is asked: the workbook cannot be had in parts. */
-    override fun plan(need: SyncNeed) = listOf(RequestGroup(lines.map { it.seriesId }, need.from, need.to, listOf(SourceRequest(distribution.id, page))))
+    override fun plan(need: SyncNeed) = listOf(RequestGroup(ids, need.from, need.to, listOf(SourceRequest(distribution.id, page))))
 
     override fun followUps(artifact: Artifact): List<SourceRequest> {
         if (isWorkbook(artifact)) return emptyList()
@@ -200,86 +215,158 @@ internal class RtnService(
             val links = if (isWorkbook(page)) "several workbooks" else "${workbookLinks(page.text()).size} links to a historical series workbook"
             Interpretation(emptyList(), emptyList(), listOf(problem("stn-rtn.workbook", page, "Expected one workbook, found $links")))
         }
-        val sheet = try {
-            Xlsx.read(artifact.bytes).let { book -> book.sheet(SHEET)?.let { book to it } }
+        val book = try {
+            Xlsx.read(artifact.bytes)
         } catch (e: UnreadableWorkbook) {
-            return unusable(artifact, "Not a readable workbook: ${e.message}")
-        } ?: return unusable(artifact, "No sheet '$SHEET'")
-        val (book, table) = sheet
-
-        // The title and the unit are what make a number in this sheet mean what the catalog says it means.
-        val title = (table[2, 1] as? Cell.Text)?.value.orEmpty().clean()
-        val unit = (table[3, 1] as? Cell.Text)?.value.orEmpty().clean()
-        if (TITLE.any { it !in title } || unit != UNIT) return unusable(artifact, "Not the monthly table at current prices: '$title', '$unit'")
-
-        val months = sortedMapOf<Int, YearMonth>()
-        for (cell in table.row(HEADER)?.cells.orEmpty().filter { it.column > 1 }) {
-            val date = (cell as? Cell.Number)?.let { book.date(it.value) }
-            if (date == null || date.dayOfMonth != 1) return unusable(artifact, "$SHEET!${cell.ref} is not the first day of a month")
-            months[cell.column] = YearMonth.from(date)
+            return Interpretation(emptyList(), emptyList(), listOf(problem("stn-rtn.layout", artifact, "Not a readable workbook: ${e.message}")))
         }
-        val contiguous = months.values.zipWithNext().all { (a, b) -> a.plusMonths(1) == b } && months.keys.zipWithNext().all { (a, b) -> a + 1 == b }
-        if (months.isEmpty() || !contiguous) return unusable(artifact, "Row $HEADER is not an unbroken run of months")
+        var main: Reading? = null
+        val read = tables.map { table ->
+            try {
+                read(table, book, artifact, main).also { if (table.main) main = it }.interpretation
+            } catch (e: NotTheTable) {
+                val finding = problem("stn-rtn.layout", artifact, e.message, table.sheet)
+                Interpretation(emptyList(), emptyList(), listOf(if (table.main) finding else finding.copy(severity = Severity.WARNING)))
+            }
+        }
+        return Interpretation(read.flatMap { it.candidates }, read.flatMap { it.covers }, read.flatMap { it.problems })
+    }
 
-        val rows = table.rows.filter { it.index > HEADER }.mapNotNull { row -> (row[1] as? Cell.Text)?.value?.clean()?.let { it to row } }
-            .takeWhile { (label, _) -> NUMBERED.containsMatchIn(label) }
+    /** What a table says: its values by line code and first day of the period. */
+    private class Reading(val values: Map<String, Map<LocalDate, BigDecimal>>, val interpretation: Interpretation)
+
+    /** The sheet is missing or is not what we take it for, so nothing in it is read. */
+    private class NotTheTable(override val message: String) : Exception(message)
+
+    private fun read(table: RtnTable, book: Workbook, artifact: Artifact, main: Reading?): Reading {
+        val name = table.sheet
+        val sheet = book.sheet(name) ?: throw NotTheTable("No sheet '$name'")
+        // The title and the unit are what make a number in this sheet mean what the catalog says it means.
+        val title = (sheet[2, 1] as? Cell.Text)?.value.orEmpty().clean()
+        val unit = (sheet[3, 1] as? Cell.Text)?.value.orEmpty().clean()
+        if (table.title.any { it !in title } || unit != table.kind.unit) throw NotTheTable("Not table $name as we know it: '$title', '$unit'")
+
+        val periods = periods(table, book, sheet)
+        val rows = sheet.rows.filter { it.index > HEADER }.mapNotNull { row -> (row[1] as? Cell.Text)?.value?.clean()?.let { it to row } }
+            .takeWhile { (label, _) -> if (table.main) NUMBERED.containsMatchIn(label) else !label.startsWith(NOTES) }
+        fun row(label: String) = rows.singleOrNull { it.first == label }?.second
+
         val problems = mutableListOf<Finding>()
         val candidates = mutableListOf<ObservationCandidate>()
         val covers = mutableListOf<StatedCoverage>()
-        val read = mutableMapOf<String, Map<YearMonth, BigDecimal>>()
-        for (line in lines) {
-            val row = rows.singleOrNull { it.first == line.label }?.second
+        val read = mutableMapOf<String, Map<LocalDate, BigDecimal>>()
+        for (line in table.lines) {
+            val row = row(line.label)
             if (row == null) {
-                problems += problem("stn-rtn.line", artifact, "No line '${line.label}', or more than one", "$SHEET!A", line.seriesId)
+                val message = "No line '${line.label}', or more than one"
+                if (!table.main) throw NotTheTable("$name: $message")
+                problems += problem("stn-rtn.line", artifact, message, "$name!A", line.seriesId)
                 continue
             }
-            val values = sortedMapOf<YearMonth, BigDecimal>()
+            val values = sortedMapOf<LocalDate, BigDecimal>()
             for (cell in row.cells.filter { it.column > 1 }) {
-                val month = months[cell.column]
+                val period = periods[cell.column]
                 when {
-                    month == null -> problems += problem("stn-rtn.column", artifact, "A value outside the months of row $HEADER", "$SHEET!${cell.ref}", line.seriesId)
-                    cell !is Cell.Number -> problems += problem("stn-rtn.value", artifact, "Not a number: $cell", "$SHEET!${cell.ref}", line.seriesId, month.atDay(1))
+                    period == null -> problems += problem("stn-rtn.column", artifact, "A value outside the ${table.periodName}s of row $HEADER", "$name!${cell.ref}", line.seriesId)
+                    period.start < line.since.atDay(1) -> Unit
+                    cell !is Cell.Number -> problems += problem("stn-rtn.value", artifact, "Not a number: $cell", "$name!${cell.ref}", line.seriesId, period.start)
                     else -> {
-                        values[month] = cell.value
+                        values[period.start] = cell.value
                         candidates += ObservationCandidate(
-                            line.seriesId, ReferencePeriod.month(month), cell.value, ValueKind.OBSERVED,
-                            listOf(Evidence(artifact.retrieval.id, EvidenceClaim.OBSERVATION_VALUE, "$SHEET!${cell.ref}")),
+                            line.seriesId, period, cell.value, ValueKind.OBSERVED,
+                            listOf(Evidence(artifact.retrieval.id, EvidenceClaim.OBSERVATION_VALUE, "$name!${cell.ref}")),
                         )
                     }
                 }
             }
             read[line.code] = values
-            if (values.isNotEmpty()) covers += StatedCoverage(line.seriesId, values.firstKey().atDay(1), values.lastKey().atDay(1))
+            if (values.isNotEmpty()) covers += StatedCoverage(line.seriesId, values.firstKey(), values.lastKey())
         }
+        if (table.kind == RtnKind.YEARLY_SHARE_OF_GDP) checkShares(table, read, sheet, periods, main)
 
-        fun note(rule: String, dimension: QualityDimension, message: String, month: YearMonth? = null) {
-            problems += Finding("stn-rtn.$rule", dimension, Severity.WARNING, artifact.retrieval.datasetId, message, null, month?.atDay(1), listOf(ArtifactPointer(artifact.retrieval.id, SHEET)))
+        fun note(rule: String, dimension: QualityDimension, message: String, period: LocalDate? = null) {
+            problems += Finding("stn-rtn.$rule", dimension, Severity.WARNING, artifact.retrieval.datasetId, message, null, period, listOf(ArtifactPointer(artifact.retrieval.id, name)))
         }
-        // A line we do not know is news about the table, and never a reason to guess.
-        val known = lines.mapTo(mutableSetOf()) { it.label }
-        rows.map { it.first }.filter { it !in known && BELOW_THE_LINE.none(it::startsWith) }.forEach { note("unknown-line", QualityDimension.COMPLETENESS, "A line this parser does not read: '$it'") }
-        // The table's own arithmetic: revenue less transfers less expenditure is the primary result.
-        val (revenue, transfers, expenditure, result) = listOf("1", "2", "4", "5").map { read[it].orEmpty() }
-        result.forEach { (month, stated) ->
-            val computed = listOf(revenue[month], transfers[month], expenditure[month]).takeIf { null !in it }?.let { (r, t, e) -> r!! - t!! - e!! }
-            if (computed != null && (computed - stated).abs() > TOLERANCE) note("identity", QualityDimension.CONSISTENCY, "Lines 1 - 2 - 4 give $computed, but line 5 says $stated", month)
+        // A line we do not know is news about the table, and never a reason to guess. The details repeat the lines of 1.1.
+        val known = (table.lines + RTN_LINES).mapTo(mutableSetOf()) { it.label }
+        rows.map { it.first }.filter { NUMBERED.containsMatchIn(it) && it !in known && !table.others.containsMatchIn(it) }
+            .forEach { note("unknown-line", QualityDimension.COMPLETENESS, "A line this parser does not read: '$it'") }
+        if (table.main) {
+            // The table's own arithmetic: revenue less transfers less expenditure is the primary result.
+            val (revenue, transfers, expenditure, result) = listOf("1", "2", "4", "5").map { read[it].orEmpty() }
+            result.forEach { (month, stated) ->
+                val computed = listOf(revenue[month], transfers[month], expenditure[month]).takeIf { null !in it }?.let { (r, t, e) -> r!! - t!! - e!! }
+                if (computed != null && (computed - stated).abs() > TOLERANCE) note("identity", QualityDimension.CONSISTENCY, "Lines 1 - 2 - 4 give $computed, but line 5 says $stated", month)
+            }
         }
-        return Interpretation(candidates, covers, problems)
+        for (sum in table.sums) {
+            val whole = row(sum.whole) ?: throw NotTheTable("$name: No line '${sum.whole}', or more than one")
+            for ((column, period) in periods) {
+                val stated = (whole[column] as? Cell.Number)?.value ?: continue
+                val parts = sum.parts.map { read.getValue(it)[period.start] }
+                val less = sum.less.map { read.getValue(it)[period.start] }
+                if (null in parts || null in less) continue
+                val computed = parts.sumOf { it!! } - less.sumOf { it!! }
+                val tolerance = if (table.kind == RtnKind.MONTHLY_AMOUNT) SUM_TOLERANCE else SHARE_TOLERANCE
+                if ((computed - stated).abs() > tolerance) note("identity", QualityDimension.CONSISTENCY, "The parts of '${sum.whole}' give $computed, but the line says $stated", period.start)
+            }
+        }
+        return Reading(read, Interpretation(candidates, covers, problems))
     }
 
-    private fun unusable(artifact: Artifact, message: String) =
-        Interpretation(emptyList(), emptyList(), listOf(problem("stn-rtn.layout", artifact, message)))
+    /** The period of each column. The header must be an unbroken run of months, or of years. */
+    private fun periods(table: RtnTable, book: Workbook, sheet: Sheet): Map<Int, ReferencePeriod> {
+        val step = if (table.kind == RtnKind.MONTHLY_AMOUNT) 1L else 12L
+        val starts = sortedMapOf<Int, YearMonth>()
+        for (cell in sheet.row(HEADER)?.cells.orEmpty().filter { it.column > 1 }) {
+            val number = (cell as? Cell.Number)?.value
+            starts[cell.column] = when (table.kind) {
+                RtnKind.MONTHLY_AMOUNT -> number?.let(book::date)?.takeIf { it.dayOfMonth == 1 }?.let(YearMonth::from) ?: throw NotTheTable("${table.sheet}!${cell.ref} is not the first day of a month")
+                RtnKind.YEARLY_SHARE_OF_GDP -> number?.let { runCatching { it.intValueExact() }.getOrNull() }?.takeIf { it in 1900..2200 }?.let { YearMonth.of(it, 1) }
+                    ?: throw NotTheTable("${table.sheet}!${cell.ref} is not a year")
+            }
+        }
+        val unbroken = starts.values.zipWithNext().all { (a, b) -> a.plusMonths(step) == b } && starts.keys.zipWithNext().all { (a, b) -> a + 1 == b }
+        if (starts.isEmpty() || !unbroken) throw NotTheTable("${table.sheet}: row $HEADER is not an unbroken run of ${table.periodName}s")
+        return starts.mapValues { (_, start) -> ReferencePeriod(start.atDay(1), start.plusMonths(step - 1).atEndOfMonth()) }
+    }
+
+    /**
+     * The sheet says "%" and holds fractions. To know that it still does, and which GDP it means, each share times the
+     * sheet's own GDP must be the sum of the twelve months of the same line in table 1.1.
+     */
+    private fun checkShares(table: RtnTable, shares: Map<String, Map<LocalDate, BigDecimal>>, sheet: Sheet, periods: Map<Int, ReferencePeriod>, main: Reading?) {
+        val gdp = sheet.rows.singleOrNull { (it[1] as? Cell.Text)?.value?.clean() == GDP } ?: throw NotTheTable("${table.sheet}: no line '$GDP', or more than one")
+        val months = main?.values ?: throw NotTheTable("${table.sheet}: without table ${RtnTable.MAIN} its shares cannot be checked")
+        for ((column, period) in periods) {
+            val year = (0L..11L).map { period.start.plusMonths(it) }
+            for ((code, values) in shares) {
+                val share = values[period.start] ?: continue
+                val amounts = months[code]?.let { line -> year.map { line[it] } } ?: continue
+                // A year that table 1.1 does not hold to its end is not a year yet.
+                if (null in amounts) throw NotTheTable("${table.sheet}: ${period.start.year} has a share of GDP, but not twelve months in table ${RtnTable.MAIN}")
+                val product = (gdp[column] as? Cell.Number)?.value?.multiply(share, MathContext.DECIMAL64)
+                if (product == null || (product - amounts.sumOf { it!! }).abs() > TOLERANCE) throw NotTheTable("${table.sheet}: line $code of ${period.start.year} is not the year's amount over GDP")
+            }
+        }
+    }
+
+    private val RtnTable.periodName get() = if (kind == RtnKind.MONTHLY_AMOUNT) "month" else "year"
 
     private fun isWorkbook(artifact: Artifact) = artifact.bytes.size > 4 && artifact.bytes[0] == 'P'.code.toByte() && artifact.bytes[1] == 'K'.code.toByte()
 
     private companion object {
-        const val SHEET = "1.1"
         const val HEADER = 5
-        const val UNIT = "R\$ Milhões - Valores Correntes"
-        val TITLE = listOf("Resultado Primário do Governo Central", "Mensal")
+        const val GDP = "PIB Nominal (R\$ Milhões)"
+
+        /** What the first note under a table starts with. */
+        const val NOTES = "Obs."
         val NUMBERED = Regex("""^\d+(\.\d+)*\.?\s""")
-        val BELOW_THE_LINE = listOf("8. ", "9. ", "10. ")
         val TOLERANCE = BigDecimal("0.01")
+
+        /** The breakdown of benefits is stated by another ministry, and once misses the line by 0.018 million. */
+        val SUM_TOLERANCE = BigDecimal("0.05")
+        val SHARE_TOLERANCE = BigDecimal("0.000001")
 
         /** Attachments whose link text names a historical series workbook. The numbers in their addresses say nothing. */
         val ATTACHMENT = Regex("""<a\b[^>]*href="(https://thot-arquivos\.tesouro\.gov\.br/publicacao-anexo/\d+)"[^>]*>(.*?)</a>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
