@@ -6,7 +6,7 @@ it links to are all there is to know: nothing depends on earlier conversations.
 > **Read the overnight campaign's update just below first.** It supersedes everything after it where they
 > disagree, including the earlier update of the same day (deployment onto this machine, the first twelve series).
 
-## Session update, 2026-12-30 (overnight campaign) — from 12 series to 14,229
+## Session update, 2026-12-30 (overnight campaign) — from 12 series to 14,297
 
 An eight-hour autonomous session with subagents built connectors for most of the source inventory, ingested their
 history and verified it. Nothing was pushed. No sudo, no change to PostgreSQL's configuration or to the LaunchAgent,
@@ -15,17 +15,17 @@ the running log is `~/observatorio/overnight/progress.md`; research notes and sa
 `~/observatorio/overnight/research/`.
 
 ### Current state
-- **Commit:** the one that adds this section, on top of `dc678a6` (the last change to code; the final full run
-  was made on it). 91 local commits after `5eb6a7c`. Working tree clean. Not pushed.
+- **Commit:** the one that adds this section, on top of `29dfe9c Say what the Union's totals and the payment series include` (the last change before it; the final full run
+  was made on that build). 95 local commits after `5eb6a7c`. Working tree clean. Not pushed.
 - **Installed release:** `~/observatorio/app/current`, built from that commit by `ops/install.sh`.
-- **Database `observatorio`:** 14,229 series in 96 datasets, 14,206 with data; 1,745,402 revisions,
-  5,169 retrievals (artifacts), 832 findings, 519 quarantine rows. Migrated to V003 (backup taken
+- **Database `observatorio`:** 14,297 series in 98 datasets, 14,274 with data; 1,748,433 revisions,
+  5,681 retrievals (artifacts), 1,028 findings, 551 quarantine rows. Migrated to V003 (backup taken
   first: `~/observatorio/backups/2026-12-30T04-10-37Z`).
 - **Series without data, on purpose:** 22 `anp-gas-available-*` (held back: decision 14) and `anp-price-gnv-uf12`
   (the ANP states no GNV price for Acre).
 - **Tests:** `fullTest` passes, restricted-role tests included.
 - **Nightly run:** a run that names no series plans 429 first requests (limit 500) and took 14 minutes with
-  nothing to change (06:17–06:31: 445 requests, 429 groups, 1,289,659 values unchanged, nothing new or revised).
+  nothing to change (06:58–07:12: 445 requests, 429 groups, 1,291,149 values unchanged, nothing new or revised).
 
 ### Coverage by dataset (current values, first and last period)
 
@@ -38,8 +38,8 @@ the running log is `~/observatorio/overnight/progress.md`; research notes and sa
 | `anp-fuel-sales` | 216 | 95,688 | 1990-01 | 2026-11 |
 | `anp-production` | 142 | 40,414 | 1997-01 | 2026-10 |
 | `anp-trade` | 66 | 21,318 | 2000-01 | 2026-11 |
-| `bcb-payments` | 16 | 2,150 | 2002-04 | 2026-11 |
-| `bcb-pix` | 3 | 219 | 2020-11 | 2026-11 |
+| `bcb-payments` | 40 | 4,476 | 2002-04 | 2026-11 |
+| `bcb-pix` | 24 | 681 | 2020-11 | 2026-11 |
 | `bcb-real-estate` | 39 | 5,167 | 2014-04 | 2026-09 |
 | `bcb-sgs` | 715 | 303,643 | 1971-01 | 2027-01 |
 | `bndes-disbursements` | 35 | 13,299 | 1995-01 | 2026-09 |
@@ -69,8 +69,10 @@ the running log is `~/observatorio/overnight/progress.md`; research notes and sa
 | `stn-rtn` | 223 | 55,605 | 1997-01 | 2026-11 |
 | `stn-siconfi-dca` | 567 | 5,615 | 2013-01 | 2025-01 |
 | `stn-siconfi-dca-capitals` | 676 | 6,184 | 2013-01 | 2025-01 |
+| `stn-siconfi-dca-union` | 17 | 182 | 2013-01 | 2025-01 |
 | `stn-siconfi-rgf` | 270 | 2,185 | 2015-01 | 2025-01 |
 | `stn-siconfi-rgf-capitals` | 260 | 2,086 | 2015-01 | 2025-01 |
+| `stn-siconfi-rgf-union` | 6 | 61 | 2015-01 | 2025-01 |
 | `world-bank-pink-sheet` | 87 | 63,435 | 1960-01 | 2026-11 |
 
 SIDRA is 100 or so tables counted as one line. Services, addresses and the rules of each source are in
@@ -89,7 +91,7 @@ SIDRA is 100 or so tables counted as one line. Services, addresses and the rules
 - **Resumption:** a run concludes what any service left captured, and a failure there cannot stop the run.
 - **`capture`:** keeps a file as an artifact with who acquired it, read by nobody (Mapa de Empresas workbooks).
 - Two independent reviews of these changes found 16 defects between them; all but the ones listed under limits
-  were fixed with tests. Two more reviews, of statistical meaning, found 18 (false zeros, misleading titles, a
+  were fixed with tests. More reviews, of statistical meaning, found 26 (false zeros, misleading titles, a
   revision scope, estimates stored as observed): fixed, except source inconsistencies kept as served (decision
   28) and a unit that is part of identity (decision 36). Three independent audits
   re-read 340 sampled values and then 121,176 values from their artifacts: none differed.
@@ -99,6 +101,8 @@ SIDRA is 100 or so tables counted as one line. Services, addresses and the rules
 # States' accounts and fiscal reports (SICONFI): one request per state and year, so a span of years at a time
 ops/observatorio.sh ingest $(ops/series-ids.sh stn-siconfi-dca) --from 2020-01-01 --to 2025-12-31
 ops/observatorio.sh ingest $(ops/series-ids.sh stn-siconfi-rgf)
+# The Union: 33 requests
+ops/observatorio.sh ingest $(ops/series-ids.sh stn-siconfi-dca-union) $(ops/series-ids.sh stn-siconfi-rgf-union)
 # Capitals: 364 and 312 requests, one run each
 ops/observatorio.sh ingest $(ops/series-ids.sh stn-siconfi-dca-capitals)
 ops/observatorio.sh ingest $(ops/series-ids.sh stn-siconfi-rgf-capitals)
@@ -109,6 +113,8 @@ ops/observatorio.sh ingest $(ops/series-ids.sh mps-aeps)
 ops/observatorio.sh ingest $(ops/series-ids.sh ibge-sidra-1419) $(ops/series-ids.sh ibge-sidra-1100)
 # SGS credit by state, by modality and rounds four to six (fiscal by level, balance of payments detail): one
 # request per series. Their codes are `seriesOnRequest` in BcbSgs.kt; `ops/series-ids.sh bcb-sgs` lists all.
+# Intrabank operations and contested Pix transactions
+ops/observatorio.sh ingest $(ops/series-ids.sh 'bcb-payments-intrabank-%-count') $(ops/series-ids.sh 'bcb-pix-med-%')
 # Ipea's own series (two requests a series) and SIDRA's yearly and census tables
 ops/observatorio.sh ingest $(ops/series-ids.sh ipea-ipeadata)
 ops/observatorio.sh ingest $(ops/series-ids.sh 'ibge-sidra-9510-%')   # likewise 9509, 9418, 1685, 202, 9923, 9929, 1757, 10441, 4093, 5436
@@ -124,7 +130,7 @@ by years or by dataset when a group is larger.
 - CONAB: a crop year stays an estimate while the year after it is a forecast, so wheat of 2025 reads ESTIMATED
   until CONAB stops calling 2026 a forecast.
 - An `OutOfMemoryError` while concluding a resumed group would stop every run until someone looks.
-- `ops/observatorio.sh report` assesses every series, one at a time: about 11 minutes with 14,229 series, and a very
+- `ops/observatorio.sh report` assesses every series, one at a time: about 11 minutes with 14,000 series, and a very
   long text. The nightly job runs it after each ingestion (`ops/ingest.sh`), so a night is about 25 minutes.
 - Titles repeat between old and new IBGE survey tables (5603/10455, 1407/10653, 2715/10762, 1419/7060,
   1100/7063); the dataset tells them apart.
@@ -176,6 +182,9 @@ by years or by dataset when a group is larger.
 37. **Ipea's capital stock, depreciation and investment** (`ipea-dimac-cf*`) are Ipea's estimates stored as OBSERVED; its monthly labour estimates were changed to ESTIMATED tonight ("estimativas não oficiais"). Decide whether model-based series of a producer should all be ESTIMATED.
 38. **Duplicate identity tuples outside tonight's last rounds** (found by the fourth review, not investigated): 5 pairs in `rfb-collection` (such as `rfb-collection-total` and `rfb-collection-monthly-total`, two files of the Receita stating the same thing) and 56 pairs in `mds-cadunico` (half-wage against half-wage-2012-2023). Decide whether a distinguishing dimension is wanted.
 39. **Coverage thresholds of the livestock surveys** (eggs: larger laying farms; hides: larger tanneries) are not in the descriptions because they were not verified at IBGE.
+40. **The Union in SICONFI.** Personnel of 2015 and 2016 left out (the 2016 tables carry no label telling the Union from the territories it pays for); the other powers' reports and a consolidated personnel ratio not read; whether the executive report's debt annex is the Union-wide consolidated debt was not verified in the manual.
+41. **Payment statistics.** Values of intrabank operations left out (the documentation names no currency); the quarterly field for boletos is described in the documentation as cheques and was read as boletos on the evidence of magnitudes; Pix fraud (MED) history before 2025 never answered; DOC and TEC read zero after February 2024, as served.
+42. **Indicators of the newest payment series (identity, cheapest to change now).** (a) Four series of Pix held as a precaution (`bcb-pix-med-held-*`) and two of marked users and keys sit in the indicators `pix-med-count` / `pix-med-value` beside payer contestations; titles, names and descriptions now say what each is, but a separate indicator would need new ids. (b) Ten intrabank operations in units share `payment-transactions-count` with quarterly series in thousands that state the same quantities (book transfers = intrabank transfers; collections = convênios; direct debits); the relation is now in the description. Decide whether to supersede them with ids under their own indicators. (c) Values of intrabank operations could be added: the reviewer showed they are reais (they reproduce the documented R$ million columns within 0.04%), though the documentation names no currency.
 
 ### Next steps, in order of value
 1. Decide 1 (need-driven nightly run): it removes the request ceiling that put a third of the series on request.
@@ -326,7 +335,7 @@ is missing from the data itself, so the next run repairs what the last one left.
 | Source contract, publication policies, assessment | Done. `assess()` only reports, it does not decide what to fetch |
 | Engine: capture, classify, quarantine, commit, resume | Done |
 | Connectors | 30 or so source services for 18 publishers: see [docs/sources-and-policies.md](docs/sources-and-policies.md) |
-| Series ingested | **14,229** after the overnight campaign of 2026-12-30 (was twelve). See the update at the top |
+| Series ingested | **14,297** after the overnight campaign of 2026-12-30 (was twelve). See the update at the top |
 | Commands | `migrate`, `ingest`, `report`, `verify`, `query`, `sample` |
 | Restricted runtime role, deployment scripts, backup and restore | Done and rehearsed, not yet used on the Mac mini |
 | Source inventory of 50 packages | 18 verified end to end, 11 partly covered, 13 blocked: [docs/sources/README.md](docs/sources/README.md) |
