@@ -22,6 +22,7 @@ import observatorio.knowledge.Severity
 import observatorio.knowledge.Source
 import observatorio.knowledge.Transformation
 import observatorio.knowledge.ValueKind
+import observatorio.source.AfterPeriodEnds
 import observatorio.source.Artifact
 import observatorio.source.DatasetDescriptor
 import observatorio.source.DistributionDescriptor
@@ -50,6 +51,12 @@ internal val RFB_COLLECTION = Dataset(
 )
 
 internal val RFB_HISTORY = Distribution("rfb-collection-history", RFB_COLLECTION.id, "Historical workbook with one sheet per year since 1994, replaced once a year", RFB_COLLECTION.url)
+
+/** The annex restates the last five or six years every month, under a new address each time. */
+internal val RFB_MONTHLY = Distribution(
+    "rfb-collection-monthly", RFB_COLLECTION.id, "Workbook attached to the monthly report, with the last years by month",
+    "https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/publicacoes/relatorios/arrecadacao-federal",
+)
 
 /**
  * One line of the table. [label] is the line as the workbook writes it, without extra spaces. `ENTIDADES FINANCEIRAS` and
@@ -123,6 +130,26 @@ private val RFB_SUMS = mapOf(
     "total" to listOf("administered-by-rfb", "administered-by-others"),
 )
 
+/** One column of the monthly report's table. It measures the same as the line [key] of the yearly workbook. */
+internal class RfbMonthlyColumn(val key: String, val label: String) {
+    val seriesId = "rfb-collection-monthly-$key"
+}
+
+/**
+ * The columns that agree with the yearly workbook in every month from 2021 to 2025, though not to the last digit.
+ *
+ * They are series of their own because of that digit. In 104 of these 300 values the two files differ by up to 6e-11, the
+ * noise of binary arithmetic. In one series each would be a second version of the same month, served by both files in turn,
+ * so neither could be called current. The other columns group taxes in ways the yearly workbook does not.
+ */
+internal val RFB_MONTHLY_COLUMNS = listOf(
+    RfbMonthlyColumn("income-tax", "I. Renda"),
+    RfbMonthlyColumn("social-security", "Receita Previdenciária"),
+    RfbMonthlyColumn("administered-by-rfb", "Receitas Administradas pela RFB"),
+    RfbMonthlyColumn("administered-by-others", "Receitas Administradas por Outros Órgãos"),
+    RfbMonthlyColumn("total", "Total Geral (**)"),
+)
+
 /** The sheets start in January 1994, but the real only in July. See [RfbHistoryService]. */
 private val FIRST_IN_REAIS: YearMonth = YearMonth.of(1994, 7)
 
@@ -139,6 +166,7 @@ private val YEARLY_EDITION = PublicationPolicy { period ->
 /** The federal revenue service's own statistics of what it and other federal bodies collect. */
 internal fun receitaFederal(
     history: String = "${RFB_COLLECTION.url}/arrecadacao-das-receitas-federais-1994-a-2025.xlsx/@@download/file",
+    reports: String = RFB_MONTHLY.url!!,
 ): PortfolioPart {
     val descriptors = RFB_LINES.map {
         SeriesDescriptor(
@@ -146,10 +174,17 @@ internal fun receitaFederal(
             HistoricalCoverage(FIRST_IN_REAIS.atDay(1)), RevisionPolicy(RevisionScope.Everything, Duration.ofDays(30)), Duration.ofDays(7),
         )
     }
+    // The report comes out in the second half of the following month, but see RfbMonthlyService for December. Our estimates.
+    val monthly = RFB_MONTHLY_COLUMNS.map {
+        SeriesDescriptor(
+            it.seriesId, RFB_MONTHLY.id, EveryMonths.MONTHLY, AfterPeriodEnds(Duration.ofDays(15), Duration.ofDays(60), KNOWLEDGE_ZONE),
+            HistoricalCoverage(LocalDate.of(2021, 1, 1)), RevisionPolicy(RevisionScope.Everything, Duration.ofDays(30)), Duration.ofHours(12),
+        )
+    }
     return PortfolioPart(
         sources = listOf(RFB),
         datasets = listOf(RFB_COLLECTION),
-        distributions = listOf(RFB_HISTORY),
+        distributions = listOf(RFB_HISTORY, RFB_MONTHLY),
         indicators = RFB_LINES.map {
             Indicator(
                 "federal-collection-${it.key}", "RFB_${it.key.uppercase().replace('-', '_')}", listOfNotNull(it.parent, it.label).joinToString(": "), RFB.id,
@@ -161,8 +196,16 @@ internal fun receitaFederal(
                 it.seriesId, it.key, "Federal collection: ${it.title}", "federal-collection-${it.key}", RFB_COLLECTION.id, Frequency.MONTHLY,
                 Transformation.NONE, Units.brlMillion, BRAZIL,
             )
+        } + RFB_MONTHLY_COLUMNS.map { column ->
+            Series(
+                column.seriesId, "monthly-${column.key}", "Federal collection: ${RFB_LINES.single { it.key == column.key }.title} (from the monthly report, 2021 onwards)",
+                "federal-collection-${column.key}", RFB_COLLECTION.id, Frequency.MONTHLY, Transformation.NONE, Units.brlMillion, BRAZIL,
+            )
         },
-        services = listOf(RfbHistoryService(RFB_COLLECTION, RFB_HISTORY, descriptors, RFB_LINES, URI(history))),
+        services = listOf(
+            RfbHistoryService(RFB_COLLECTION, RFB_HISTORY, descriptors, RFB_LINES, URI(history)),
+            RfbMonthlyService(RFB_COLLECTION, RFB_MONTHLY, monthly, RFB_MONTHLY_COLUMNS, reports),
+        ),
     )
 }
 
@@ -172,9 +215,9 @@ internal fun receitaFederal(
  * - Months before July 1994 are not read. The sheet states them in reais, a currency that did not exist yet, and does not
  *   say how they were converted.
  * - An empty cell is no value. A zero is kept, since the workbook states it, even where it seems to mean "not compiled".
- * - The monthly report's annex, which has the current year, is not read into these series. Its lines look the same, but it
+ * - The monthly report's annex, which has the current year, is not read into these series. Its lines by tax look the same, but it
  *   has none for the export tax and Fundaf, and its `OUTRAS RECEITAS ADMINISTRADAS` includes the export tax: for November
- *   2025 it says 3681.19 where this workbook says 3681.11, and the difference is that tax.
+ *   2025 it says 3681.19 where this workbook says 3681.11, and the difference is that tax. What can be read from it is in [RfbMonthlyService].
  */
 internal class RfbHistoryService(
     dataset: Dataset,
@@ -287,6 +330,163 @@ internal class RfbHistoryService(
         val SPLIT = setOf(FINANCIAL, OTHER_COMPANIES)
 
         /** The stored numbers add up to far less than this. It only has to be above the noise of binary arithmetic. */
+        val TOLERANCE = BigDecimal("0.01")
+
+        fun String.clean() = replace(Regex("""\s+"""), " ").trim()
+    }
+}
+
+/**
+ * The table by month in the annex of the monthly report, in millions of reais at current prices.
+ *
+ * - The page of a year lists that year's annexes, newest first. It is asked first, and the newest annex is a follow-up.
+ * - The page asked for is that of the year the need ends in. Early in a year it does not exist yet (status 404) or lists no
+ *   annex, and nothing is read: an ERROR says so. December is missed meanwhile, as its annex comes out in January on the
+ *   page of the year before. It comes with the annex of January, which restates the years before, or at once if the need
+ *   ends in December.
+ * - It is `Tabela III`, but `Tabela II` in January, when the annex has no table of the year so far. So it is found by its
+ *   heading, and there must be exactly one.
+ * - An empty cell is no value. It is never read as zero.
+ */
+internal class RfbMonthlyService(
+    dataset: Dataset,
+    private val distribution: Distribution,
+    series: List<SeriesDescriptor>,
+    private val columns: List<RfbMonthlyColumn>,
+    private val reports: String,
+) : SourceService {
+    override val interpreter = Interpreter("rfb-collection-monthly", "1")
+    override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
+
+    init {
+        require(columns.map { it.seriesId }.toSet() == series.map { it.seriesId }.toSet()) { "Each series needs its column" }
+    }
+
+    /** One group whatever is asked: an annex cannot be had in parts. A page that does not exist yet is an answer too. */
+    override fun plan(need: SyncNeed) = listOf(
+        RequestGroup(columns.map { it.seriesId }, need.from, need.to, listOf(SourceRequest(distribution.id, URI("$reports/${need.to.year}"), answers = setOf(200, 404)))),
+    )
+
+    override fun followUps(artifact: Artifact): List<SourceRequest> {
+        if (isWorkbook(artifact)) return emptyList()
+        return newest(artifact).address?.let { listOf(SourceRequest(distribution.id, URI(it))) }.orEmpty()
+    }
+
+    override fun interpret(artifacts: List<Artifact>): Interpretation {
+        val workbooks = artifacts.filter(::isWorkbook)
+        val artifact = workbooks.singleOrNull() ?: return artifacts.first().let {
+            val reason = if (workbooks.isEmpty()) newest(it).reason else "Expected one annex, found ${workbooks.size}"
+            Interpretation(emptyList(), emptyList(), listOf(problem("rfb-collection-monthly.annex", it, reason)))
+        }
+        fun unusable(message: String) = Interpretation(emptyList(), emptyList(), listOf(problem("rfb-collection-monthly.layout", artifact, message)))
+        val book = try {
+            Xlsx.read(artifact.bytes)
+        } catch (e: UnreadableWorkbook) {
+            return unusable("Not a readable workbook: ${e.message}")
+        }
+        fun Sheet.label(row: Int) = (this[row, 1] as? Cell.Text)?.value.orEmpty().clean()
+        val table = book.sheets.filter { sheet ->
+            sheet.label(2) == sheet.name.uppercase() && sheet.label(3) == TITLE && sheet.label(5) == PRICES && sheet.label(6) == UNIT &&
+                sheet.row(HEADER)?.cells.orEmpty().associate { it.column to (it as? Cell.Text)?.value?.clean() } == COLUMNS
+        }.let { it.singleOrNull() ?: return unusable("Expected one table by month at current prices in millions of reais, found ${it.map(Sheet::name)}") }
+
+        // The heading says which months to expect, so each row must be the next of them and no year is ever guessed.
+        val (first, name, last) = PERIOD.matchEntire(table.label(4))?.destructured ?: return unusable("'${table.label(4)}' is not a run of months")
+        val end = MONTH_NAMES.indexOf(name).takeIf { it >= 0 }?.let { YearMonth.of(last.toInt(), it + 1) } ?: return unusable("'$name' is not a month")
+        val start = YearMonth.of(first.toInt(), 1)
+        if (start > end) return unusable("'${table.label(4)}' ends before it starts")
+        val months = sortedMapOf<Int, YearMonth>()
+        var row = HEADER + 1
+        for (month in generateSequence(start) { it.plusMonths(1) }.takeWhile { it <= end }) {
+            val short = MONTHS[month.monthValue - 1]
+            // A year with one month has no line for the year so far, and the month's own label names the year.
+            val expected = if (month == end && month.monthValue == 1) "$short ${month.year}" else short
+            if (table.label(row) != expected) return unusable("${table.name}!A$row says '${table.label(row)}' instead of '$expected'")
+            months[row++] = month
+            if (month.monthValue == 12 || month == end && month.monthValue > 1) {
+                if (table.label(row) !in setOf("JAN-$short ${month.year}", "JAN-${short.take(3)} ${month.year}")) return unusable("${table.name}!A$row says '${table.label(row)}' instead of the total of ${month.year}")
+                row++
+            }
+        }
+        table.rows.find { it.index >= row && it.cells.any { cell -> cell.column > 1 } }?.let { return unusable("${table.name} goes on after $end, in row ${it.index}") }
+
+        val problems = mutableListOf<Finding>()
+        val candidates = mutableListOf<ObservationCandidate>()
+        val covers = mutableListOf<StatedCoverage>()
+        val read = mutableMapOf<String, Map<YearMonth, BigDecimal>>()
+        for (column in columns) {
+            val at = COLUMNS.entries.single { it.value == column.label }.key
+            val values = sortedMapOf<YearMonth, BigDecimal>()
+            for ((index, month) in months) {
+                val cell = table[index, at] ?: continue
+                val locator = "${table.name}!${cell.ref}"
+                if (cell !is Cell.Number) {
+                    problems += problem("rfb-collection-monthly.value", artifact, "Not a number: $cell", locator, column.seriesId, month.atDay(1))
+                    continue
+                }
+                values[month] = cell.value
+                candidates += ObservationCandidate(
+                    column.seriesId, ReferencePeriod.month(month), cell.value, ValueKind.OBSERVED,
+                    listOf(Evidence(artifact.retrieval.id, EvidenceClaim.OBSERVATION_VALUE, locator)),
+                )
+            }
+            read[column.key] = values
+            if (values.isNotEmpty()) covers += StatedCoverage(column.seriesId, values.firstKey().atDay(1), values.lastKey().atDay(1))
+        }
+        for ((month, stated) in read["total"].orEmpty()) {
+            val sum = (read["administered-by-rfb"]?.get(month) ?: continue) + (read["administered-by-others"]?.get(month) ?: continue)
+            if ((sum - stated).abs() > TOLERANCE) {
+                problems += Finding(
+                    "rfb-collection-monthly.identity", QualityDimension.CONSISTENCY, Severity.WARNING, artifact.retrieval.datasetId, "The two parts of the total add up to $sum, but the annex says $stated",
+                    "rfb-collection-monthly-total", month.atDay(1), listOf(ArtifactPointer(artifact.retrieval.id, table.name)),
+                )
+            }
+        }
+        return Interpretation(candidates, covers, problems)
+    }
+
+    /** The annex to read, or the [reason] why none can be told to be the newest. */
+    private class Choice(val address: String?, val reason: String)
+
+    /**
+     * The newest annex that [page] links, by the month in its file name.
+     *
+     * The names are typed by hand: `analise-mensal-out-2025`, `analise-mensal-nov2025` and `analisemensal-dez-2025` are all
+     * real. One we cannot read could be the newest, so it leaves the choice open, as does any order but newest first: the
+     * page shows only its first entries, and in another order newer ones could be on the next page.
+     */
+    private fun newest(page: Artifact): Choice {
+        if (page.retrieval.httpStatus == 404) return Choice(null, "There is no page of reports for this year yet")
+        val links = Regex("href=\"(${Regex.escape(reports)}/(\\d{4})/([^\"/]*(?:anexo|\\.xlsx)[^\"/]*))/view\"").findAll(page.text()).distinctBy { it.groupValues[1] }.toList()
+        if (links.isEmpty()) return Choice(null, "The page lists no annex. Early in a year that is to be expected")
+        val months = links.map { link ->
+            val (_, _, folder, file) = link.groupValues
+            val (month, year) = ANNEX.matchEntire(file)?.destructured ?: return Choice(null, "Cannot tell the newest annex: '$file' names no month we can read")
+            if (year != folder || month !in FILE_MONTHS) return Choice(null, "Cannot tell the newest annex: '$file' is in the folder of $folder")
+            YearMonth.of(year.toInt(), FILE_MONTHS.indexOf(month) + 1)
+        }
+        if (months.zipWithNext().any { (a, b) -> a <= b }) return Choice(null, "Cannot tell the newest annex: they are not listed newest first: $months")
+        return Choice("${links.first().groupValues[1]}/@@download/file", "The annex of ${months.first()} is linked, but was not fetched")
+    }
+
+    private fun isWorkbook(artifact: Artifact) = artifact.bytes.size > 4 && artifact.bytes[0] == 'P'.code.toByte() && artifact.bytes[1] == 'K'.code.toByte()
+
+    private companion object {
+        const val HEADER = 7
+        const val TITLE = "ARRECADAÇÃO DAS RECEITAS FEDERAIS"
+        const val PRICES = "(A PREÇOS CORRENTES)"
+        const val UNIT = "UNIDADE: R\$ MILHÕES"
+        val COLUMNS: Map<Int, String?> = listOf(
+            "MÊS", "I. Renda", "IPI (Exceto IPI-Vinculado)", "I. Importação e IPI-Vinculado", "Contribuições (*)", "Receita Previdenciária", "Outros",
+            "Receitas Administradas pela RFB", "Receitas Administradas por Outros Órgãos", "Total Geral (**)",
+        ).withIndex().associate { (i, name) -> i + 1 to name }
+        val PERIOD = Regex("""PERÍODO: JANEIRO DE (\d{4}) A (\p{Lu}+) DE (\d{4})""")
+        val MONTH_NAMES = listOf("JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO")
+
+        /** May is the only one the table writes in full. */
+        val MONTHS = listOf("JAN", "FEV", "MAR", "ABR", "MAIO", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ")
+        val FILE_MONTHS = MONTHS.map { it.take(3).lowercase() }
+        val ANNEX = Regex("""analise-?mensal-?([a-z]{3})-?(\d{4})-anexo\.xlsx""")
         val TOLERANCE = BigDecimal("0.01")
 
         fun String.clean() = replace(Regex("""\s+"""), " ").trim()
