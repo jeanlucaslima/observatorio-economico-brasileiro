@@ -179,7 +179,8 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(567, accounts.size)
         val reports = portfolio.series.filter { it.datasetId == "stn-siconfi-rgf" }.map { it.id }.toSet()
         assertEquals(270, reports.size)
-        assertEquals(accounts + reports, portfolio.onRequest.filter { it.startsWith("stn-siconfi-") }.toSet())
+        val capitals = portfolio.series.filter { it.datasetId.startsWith("stn-siconfi-") && it.datasetId.endsWith("-capitals") }.map { it.id }.toSet()
+        assertEquals(accounts + reports + capitals, portfolio.onRequest.filter { it.startsWith("stn-siconfi-") }.toSet())
         // Credit by state and by modality are the other groups asked for by name: one request per series is too many each night.
         assertEquals(81 + 47, (portfolio.onRequest - accounts - reports).count { it.startsWith("bcb-sgs-") })
         // And the ONS's inflow energy and marginal cost: 50 yearly files in a full run.
@@ -188,7 +189,7 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(22, portfolio.onRequest.count { it.startsWith("anp-gas-available-") })
         // And the SENATRAN's fleet: a page for each year and a workbook for each month.
         assertEquals(252, portfolio.onRequest.count { it.startsWith("senatran-") })
-        assertEquals(567 + 270 + 81 + 47 + 32 + 22 + 252, portfolio.onRequest.size)
+        assertEquals(567 + 270 + capitals.size + 81 + 47 + 32 + 22 + 252, portfolio.onRequest.size)
         // As the run plans it: needs of one distribution that ask for the same addresses are asked for once.
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->

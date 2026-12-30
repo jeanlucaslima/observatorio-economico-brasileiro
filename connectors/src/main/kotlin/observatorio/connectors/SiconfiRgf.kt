@@ -52,7 +52,7 @@ internal class RgfLine(
     override val accounts = names.map { code to it }
     val externalCode = "$annex/$code/$measure"
 
-    override fun series(state: String) = "stn-siconfi-rgf-$slug-uf$state"
+    override fun series(state: String) = "stn-siconfi-rgf-$slug-${siconfiPlace(state)}"
 }
 
 /** Total personnel expenditure. Lines were added above it and taken away, and its number moved with them. */

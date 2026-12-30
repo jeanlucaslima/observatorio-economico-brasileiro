@@ -73,6 +73,9 @@ internal interface SiconfiLine {
     fun series(state: String): String
 }
 
+/** How a series ID names who declared: a state by its two digits, a municipality by its seven. */
+internal fun siconfiPlace(code: String) = if (code.length == 2) "uf$code" else "mun$code"
+
 /** A line of the accounts. */
 internal class DcaLine(
     val slug: String, val statement: DcaStatement, override val name: String, val title: String, override val accounts: List<Pair<String, String>>,
@@ -80,7 +83,7 @@ internal class DcaLine(
 ) : SiconfiLine {
     override val columns get() = statement.columns
 
-    override fun series(state: String) = "stn-siconfi-dca-$slug-uf$state"
+    override fun series(state: String) = "stn-siconfi-dca-$slug-${siconfiPlace(state)}"
 }
 
 /** Codes got shorter in 2018, for example from `1.0.0.0.00.00.00` to `1.0.0.0.00.0.0`. The name did not change. */
@@ -99,13 +102,13 @@ private fun expenditure(slug: String, category: String, name: String, title: Str
  * - São Paulo has income tax withheld under taxes from 2018 on, 8.3 billion that year, and had none there in 2017, while its
  *   "other transfers from the Union" were 7.4 billion. So transfers are not comparable either.
  */
-private fun reclassified(slug: String, name: String, title: String, before: Pair<String, String>, after: List<Pair<String, String>>, note: String = "") = listOf(
+internal fun reclassified(slug: String, name: String, title: String, before: Pair<String, String>, after: List<Pair<String, String>>, note: String = "") = listOf(
     DcaLine("$slug-2013-2017", DcaStatement.REVENUE, name, "$title (classification until 2017)", listOf(before), FIRST_YEAR until NEW_CLASSIFICATION),
     DcaLine(slug, DcaStatement.REVENUE, name, "$title$note (classification from 2018)", after, NEW_CLASSIFICATION..Int.MAX_VALUE),
 )
 
 /** A tax's account moved in 2022 and kept its name. Between 2018 and 2020 no dash stood between code and name. */
-private fun tax(name: String, until2021: String, from2022: String) =
+internal fun tax(name: String, until2021: String, from2022: String) =
     listOf("RO$until2021" to "$until2021 $name", "RO$until2021" to "$until2021 - $name", "RO$from2022" to "$from2022 - $name")
 
 /** The inverted question marks are the source's: it lost the dashes and quotes that stood there. */
@@ -238,7 +241,7 @@ internal class SiconfiDcaService(dataset: Dataset, distribution: Distribution, s
 }
 
 /**
- * One statement of one state in one year per request, for the endpoints of the SICONFI API.
+ * One statement of one state or municipality in one year per request, for the endpoints of the SICONFI API.
  *
  * - An answer has at most 5,000 rows and says if there are more. Its links name a host inside the Treasury, so the address of
  *   the next page is made here.
@@ -248,6 +251,8 @@ internal class SiconfiDcaService(dataset: Dataset, distribution: Distribution, s
 internal abstract class SiconfiService(
     dataset: Dataset, private val distribution: Distribution, series: List<SeriesDescriptor>,
     private val id: String, private val lines: List<SiconfiLine>, private val firstYear: Int, private val content: String,
+    /** Who is asked about, as IBGE code to name. */
+    private val places: List<Pair<String, String>> = STATES,
 ) : SourceService {
     override val interpreter = Interpreter(id, "1")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
@@ -263,7 +268,7 @@ internal abstract class SiconfiService(
 
     /** Groups name all series of the state that the year can have, since they come with the answer. Years that none of the needed ones has are left out. */
     override fun plan(need: SyncNeed): List<RequestGroup> {
-        val states = STATES.map { it.first }.associateWith { state -> lines.filter { it.series(state) in need.seriesIds } }.filterValues { it.isNotEmpty() }
+        val states = places.map { it.first }.associateWith { state -> lines.filter { it.series(state) in need.seriesIds } }.filterValues { it.isNotEmpty() }
         require(states.values.sumOf { it.size } == need.seriesIds.distinct().size) { "Unknown series in ${need.seriesIds}" }
         return (maxOf(need.from.year, firstYear)..need.to.year).flatMap { year ->
             states.filterValues { lines -> lines.any { year in it.years } }.keys.map { state ->
@@ -302,7 +307,7 @@ internal abstract class SiconfiService(
 
         val first = pages.first().artifact
         val period = ReferencePeriod(LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31))
-        val name = STATES.first { it.first == state }.second
+        val name = places.first { it.first == state }.second
         if (expected == 0) {
             // Nobody can have declared a year that is not over.
             val early = first.retrieval.retrievedAt.atZone(KNOWLEDGE_ZONE).toLocalDate() <= period.end
@@ -363,7 +368,7 @@ internal abstract class SiconfiService(
     private companion object {
         /** Five pages. The largest answer we saw, the accounts of Minas Gerais in 2025, had 3,568 rows. */
         const val MAX_ROWS = 25_000
-        val ADDRESS = Regex("""\?an_exercicio=(\d{4})&(?:.*&)?id_ente=(\d{2})(?:&offset=(\d+))?$""")
+        val ADDRESS = Regex("""\?an_exercicio=(\d{4})&(?:.*&)?id_ente=(\d{7}|\d{2})(?:&offset=(\d+))?$""")
         val TEXTS = listOf("anexo", "coluna", "cod_conta", "conta")
     }
 }
