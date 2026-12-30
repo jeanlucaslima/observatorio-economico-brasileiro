@@ -203,6 +203,12 @@ abstract class IngestionStoreContract {
     }
 
     @Test
+    fun `commit times are no finer than the graph can show`() = runBlocking {
+        val times = (1..3).map { store.publish(batch("b$it", revision(it, "$it")), NOW.plusNanos(1_987_654)).recordedAt }
+        assertEquals(listOf(1L, 2L, 3L).map { NOW.plusMillis(it) }, times)
+    }
+
+    @Test
     fun `late evidence, contradiction and correction follow the shared rules`() = runBlocking {
         val first = store.publish(batch("b1", revision(1, "1", "r1")))
         val second = store.publish(batch("b2", revision(1, "2", "r5")))

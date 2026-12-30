@@ -91,10 +91,15 @@ fun PublicationBatch.validate(context: BatchContext) {
     }
 }
 
-/** When to date a commit that follows one made at [previous]. Always later, to the microsecond. */
+/**
+ * When to date a commit that follows one made at [previous]. Always later.
+ *
+ * Whole milliseconds, because the graph shows no more. A finer time would come back from a client cut
+ * short, and `recordedBy` would leave out the very commit it names.
+ */
 fun nextRecordedAt(previous: Instant?, now: Instant): Instant {
-    val today = now.truncatedTo(ChronoUnit.MICROS)
-    return if (previous == null || today > previous) today else previous.plus(1, ChronoUnit.MICROS)
+    val today = now.truncatedTo(ChronoUnit.MILLIS)
+    return if (previous == null || today > previous) today else previous.truncatedTo(ChronoUnit.MILLIS).plusMillis(1)
 }
 
 /** Rejects a change to what an existing series is, as opposed to how it is described. */
