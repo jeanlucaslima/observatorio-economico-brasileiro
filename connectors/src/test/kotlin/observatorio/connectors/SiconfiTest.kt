@@ -192,9 +192,11 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         // And the social security yearbooks, which come out once a year.
         assertEquals(156, portfolio.onRequest.count { it.startsWith("mps-benefits-") })
         // And SIDRA's 144 ended municipal price series, the labour survey of the capitals but for unemployment (81),
-        // the parts of the construction cost (4) and the construction survey (232).
+        // the parts of the construction cost (4) and the construction survey (232). Then the company register but
+        // Brazil's totals (189 by state, 3192 and 560 by section, 196 of 2006 to 2021), the census totals (448) and
+        // the capitals' population estimates (27).
         val sidra = portfolio.onRequest.count { it.startsWith("ibge-sidra-") }
-        assertEquals(144 + 81 + 4 + 232, sidra)
+        assertEquals(144 + 81 + 4 + 232 + 189 + 3192 + 560 + 196 + 448 + 27, sidra)
         // And the MDIC's trade with each partner: a workbook for each flow and partner.
         assertEquals(32, portfolio.onRequest.count { it.startsWith("mdic-comex-") })
         assertEquals(567 + 270 + capitals.size + 81 + 47 + 131 + 32 + 22 + 252 + 156 + sidra + 32, portfolio.onRequest.size)

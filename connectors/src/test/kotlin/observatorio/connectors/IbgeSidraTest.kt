@@ -18,7 +18,7 @@ private fun sample(name: String): ByteArray = checkNotNull(object {}.javaClass.g
 
 private val QUARTERLY_TABLES = setOf(4099, 4093, 5436, 4097, 5606, 1846, 1621, 1620, 5932, 2072, 6612, 6613)
 private val MONTHLY_TABLES = setOf(8888, 8880, 8881, 8882, 8883, 5906, 8688, 3065, 6903, 1737, 7060, 1736, 2296, 7063, 8887, 1419, 1100)
-private val YEARLY_TABLES = setOf(6579, 5938, 6784, 9509, 9514, 7533, 7435, 5603, 10455, 2715, 1407, 10762, 10653, 1757, 10441)
+private val YEARLY_TABLES = setOf(6579, 5938, 6784, 9509, 9514, 7533, 7435, 5603, 10455, 2715, 1407, 10762, 10653, 1757, 10441, 9510, 9418, 1685, 202, 9923, 9929)
 
 /** The configured tables. Samples were recorded on 2026-12-30 from the requests that the tests expect. */
 class IbgeSidraTest {
@@ -63,7 +63,7 @@ class IbgeSidraTest {
                 "ibge-sidra-1757-410-c319-104030", "ibge-sidra-1757-631-c319-104030", "ibge-sidra-1757-673-c319-104030",
                 "ibge-sidra-1757-1241-c319-104030", "ibge-sidra-10441-410-c319-104030", "ibge-sidra-10441-631-c319-104030",
                 "ibge-sidra-10441-673-c319-104030", "ibge-sidra-10441-1241-c319-104030",
-            ),
+            ) + roundEightFamilies(),
             families.keys,
         )
         val adjusted = setOf("13", "15", "23", "26", "29", "31", "32", "33", "35", "41", "42", "43", "51", "52")
@@ -74,6 +74,49 @@ class IbgeSidraTest {
             assertEquals(expected, codes.toSet(), family)
             assertEquals(expected.size, members.size, family)
         }
+    }
+
+    /** The register and the census totals, each with all 27 states. */
+    private fun roundEightFamilies(): Set<String> {
+        val sections = listOf(
+            116830, 116880, 116910, 117296, 117307, 117329, 117363, 117484, 117543, 117555, 117608, 117666, 117673, 117714, 117774,
+            117788, 117810, 117838, 117861,
+        )
+        val totals = listOf(706, 367, 707, 708, 662, 1606, 10143)
+        val tenures = listOf(73554, 73126, 4343, 1055, 73553, 73127, 73128, 73129, 1058)
+        return (
+            totals.flatMap { listOf("9509-$it", "1685-$it") } +
+                (totals - 367).flatMap { variable -> sections.map { "9510-$variable-c12762-$it" } } +
+                "9418-2585" + sections.map { "9418-2585-c12762-$it" } +
+                listOf("202", "9923").flatMap { listOf("$it-93", "$it-93-c1-1", "$it-93-c1-2") } +
+                "9929-381" + tenures.map { "9929-381-c63-$it" }
+            ).map { "ibge-sidra-$it" }.toSet()
+    }
+
+    @Test
+    fun `the register and the census totals are ingested by name only, but Brazil's register totals`() {
+        val added = setOf(9509, 9510, 9418, 1685, 202, 9923, 9929).map { "ibge-sidra-$it" }.toSet()
+        val nightly = series.filter { it.datasetId in added && it.id !in portfolio.onRequest }.map { it.id }
+        assertEquals(listOf(706, 367, 707, 708, 662, 1606, 10143).map { "ibge-sidra-9509-$it" }, nightly)
+        val capitals = series.filter { it.datasetId == "ibge-sidra-6579" && "-mun" in it.id }
+        assertEquals(CAPITALS.map { "ibge-sidra-6579-9324-mun${it.first}" }, capitals.map { it.id })
+        assertEquals(true, capitals.all { it.id in portfolio.onRequest })
+    }
+
+    @Test
+    fun `reads the 2022 residents by household situation`() {
+        val values = read(
+            "ibge-sidra-9923-93", "2022-01-01", "2022-12-31",
+            "/t/9923/n1/all/v/93/p/2022-2022/c1/6795,1,2", "sidra-9923-yearly-n1-situation.json",
+            "ibge-sidra-9923-93-c1-1", "ibge-sidra-9923-93-c1-2",
+        )
+        assertEquals(
+            listOf(
+                "ibge-sidra-9923-93 2022-01-01 203080756", "ibge-sidra-9923-93-c1-1 2022-01-01 177508417",
+                "ibge-sidra-9923-93-c1-2 2022-01-01 25572339",
+            ),
+            values,
+        )
     }
 
     @Test

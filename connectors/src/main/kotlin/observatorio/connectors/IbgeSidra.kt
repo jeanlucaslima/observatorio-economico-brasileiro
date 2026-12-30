@@ -21,7 +21,8 @@ import observatorio.source.SeriesDescriptor
 
 /** IBGE's tables, read through the SIDRA API. Each table is a dataset, with a distribution of its own for states or municipalities. */
 internal fun ibgeSidra(url: String): PortfolioPart {
-    val tables = labour(url) + nationalAccounts(url) + activity(url) + prices(url) + yearly(url) + income(url) + surveys(url) + construction(url)
+    val tables = labour(url) + nationalAccounts(url) + activity(url) + prices(url) + yearly(url) + income(url) + surveys(url) + construction(url) +
+        companies(url) + censuses(url)
     return PortfolioPart(
         sources = listOf(IBGE),
         datasets = tables.map { it.dataset }.distinct(),
@@ -67,6 +68,7 @@ private object SidraUnits {
     val index2022 = MeasurementUnit("index-2022-100", "Index, 2022 average = 100", "index")
     val reaisMillion1995 = MeasurementUnit("brl-million-1995", "Millions of reais at 1995 prices", "R$ mi (1995)")
     val gini = MeasurementUnit("gini", "Gini coefficient, from 0 to 1", "Gini")
+    val minimumWages = MeasurementUnit("minimum-wages", "Minimum wages", "minimum wages")
 }
 
 internal val ADJUSTED = Dimension("adjustment", "observatorio-adjustment", "seasonally-adjusted", "Seasonally adjusted")
@@ -919,7 +921,6 @@ private fun yearly(url: String): List<Table> {
     // Population estimates for a year come out during it, so they can be there as soon as it ends.
     val populationOut = after(0, 30)
     val accountsOut = after(330, 400)
-    val registerOut = after(180, 400)
 
     val population = Measure(
         9324, "Pessoas", SidraUnits.people,
@@ -977,10 +978,6 @@ private fun yearly(url: String): List<Table> {
         ),
     )
 
-    fun register(code: Int, sidraUnit: String, unit: MeasurementUnit, id: String, name: String, title: String) = Measure(
-        code, sidraUnit, unit, indicator(id, name, "$title in the Central Register of Enterprises (CEMPRE)"), title, ALL_EVERY_90_DAYS,
-    )
-
     // One census, not a yearly series: it ends with the year it was taken.
     val census = Measure(
         93, "Pessoas", SidraUnits.people,
@@ -1001,12 +998,6 @@ private fun yearly(url: String): List<Table> {
         "Produto interno bruto a preços correntes, impostos, líquidos de subsídios, sobre produtos a preços correntes e valor " +
             "adicionado bruto a preços correntes total e por atividade econômica, e respectivas participações - Referência 2010",
     )
-    val enterprises = dataset(
-        9509,
-        "Unidades locais, empresas e outras organizações atuantes, pessoal ocupado total, pessoal ocupado assalariado, " +
-            "pessoal assalariado médio, salários e outras remunerações e salário médio mensal",
-    )
-
     return listOf(
         table(counted, 9514, LocalDate.of(2022, 1, 1), after(150, 400)) { add(census, *everyone) },
         table(counted, 9514, LocalDate.of(2022, 1, 1), after(150, 400), byState = true) {
@@ -1028,17 +1019,199 @@ private fun yearly(url: String): List<Table> {
         ) {
             annualAccounts.forEach { add(it) }
         },
-        table(enterprises, 9509, LocalDate.of(2022, 1, 1), registerOut) {
-            add(register(706, "Unidades", SidraUnits.count, "local-units", "Número de unidades locais", "Local units"))
-            add(
-                register(
-                    367, "Unidades", SidraUnits.count, "active-enterprises", "Número de empresas e outras organizações atuantes",
-                    "Active enterprises and other organisations",
-                ),
-            )
-            add(register(707, "Pessoas", SidraUnits.people, "register-employed-persons", "Pessoal ocupado total", "Persons employed"))
+        // The capitals' estimates, from the same table as Brazil's and the states'.
+        Table(
+            6579, estimates, url, SidraPeriod.YEAR, populationOut, LocalDate.of(2001, 1, 1), byState = false, capitals = true,
+            onRequest = true,
+        ).apply { CAPITALS.forEach { add(population, capital = it) } },
+    )
+}
+
+/**
+ * The Central Register of Enterprises (CEMPRE). The tables from 2022 on and table 1685, of 2006 to 2021, are different
+ * series and are not spliced. Section T, served as "-" everywhere, and section U, mostly "-" or withheld, are not read.
+ */
+private fun companies(url: String): List<Table> {
+    val registerOut = after(180, 400)
+    val oldEnd = LocalDate.of(2021, 12, 31)
+
+    fun register(code: Int, sidraUnit: String, unit: MeasurementUnit, id: String, name: String, title: String) = Measure(
+        code, sidraUnit, unit, indicator(id, name, "$title in the Central Register of Enterprises (CEMPRE)"), title, ALL_EVERY_90_DAYS,
+    )
+
+    val localUnits = register(706, "Unidades", SidraUnits.count, "local-units", "Número de unidades locais", "Local units")
+    val active = register(
+        367, "Unidades", SidraUnits.count, "active-enterprises", "Número de empresas e outras organizações atuantes",
+        "Active enterprises and other organisations",
+    )
+    val persons = register(707, "Pessoas", SidraUnits.people, "register-employed-persons", "Pessoal ocupado total", "Persons employed")
+    val salaried = register(
+        708, "Pessoas", SidraUnits.people, "register-salaried-persons", "Pessoal ocupado assalariado", "Salaried persons employed",
+    )
+    val wages = register(
+        662, "Mil Reais", SidraUnits.reaisThousand, "register-wages", "Salários e outras remunerações", "Wages and other pay",
+    )
+    val wageInMinimumWages = register(
+        1606, "Salários mínimos", SidraUnits.minimumWages, "register-average-wage-in-minimum-wages",
+        "Salário médio mensal em salários mínimos", "Average monthly wage in minimum wages",
+    )
+    val wageInReais = register(
+        10143, "Reais", SidraUnits.reais, "register-average-wage", "Salário médio mensal em reais", "Average monthly wage",
+    )
+    val totals = listOf(localUnits, active, persons, salaried, wages, wageInMinimumWages, wageInReais)
+
+    // The count by section that IBGE states. It is below the "atuantes" of tables 9509 and 1685, and another indicator.
+    val organisations = register(
+        2585, "Unidades", SidraUnits.count, "register-organisations", "Número de empresas e outras organizações",
+        "Enterprises and other organisations",
+    )
+
+    fun section(id: Long, name: String, title: String) = Category(12762, id, name, title)
+    val sections = listOf(
+        section(116830, "A Agricultura, pecuária, produção florestal, pesca e aquicultura", "agriculture, forestry and fishing"),
+        section(116880, "B Indústrias extrativas", "mining and quarrying"),
+        section(116910, "C Indústrias de transformação", "manufacturing"),
+        section(117296, "D Eletricidade e gás", "electricity and gas"),
+        section(117307, "E Água, esgoto, atividades de gestão de resíduos e descontaminação", "water, sewerage and waste management"),
+        section(117329, "F Construção", "construction"),
+        section(117363, "G Comércio; reparação de veículos automotores e motocicletas", "trade and repair of motor vehicles"),
+        section(117484, "H Transporte, armazenagem e correio", "transport, storage and mail"),
+        section(117543, "I Alojamento e alimentação", "accommodation and food"),
+        section(117555, "J Informação e comunicação", "information and communication"),
+        section(117608, "K Atividades financeiras, de seguros e serviços relacionados", "finance and insurance"),
+        section(117666, "L Atividades imobiliárias", "real estate"),
+        section(117673, "M Atividades profissionais, científicas e técnicas", "professional, scientific and technical activities"),
+        section(117714, "N Atividades administrativas e serviços complementares", "administrative and support services"),
+        section(117774, "O Administração pública, defesa e seguridade social", "public administration, defence and social security"),
+        section(117788, "P Educação", "education"),
+        section(117810, "Q Saúde humana e serviços sociais", "health and social work"),
+        section(117838, "R Artes, cultura, esporte e recreação", "arts, culture, sport and recreation"),
+        section(117861, "S Outras atividades de serviços", "other services"),
+    )
+    val allSections = Category(12762, 117897, "Total", title = null, total = true)
+
+    val enterprises = dataset(
+        9509,
+        "Unidades locais, empresas e outras organizações atuantes, pessoal ocupado total, pessoal ocupado assalariado, " +
+            "pessoal assalariado médio, salários e outras remunerações e salário médio mensal",
+    )
+    // The title's limit to the larger municipalities is for level 6: its totals for Brazil and states are those of table 9509.
+    val bySection = dataset(
+        9510,
+        "Unidades locais, empresas e outras organizações atuantes, pessoal ocupado total, pessoal ocupado assalariado, " +
+            "pessoal assalariado médio, salários e outras remunerações e salário médio mensal, por seção e divisão da " +
+            "classificação de atividades (CNAE 2.0), para os municípios com 50.000 habitantes ou mais",
+    )
+    val counts = dataset(
+        9418,
+        "Empresas e outras organizações, pessoal ocupado total, pessoal ocupado assalariado, salários e outras remunerações, " +
+            "por seção, divisão, grupo e classe da classificação de atividades (CNAE 2.0)",
+    )
+    val before = dataset(
+        1685,
+        "Unidades locais, empresas e outras organizações atuantes, pessoal ocupado total, pessoal ocupado assalariado, " +
+            "pessoal assalariado médio, salários e outras remunerações e salário médio mensal – série encerrada em 2021",
+    )
+
+    fun table(
+        data: Dataset, number: Int, byState: Boolean, onRequest: Boolean = true, from: Int = 2022, through: LocalDate? = null,
+        fill: Table.() -> Unit,
+    ) = Table(
+        number, data, url, SidraPeriod.YEAR, registerOut, LocalDate.of(from, 1, 1), byState, through = through, onRequest = onRequest,
+    ).apply(fill)
+
+    // The table has no section of its own for the active enterprises: they are served as "-" below the total.
+    val sectionMeasures = totals - active
+    val closed = totals.map { it.copy(through = oldEnd) }
+
+    return listOf(
+        // Brazil's totals share one request, which the nightly run already made for three of them.
+        table(enterprises, 9509, byState = false, onRequest = false) { totals.forEach { add(it) } },
+        table(enterprises, 9509, byState = true) { totals.forEach { measure -> STATES.forEach { add(measure, state = it) } } },
+        table(bySection, 9510, byState = false) { sectionMeasures.forEach { measure -> sections.forEach { add(measure, it) } } },
+        table(bySection, 9510, byState = true) {
+            sectionMeasures.forEach { measure -> sections.forEach { section -> STATES.forEach { add(measure, section, state = it) } } }
+        },
+        table(counts, 9418, byState = false) { (listOf(allSections) + sections).forEach { add(organisations, it) } },
+        table(counts, 9418, byState = true) {
+            (listOf(allSections) + sections).forEach { section -> STATES.forEach { add(organisations, section, state = it) } }
+        },
+        table(before, 1685, byState = false, from = 2006, through = oldEnd) { closed.forEach { add(it) } },
+        table(before, 1685, byState = true, from = 2006, through = oldEnd) {
+            closed.forEach { measure -> STATES.forEach { add(measure, state = it) } }
         },
     )
+}
+
+/**
+ * Stated totals of the demographic censuses: residents of 1970 to 2010 (table 202, not spliced with 2022), and residents
+ * by urban or rural situation and households by tenure in 2022.
+ */
+private fun censuses(url: String): List<Table> {
+    val residents = indicator(
+        "census-population-by-situation", "População residente nos Censos Demográficos, por situação do domicílio",
+        "Resident population counted by a demographic census, in all and in urban or rural households",
+    )
+    val households = indicator(
+        "census-households-by-tenure", "Domicílios particulares permanentes ocupados, por condição de ocupação",
+        "Occupied permanent private households by tenure, counted by the 2022 census",
+    )
+
+    fun situation(classification: Long, name: String, title: String?, total: Boolean = false) = Category(1, classification, name, title, total)
+    fun situations(all: Long) = listOf(
+        situation(all, "Total", title = null, total = true),
+        situation(1, "Urbana", "urban households"),
+        situation(2, "Rural", "rural households"),
+    )
+    val bothSexes = Category(2, 0, "Total", title = null, total = true)
+
+    fun tenure(id: Long, name: String, title: String?, total: Boolean = false) = Category(63, id, name, title, total)
+    val tenures = listOf(
+        tenure(95826, "Total", title = null, total = true),
+        tenure(73554, "Próprio de algum morador", "owned by a resident"),
+        tenure(73126, "Próprio de algum morador - já pago, herdado ou ganho", "owned by a resident: paid off, inherited or given"),
+        tenure(4343, "Próprio de algum morador - ainda pagando", "owned by a resident: still being paid for"),
+        tenure(1055, "Alugado", "rented"),
+        tenure(73553, "Cedido ou emprestado", "lent or ceded"),
+        tenure(73127, "Cedido ou emprestado - por empregador", "lent by an employer"),
+        tenure(73128, "Cedido ou emprestado - por familiar", "lent by a relative"),
+        tenure(73129, "Cedido ou emprestado - outra forma", "lent in another way"),
+        tenure(1058, "Outra condição", "other tenure"),
+    )
+    val anyAdults = Category(1986, 73103, "Total", title = null, total = true)
+    val anyChildren = Category(1988, 73108, "Total", title = null, total = true)
+
+    fun both(number: Int, title: String, from: Int, through: Int, fill: Table.(Pair<String, String>?, LocalDate) -> Unit): List<Table> {
+        val data = dataset(number, title)
+        val end = LocalDate.of(through, 12, 31)
+        fun table(byState: Boolean) = Table(
+            number, data, url, SidraPeriod.YEAR, after(150, 400), LocalDate.of(from, 1, 1), byState, through = end,
+        )
+        return listOf(
+            table(byState = false).apply { fill(null, end) },
+            table(byState = true).apply { STATES.forEach { fill(it, end) } },
+        )
+    }
+
+    fun persons(end: LocalDate) =
+        Measure(93, "Pessoas", SidraUnits.people, residents, "Census resident population", ALL_EVERY_90_DAYS, through = end)
+
+    // A state that did not yet exist is served as "..." by table 202.
+    return both(202, "População residente, por sexo e situação do domicílio", 1970, 2010) { state, end ->
+        situations(all = 0).forEach { add(persons(end), it, bothSexes, state = state) }
+    } + both(9923, "População residente, por situação do domicílio", 2022, 2022) { state, end ->
+        situations(all = 6795).forEach { add(persons(end), it, state = state) }
+    } + both(
+        9929,
+        "Domicílios particulares permanentes ocupados, por condição de ocupação do domicílio, segundo o número de moradores " +
+            "com 15 anos ou mais de idade e número de moradores com 14 anos ou menos de idade",
+        2022, 2022,
+    ) { state, end ->
+        val count = Measure(
+            381, "Unidades", SidraUnits.count, households, "Census occupied private households", ALL_EVERY_90_DAYS, through = end,
+        )
+        tenures.forEach { add(count, it, anyAdults, anyChildren, state = state) }
+    }
 }
 
 /** Income from all sources, from the yearly visits of the PNAD Contínua. */
