@@ -190,6 +190,257 @@ private val STATE_ACTIVITY: List<SgsEntry> = listOf(
     activityOf("52", 25383, 25384),
 ).flatten()
 
+private val STATE_GOVERNMENTS = sector("state-governments", "Governos estaduais")
+private val MUNICIPAL_GOVERNMENTS = sector("municipal-governments", "Governos municipais")
+private val STATE_OWNED_COMPANIES = sector("state-owned-companies", "Empresas estatais")
+
+private val REGIONAL_CREDIT = 45L to 100L
+private val PRICES = 8L to 45L
+private val COMMODITY_PRICES = 1L to 45L
+private val MONTH_RATE = 0L to 10L
+private val SAVINGS = 4L to 40L
+private val FORMAL_JOBS = 25L to 65L
+private val FORMAL_JOBS_ADJUSTED = 50L to 100L
+
+private fun modality(code: String, label: String) = Dimension("credit-modality", "observatorio-credit-modality", code, label)
+
+private val PAYROLL_DEDUCTED = modality("payroll-deducted-personal", "Crédito pessoal consignado")
+private val NON_PAYROLL = modality("non-payroll-personal", "Crédito pessoal não consignado")
+private val VEHICLES = modality("vehicle-purchase", "Aquisição de veículos")
+private val CARD_REVOLVING = modality("credit-card-revolving", "Cartão de crédito rotativo")
+private val CARD_INSTALMENT = modality("credit-card-instalment", "Cartão de crédito parcelado")
+private val CARD_TOTAL = modality("credit-card-total", "Cartão de crédito total")
+private val OVERDRAFT = modality("overdraft", "Cheque especial")
+private val REAL_ESTATE = modality("real-estate-financing", "Financiamento imobiliário")
+private val RURAL = modality("rural", "Crédito rural")
+private val WORKING_CAPITAL = modality("working-capital", "Capital de giro")
+private val RECEIVABLES = modality("receivables-discount", "Desconto de duplicatas e recebíveis")
+private val BNDES = modality("bndes", "Financiamento com recursos do BNDES")
+
+private val IPCA_CORE = indicator(
+    "ipca-core-inflation", "IPCA - Núcleos", "Core measures of IPCA inflation, computed by the Banco Central from IBGE's index: change on the previous month",
+)
+private val IPCA_AGGREGATE = indicator(
+    "ipca-aggregate-inflation", "IPCA - Classificações analíticas",
+    "IPCA inflation of the Banco Central's analytical groupings of its items: change on the previous month",
+)
+private val IPCA_DIFFUSION = indicator("ipca-diffusion", "IPCA - Índice de difusão", "Diffusion index of the IPCA, computed by the Banco Central")
+private val COMMODITIES = indicator("commodity-index-brazil", "Índice de Commodities - Brasil (IC-Br)", "Central Bank Commodity Index for Brazil (IC-Br)")
+
+private fun core(code: String, label: String) = Dimension("core-measure", "observatorio-ipca-core", code, label)
+
+private fun aggregate(code: String, label: String) = Dimension("price-group", "observatorio-ipca-group", code, label)
+
+private fun commodity(code: String, label: String) = Dimension("commodity-group", "observatorio-commodity-group", code, label)
+
+private fun currency(code: String, label: String) = Dimension("price-currency", "observatorio-currency", code, label)
+
+/** A change on the previous month, in percent. */
+private fun change(code: Int, indicator: Indicator, title: String, from: String, vararg dimensions: Dimension) = SgsEntry(
+    code, indicator, title, Units.percent, LocalDate.parse(from), earliest = PRICES.first, latest = PRICES.second,
+    transformation = Transformation.CHANGE_ON_PREVIOUS_PERIOD, dimensions = dimensions.toList(),
+)
+
+private val CDI_MONTH = indicator("cdi-accumulated-month", "Taxa CDI acumulada no mês", "CDI rate accumulated in the month, computed by the Banco Central")
+private val SELIC_MONTH = indicator("selic-accumulated-month", "Taxa Selic acumulada no mês", "Selic rate accumulated in the month")
+private val SELIC_MONTH_ANNUALISED = indicator(
+    "selic-accumulated-month-annualised", "Taxa Selic acumulada no mês anualizada", "Selic rate accumulated in the month, annualised on 252 business days",
+)
+private val TJLP = indicator("long-term-interest-rate-tjlp", "Taxa de juros de longo prazo - TJLP", "Long-term interest rate (TJLP), set by the National Monetary Council")
+private val TLP_JM = indicator("long-term-rate-tlp-jm", "Jm - Taxa mensal para cálculo da TLP", "Jm, the monthly rate used to calculate the long-term rate (TLP)")
+private val SAVINGS_BALANCE = indicator("savings-deposits-balance", "Saldo de depósitos de poupança - SBPE e rural", "Balance of savings deposits (SBPE and rural)")
+
+private val FORMAL_JOB_STOCK = indicator(
+    "formal-jobs-stock", "Estoque de empregos formais (Novo Caged)",
+    "Formal jobs at the end of the month. Produced by the Ministério do Trabalho e Emprego (Novo Caged) and republished by the Banco Central, " +
+        "including declarations received late (com ajustes). The Banco Central chains months before 2020 from the old Caged",
+)
+
+/** The stock of formal jobs, which late declarations go on revising. */
+private fun formalJobs(code: Int, activity: String, label: String, words: String, from: String, delay: Pair<Long, Long>, adjustment: Dimension) = SgsEntry(
+    code, FORMAL_JOB_STOCK, "Formal jobs (Novo Caged, Ministry of Labour), $words", Units.count, LocalDate.parse(from),
+    earliest = delay.first, latest = delay.second, revisions = RevisionPolicy(RevisionScope.Latest(24), Duration.ofDays(30)),
+    dimensions = listOf(Dimension("economic-activity", "observatorio-caged-activity", activity, label), adjustment),
+)
+
+/** IBGE codes of the states in the order of the source's codes, which is that of their names. */
+private val STATES_BY_NAME = listOf(
+    "12", "27", "16", "13", "29", "23", "53", "32", "52", "21", "51", "50", "31", "15",
+    "25", "41", "26", "22", "33", "24", "43", "11", "14", "42", "35", "28", "17",
+)
+
+/**
+ * Credit by state, from the Banco Central's credit information system (SCR): by the debtor's tax address. The balance
+ * of individuals is 14002 onwards, of legal entities 14029 onwards, and the delinquency of all debtors 15925 onwards.
+ */
+private val STATE_CREDIT: List<SgsEntry> = STATES_BY_NAME.flatMapIndexed { i, state ->
+    val name = STATES.toMap().getValue(state)
+    val place = listOf(Dimension.geography(GeographyScheme.STATE, state, name))
+    listOf(
+        of(14002 + i, CREDIT_BALANCE, "Credit outstanding to individuals, $name", Units.brlMillion, "2004-01-01", REGIONAL_CREDIT, INDIVIDUALS, geography = place),
+        of(14029 + i, CREDIT_BALANCE, "Credit outstanding to legal entities, $name", Units.brlMillion, "2004-01-01", REGIONAL_CREDIT, CORPORATIONS, geography = place),
+        of(15925 + i, DELINQUENCY, "Credit delinquency rate (over 90 days), $name", Units.percent, "2004-01-01", REGIONAL_CREDIT, geography = place),
+    )
+}
+
+/** Credit of the main modalities: balance, average rate, delinquency and new lending. */
+private val CREDIT_MODALITIES: List<SgsEntry> = listOf(
+    of(20579, CREDIT_BALANCE, "Credit outstanding, payroll-deducted personal credit, individuals (non-earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_DEDUCTED),
+    of(20747, CREDIT_RATE, "Average interest rate, payroll-deducted personal credit, individuals (non-earmarked)", Units.percentPerYear, "2004-01-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_DEDUCTED),
+    of(21119, DELINQUENCY, "Delinquency rate, payroll-deducted personal credit, individuals (non-earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_DEDUCTED),
+    of(20671, NEW_LENDING, "New lending, payroll-deducted personal credit, individuals (non-earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_DEDUCTED),
+    of(20574, CREDIT_BALANCE, "Credit outstanding, personal credit not deducted from payroll, individuals (non-earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, NON_PAYROLL),
+    of(20742, CREDIT_RATE, "Average interest rate, personal credit not deducted from payroll, individuals (non-earmarked)", Units.percentPerYear, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, NON_PAYROLL),
+    of(21114, DELINQUENCY, "Delinquency rate, personal credit not deducted from payroll, individuals (non-earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, NON_PAYROLL),
+    of(20666, NEW_LENDING, "New lending, personal credit not deducted from payroll, individuals (non-earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, NON_PAYROLL),
+    of(20581, CREDIT_BALANCE, "Credit outstanding, vehicle financing, individuals (non-earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, VEHICLES),
+    of(20749, CREDIT_RATE, "Average interest rate, vehicle financing, individuals (non-earmarked)", Units.percentPerYear, "2000-06-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, VEHICLES),
+    of(21121, DELINQUENCY, "Delinquency rate, vehicle financing, individuals (non-earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, VEHICLES),
+    of(20673, NEW_LENDING, "New lending, vehicle financing, individuals (non-earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, VEHICLES),
+    of(20587, CREDIT_BALANCE, "Credit outstanding, revolving credit card credit, individuals (non-earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, CARD_REVOLVING),
+    of(22022, CREDIT_RATE, "Average interest rate, revolving credit card credit, individuals (non-earmarked)", Units.percentPerYear, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, CARD_REVOLVING),
+    of(21127, DELINQUENCY, "Delinquency rate, revolving credit card credit, individuals (non-earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, CARD_REVOLVING),
+    of(20679, NEW_LENDING, "New lending, revolving credit card credit, individuals (non-earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, CARD_REVOLVING),
+    of(20588, CREDIT_BALANCE, "Credit outstanding, instalment credit card credit, individuals (non-earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, CARD_INSTALMENT),
+    of(22023, CREDIT_RATE, "Average interest rate, instalment credit card credit, individuals (non-earmarked)", Units.percentPerYear, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, CARD_INSTALMENT),
+    of(21128, DELINQUENCY, "Delinquency rate, instalment credit card credit, individuals (non-earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, CARD_INSTALMENT),
+    of(20680, NEW_LENDING, "New lending, instalment credit card credit, individuals (non-earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, CARD_INSTALMENT),
+    of(20590, CREDIT_BALANCE, "Credit outstanding, all credit card credit, individuals (non-earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, CARD_TOTAL),
+    of(22024, CREDIT_RATE, "Average interest rate, all credit card credit, individuals (non-earmarked)", Units.percentPerYear, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, CARD_TOTAL),
+    of(21129, DELINQUENCY, "Delinquency rate, all credit card credit, individuals (non-earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, CARD_TOTAL),
+    of(20682, NEW_LENDING, "New lending, all credit card credit, individuals (non-earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, CARD_TOTAL),
+    of(20573, CREDIT_BALANCE, "Credit outstanding, overdraft (cheque especial), individuals (non-earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, OVERDRAFT),
+    of(20741, CREDIT_RATE, "Average interest rate, overdraft (cheque especial), individuals (non-earmarked)", Units.percentPerYear, "1994-07-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, OVERDRAFT),
+    of(21113, DELINQUENCY, "Delinquency rate, overdraft (cheque especial), individuals (non-earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, OVERDRAFT),
+    of(20665, NEW_LENDING, "New lending, overdraft (cheque especial), individuals (non-earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, OVERDRAFT),
+    of(20612, CREDIT_BALANCE, "Credit outstanding, real estate financing, individuals (earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, INDIVIDUALS, EARMARKED, REAL_ESTATE),
+    of(20774, CREDIT_RATE, "Average interest rate, real estate financing, individuals (earmarked)", Units.percentPerYear, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, EARMARKED, REAL_ESTATE),
+    of(20704, NEW_LENDING, "New lending, real estate financing, individuals (earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, EARMARKED, REAL_ESTATE),
+    of(20609, CREDIT_BALANCE, "Credit outstanding, rural credit, individuals (earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, INDIVIDUALS, EARMARKED, RURAL),
+    of(20771, CREDIT_RATE, "Average interest rate, rural credit, individuals (earmarked)", Units.percentPerYear, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, EARMARKED, RURAL),
+    of(21148, DELINQUENCY, "Delinquency rate, rural credit, individuals (earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, EARMARKED, RURAL),
+    of(20701, NEW_LENDING, "New lending, rural credit, individuals (earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, EARMARKED, RURAL),
+    of(20550, CREDIT_BALANCE, "Credit outstanding, working capital loans, legal entities (non-earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, CORPORATIONS, FREE, WORKING_CAPITAL),
+    of(20725, CREDIT_RATE, "Average interest rate, working capital loans, legal entities (non-earmarked)", Units.percentPerYear, "2000-06-01", MONEY_AND_CREDIT, CORPORATIONS, FREE, WORKING_CAPITAL),
+    of(21093, DELINQUENCY, "Delinquency rate, working capital loans, legal entities (non-earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, CORPORATIONS, FREE, WORKING_CAPITAL),
+    of(20642, NEW_LENDING, "New lending, working capital loans, legal entities (non-earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, CORPORATIONS, FREE, WORKING_CAPITAL),
+    of(20544, CREDIT_BALANCE, "Credit outstanding, discount of trade bills and receivables, legal entities (non-earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, CORPORATIONS, FREE, RECEIVABLES),
+    of(20719, CREDIT_RATE, "Average interest rate, discount of trade bills and receivables, legal entities (non-earmarked)", Units.percentPerYear, "1994-07-01", MONEY_AND_CREDIT, CORPORATIONS, FREE, RECEIVABLES),
+    of(21087, DELINQUENCY, "Delinquency rate, discount of trade bills and receivables, legal entities (non-earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, CORPORATIONS, FREE, RECEIVABLES),
+    of(20636, NEW_LENDING, "New lending, discount of trade bills and receivables, legal entities (non-earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, CORPORATIONS, FREE, RECEIVABLES),
+    of(20604, CREDIT_BALANCE, "Credit outstanding, financing with BNDES funds, legal entities (earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, CORPORATIONS, EARMARKED, BNDES),
+    of(20767, CREDIT_RATE, "Average interest rate, financing with BNDES funds, legal entities (earmarked)", Units.percentPerYear, "2011-03-01", MONEY_AND_CREDIT, CORPORATIONS, EARMARKED, BNDES),
+    of(21143, DELINQUENCY, "Delinquency rate, financing with BNDES funds, legal entities (earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, CORPORATIONS, EARMARKED, BNDES),
+    of(20696, NEW_LENDING, "New lending, financing with BNDES funds, legal entities (earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, CORPORATIONS, EARMARKED, BNDES),
+)
+
+private val INFLATION: List<SgsEntry> = listOf(
+    change(11427, IPCA_CORE, "IPCA core inflation, exclusion core EX0, monthly change", "1991-01-01", core("ex0", "Núcleo por exclusão EX0")),
+    change(16121, IPCA_CORE, "IPCA core inflation, exclusion core EX1, monthly change", "1991-01-01", core("ex1", "Núcleo por exclusão EX1")),
+    change(27838, IPCA_CORE, "IPCA core inflation, exclusion core EX2, monthly change", "1991-01-01", core("ex2", "Núcleo por exclusão EX2")),
+    change(27839, IPCA_CORE, "IPCA core inflation, exclusion core EX3, monthly change", "1991-01-01", core("ex3", "Núcleo por exclusão EX3")),
+    change(11426, IPCA_CORE, "IPCA core inflation, trimmed means without smoothing, monthly change", "1991-01-01", core("trimmed-means", "Médias aparadas sem suavização")),
+    change(4466, IPCA_CORE, "IPCA core inflation, trimmed means with smoothing, monthly change", "1991-12-01", core("trimmed-means-smoothed", "Médias aparadas com suavização")),
+    change(16122, IPCA_CORE, "IPCA core inflation, double weight, monthly change", "1995-01-01", core("double-weight", "Dupla ponderação")),
+    change(28750, IPCA_CORE, "IPCA core inflation, 55th percentile, monthly change", "1991-01-01", core("percentile-55", "Percentil 55")),
+    change(28751, IPCA_CORE, "IPCA core inflation, excluding food and energy (EX-FE), monthly change", "1991-01-01", core("ex-food-and-energy", "Ex-alimentação e energia (EX-FE)")),
+    change(4447, IPCA_AGGREGATE, "IPCA, tradables, monthly change", "1991-01-01", aggregate("tradables", "Comercializáveis")),
+    change(4448, IPCA_AGGREGATE, "IPCA, non-tradables, monthly change", "1991-01-01", aggregate("non-tradables", "Não comercializáveis")),
+    change(4449, IPCA_AGGREGATE, "IPCA, administered (monitored) prices, monthly change", "1991-01-01", aggregate("administered", "Preços administrados (monitorados)")),
+    change(11428, IPCA_AGGREGATE, "IPCA, market (non-administered) prices, monthly change", "1991-01-01", aggregate("market-prices", "Preços livres")),
+    change(10844, IPCA_AGGREGATE, "IPCA, services, monthly change", "1991-01-01", aggregate("services", "Serviços")),
+    of(21379, IPCA_DIFFUSION, "IPCA diffusion index", Units.percent, "1991-01-01", PRICES),
+    of(27574, COMMODITIES, "Commodity index IC-Br, all commodities, in reais", Units.index, "1998-01-01", COMMODITY_PRICES, commodity("all", "Total"), currency("brl", "Reais")),
+    of(27575, COMMODITIES, "Commodity index IC-Br, agriculture, in reais", Units.index, "1998-01-01", COMMODITY_PRICES, commodity("agriculture", "Agropecuária"), currency("brl", "Reais")),
+    of(27576, COMMODITIES, "Commodity index IC-Br, metals, in reais", Units.index, "1998-01-01", COMMODITY_PRICES, commodity("metal", "Metal"), currency("brl", "Reais")),
+    of(27577, COMMODITIES, "Commodity index IC-Br, energy, in reais", Units.index, "1998-01-01", COMMODITY_PRICES, commodity("energy", "Energia"), currency("brl", "Reais")),
+    of(29042, COMMODITIES, "Commodity index IC-Br, all commodities, in US dollars", Units.index, "1998-01-01", COMMODITY_PRICES, commodity("all", "Total"), currency("usd", "Dólares dos EUA")),
+    of(29041, COMMODITIES, "Commodity index IC-Br, agriculture, in US dollars", Units.index, "1998-01-01", COMMODITY_PRICES, commodity("agriculture", "Agropecuária"), currency("usd", "Dólares dos EUA")),
+    of(29040, COMMODITIES, "Commodity index IC-Br, metals, in US dollars", Units.index, "1998-01-01", COMMODITY_PRICES, commodity("metal", "Metal"), currency("usd", "Dólares dos EUA")),
+    of(29039, COMMODITIES, "Commodity index IC-Br, energy, in US dollars", Units.index, "1998-01-01", COMMODITY_PRICES, commodity("energy", "Energia"), currency("usd", "Dólares dos EUA")),
+)
+
+// Reference rates and savings. The monthly ones are listed for the running month too, which SgsService leaves out.
+// The daily CDI (series 12) is Cetip's, now B3, so it is not here.
+// The daily net inflow of savings (series 24) goes back to 1991; we start with the real, in July 1994.
+private val RATES_AND_SAVINGS: List<SgsEntry> = listOf(
+    of(4391, CDI_MONTH, "CDI accumulated in the month", Units.percentPerMonth, "1986-08-01", MONTH_RATE),
+    of(4390, SELIC_MONTH, "Selic accumulated in the month", Units.percentPerMonth, "1986-08-01", MONTH_RATE),
+    of(4189, SELIC_MONTH_ANNUALISED, "Selic accumulated in the month, annualised (252 business days)", Units.percentPerYear, "1986-08-01", MONTH_RATE),
+    SgsEntry(
+        226, indicator("reference-rate-tr", "Taxa referencial (TR)", "Reference rate (TR): the rate of the month of accrual that starts on each day"),
+        "Reference rate (TR), by the first day of accrual", Units.percentPerMonth, LocalDate.parse("1991-02-01"), Frequency.DAILY, 0, 2,
+        RevisionPolicy(RevisionScope.Latest(20), Duration.ofDays(7)),
+    ),
+    of(256, TJLP, "Long-term interest rate (TJLP)", Units.percentPerYear, "1994-12-01", MONTH_RATE),
+    of(27572, TLP_JM, "Jm, the monthly rate for the calculation of the TLP", Units.percentPerYear, "2018-01-01", MONTH_RATE),
+    of(7836, SAVINGS_BALANCE, "Savings deposits (SBPE and rural), balance at the end of the month", Units.brlMillion, "1994-08-01", SAVINGS),
+    SgsEntry(
+        24, indicator("savings-deposits-net-inflow", "Captação líquida diária de poupança - SBPE e rural", "Net inflow into savings deposits (SBPE and rural) on the day: deposits and credited earnings less withdrawals"),
+        "Savings deposits (SBPE and rural), daily net inflow", Units.brlThousand, LocalDate.parse("1994-07-04"), Frequency.BUSINESS_DAILY, 20, 60,
+        RevisionPolicy(RevisionScope.Latest(20), Duration.ofDays(7)),
+    ),
+)
+
+private val BALANCE_OF_PAYMENTS: List<SgsEntry> = listOf(
+    of(
+        22708, indicator("goods-exports-bop", "Exportação de bens - Balanço de Pagamentos", "Goods exports, balance of payments basis, monthly"),
+        "Goods exports, balance of payments basis, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
+    ),
+    of(
+        22709, indicator("goods-imports-bop", "Importação de bens - Balanço de Pagamentos", "Goods imports, balance of payments basis, monthly"),
+        "Goods imports, balance of payments basis, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
+    ),
+    of(
+        22719, indicator("services-balance", "Balanço de Pagamentos - Serviços - líquido", "Services, net, monthly"),
+        "Services, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
+    ),
+    of(
+        22800, indicator("primary-income-balance", "Balanço de Pagamentos - Renda primária - líquido", "Primary income, net, monthly"),
+        "Primary income, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
+    ),
+    of(
+        22838, indicator("secondary-income-balance", "Balanço de Pagamentos - Renda secundária - líquido", "Secondary income, net, monthly"),
+        "Secondary income, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
+    ),
+    of(
+        22863, indicator("financial-account-balance", "Balanço de Pagamentos - Conta financeira - líquido", "Financial account, net, monthly"),
+        "Financial account, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
+    ),
+    of(
+        22905, indicator("portfolio-investment-net", "Balanço de Pagamentos - Investimentos em carteira - líquido", "Portfolio investment, net, monthly"),
+        "Portfolio investment, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
+    ),
+    of(
+        22865, indicator("direct-investment-abroad", "Investimentos diretos no exterior - IDE - líquido", "Direct investment abroad, net, monthly"),
+        "Direct investment abroad, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
+    ),
+)
+
+// Net debt by level of government. In reais, from the real onwards.
+private val DEBT_BY_LEVEL: List<SgsEntry> = listOf(
+    of(4471, NET_DEBT, "Net debt of state and municipal governments, balance in reais", Units.brlMillion, "1994-07-01", FISCAL, STATES_AND_MUNICIPALITIES),
+    of(4472, NET_DEBT, "Net debt of state governments, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, STATE_GOVERNMENTS),
+    of(4473, NET_DEBT, "Net debt of municipal governments, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, MUNICIPAL_GOVERNMENTS),
+    of(4474, NET_DEBT, "Net debt of state-owned companies (without Petrobras and Eletrobras), balance in reais", Units.brlMillion, "2001-12-01", FISCAL, STATE_OWNED_COMPANIES),
+    of(4506, NET_DEBT_TO_GDP, "Net debt of state and municipal governments to GDP", Units.percent, "2001-12-01", FISCAL, STATES_AND_MUNICIPALITIES),
+    of(4507, NET_DEBT_TO_GDP, "Net debt of state governments to GDP", Units.percent, "2002-01-01", FISCAL, STATE_GOVERNMENTS),
+    of(4508, NET_DEBT_TO_GDP, "Net debt of municipal governments to GDP", Units.percent, "2001-12-01", FISCAL, MUNICIPAL_GOVERNMENTS),
+    of(4509, NET_DEBT_TO_GDP, "Net debt of state-owned companies (without Petrobras and Eletrobras) to GDP", Units.percent, "2001-12-01", FISCAL, STATE_OWNED_COMPANIES),
+)
+
+private val FORMAL_JOBS_SERIES: List<SgsEntry> = listOf(
+    formalJobs(28763, "all", "Total", "all activities, not seasonally adjusted", "1992-01-01", FORMAL_JOBS, UNADJUSTED),
+    formalJobs(28764, "agriculture", "Agropecuária", "agriculture and livestock, not seasonally adjusted", "1992-01-01", FORMAL_JOBS, UNADJUSTED),
+    formalJobs(28765, "mining", "Indústrias extrativas", "mining and quarrying, not seasonally adjusted", "1992-01-01", FORMAL_JOBS, UNADJUSTED),
+    formalJobs(28766, "manufacturing", "Indústrias de transformação", "manufacturing, not seasonally adjusted", "1992-01-01", FORMAL_JOBS, UNADJUSTED),
+    formalJobs(28767, "utilities", "Serviços industriais de utilidade pública", "industrial utilities (SIUP), not seasonally adjusted", "1992-01-01", FORMAL_JOBS, UNADJUSTED),
+    formalJobs(28770, "construction", "Construção", "construction, not seasonally adjusted", "1992-01-01", FORMAL_JOBS, UNADJUSTED),
+    formalJobs(28771, "trade", "Comércio", "trade, not seasonally adjusted", "1992-01-01", FORMAL_JOBS, UNADJUSTED),
+    formalJobs(28772, "services", "Serviços", "services, not seasonally adjusted", "1992-01-01", FORMAL_JOBS, UNADJUSTED),
+    formalJobs(28784, "all", "Total", "all activities, seasonally adjusted", "1992-01-01", FORMAL_JOBS_ADJUSTED, ADJUSTED),
+)
+
 internal val SGS_SERIES: List<SgsEntry> = listOf(
     daily(
         11, indicator("selic-effective", "Taxa Selic efetiva", "Effective overnight interest rate"), "Effective Selic", Units.percentPerDay, "1986-06-04",
@@ -398,7 +649,8 @@ internal val SGS_SERIES: List<SgsEntry> = listOf(
     ),
     of(24363, IBC_BR, "Economic Activity Index (IBC-Br), not seasonally adjusted", Units.index, "2003-01-01", ACTIVITY, UNADJUSTED),
     of(24364, IBC_BR, "Economic Activity Index (IBC-Br), seasonally adjusted", Units.index, "2003-01-01", ACTIVITY, ADJUSTED),
-) + STATE_ACTIVITY + REGION_ACTIVITY
+) + STATE_ACTIVITY + REGION_ACTIVITY + CREDIT_MODALITIES + STATE_CREDIT + INFLATION +
+    RATES_AND_SAVINGS + BALANCE_OF_PAYMENTS + DEBT_BY_LEVEL + FORMAL_JOBS_SERIES
 
 /** The Banco Central's time series system: one dataset, one API, one line per series in [SGS_SERIES]. */
 internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): PortfolioPart {

@@ -1,5 +1,6 @@
 package observatorio.connectors
 
+import com.fasterxml.jackson.databind.JsonNode
 import java.math.BigDecimal
 import java.net.URI
 import java.time.LocalDate
@@ -34,7 +35,9 @@ import observatorio.source.SyncNeed
  * - Nothing is said about units, publication or revision dates.
  *
  * [codes] gives the SGS code of each described series. A series named in [monthly] carries one value per
- * month, dated the first of the month; its periods are whole months. Any other series is daily.
+ * month, dated the first of the month; its periods are whole months. Any other series is daily. Some monthly
+ * series already list the month that is running (the Selic accumulated in it, say): that month is left out, and
+ * nothing is claimed about it, until it has ended.
  *
  * A series named in [scheduled] also lists days that have not come: the Selic target is given up to the next Copom
  * meeting. Those days are asked for too, and a day after the one the answer was retrieved on is `SCHEDULED`, never
@@ -81,8 +84,11 @@ class SgsService(
         val window = LocalDate.parse(first, DATE)..LocalDate.parse(last, DATE)
         val root = artifact.json()
         val retrievedOn = artifact.retrieval.retrievedAt.knowledgeDate()
-        // An answer says nothing of days to come beyond the last one it lists.
-        val covered = if (series in scheduled) {
+        val runningMonth = retrievedOn.withDayOfMonth(1)
+        // An answer says nothing of days to come beyond the last one it lists, nor of a month that has not ended.
+        val covered = if (monthlySeries) {
+            minOf(window.endInclusive, runningMonth.minusDays(1))
+        } else if (series in scheduled) {
             val listed = root?.takeIf { it.isArray }?.mapNotNull { row -> runCatching { LocalDate.parse(row.path("data").asText(), DATE) }.getOrNull() }?.maxOrNull()
             minOf(window.endInclusive, maxOf(retrievedOn, listed ?: retrievedOn))
         } else {
@@ -109,7 +115,8 @@ class SgsService(
             }
         }
         val unreadable = problems.mapTo(mutableSetOf()) { it.evidence.single().locator!!.split("/")[1].toInt() }
-        val candidates = root.withIndex().filter { it.index !in unreadable }.map { (i, row) ->
+        val running = { row: IndexedValue<JsonNode> -> monthlySeries && LocalDate.parse(row.value["data"].asText(), DATE) >= runningMonth }
+        val candidates = root.withIndex().filter { it.index !in unreadable && !running(it) }.map { (i, row) ->
             val date = LocalDate.parse(row["data"].asText(), DATE)
             ObservationCandidate(
                 series, if (monthlySeries) ReferencePeriod.month(YearMonth.from(date)) else ReferencePeriod.day(date),

@@ -122,6 +122,17 @@ class SgsServiceTest : SourceServiceContract() {
     }
 
     @Test
+    fun `leaves out a month that is still running`() {
+        val monthly = need("bcb-sgs-api", "bcb-sgs", "bcb-sgs-4390", "2026-11-01", "2026-12-31")
+        val url = service.plan(monthly).single().requests.single().uri.toString()
+        val rows = """[{"data":"01/11/2026","valor":"1.00"},{"data":"01/12/2026","valor":"0.90"}]"""
+        val result = service.interpret(listOf(Artifact(Retrieval("r", "bcb-sgs", "bcb-sgs-api", AT, url, "h", httpStatus = 200), rows.toByteArray())))
+        assertEquals(emptyList(), result.problems)
+        assertEquals(listOf(LocalDate.parse("2026-11-01")), result.candidates.map { it.period.start })
+        assertEquals(LocalDate.parse("2026-11-30"), result.covers.single().to)
+    }
+
+    @Test
     fun `a monthly value not dated the first of the month is refused`() {
         val monthly = need("bcb-sgs-api", "bcb-sgs", "bcb-sgs-29037", "2026-01-01", "2026-12-31")
         val url = service.plan(monthly).single().requests.single().uri.toString()

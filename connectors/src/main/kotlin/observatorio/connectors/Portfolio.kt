@@ -75,6 +75,7 @@ internal object Units {
     val brlMillion = MeasurementUnit("brl-million", "Millions of reais", "R$ mi")
     val brlThousand = MeasurementUnit("brl-thousand", "Thousands of reais", "R$ mil")
     val usdMillion = MeasurementUnit("usd-million", "Millions of US dollars", "US$ mi")
+    val count = MeasurementUnit("count", "Count", "units")
     val percentPerMonth = MeasurementUnit("percent-per-month", "Percent per month", "% a.m.")
     val percentagePoints = MeasurementUnit("percentage-points", "Percentage points", "p.p.")
     val index = MeasurementUnit("index", "Index, base as defined by the source", "index")
