@@ -44,7 +44,7 @@ class Portfolio(
 ) {
     private val parts = listOf(
         bcbSgs(sgsUrl), ibgeSidra(sidraUrl), treasury(), treasuryDebt(), treasuryDebtReport(), treasuryTaxBurden(), receitaFederal(), epe(), ons(), worldBank(),
-        bcbRealEstate(), comexStat(readFrom = comexUrl), anp(), anpProduction(), mapaDeEmpresas(), archives(), siconfi(), siconfiCapitals(), bcbPayments(), aneel(), mds(), seade(),
+        bcbRealEstate(), comexStat(readFrom = comexUrl), anp(), anpProduction(), mapaDeEmpresas(), archives(), siconfi(), siconfiCapitals(), siconfiUnion(), bcbPayments(), aneel(), mds(), seade(),
         conab(), senatran(), bndes(), treasuryGeneralGovernment(), previdencia(),
         ipeadata(),
     )

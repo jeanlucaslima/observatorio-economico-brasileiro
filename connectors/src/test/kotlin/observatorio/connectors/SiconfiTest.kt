@@ -180,7 +180,9 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         val reports = portfolio.series.filter { it.datasetId == "stn-siconfi-rgf" }.map { it.id }.toSet()
         assertEquals(270, reports.size)
         val capitals = portfolio.series.filter { it.datasetId.startsWith("stn-siconfi-") && it.datasetId.endsWith("-capitals") }.map { it.id }.toSet()
-        assertEquals(accounts + reports + capitals, portfolio.onRequest.filter { it.startsWith("stn-siconfi-") }.toSet())
+        val union = portfolio.series.filter { it.datasetId.startsWith("stn-siconfi-") && it.datasetId.endsWith("-union") }.map { it.id }.toSet()
+        assertEquals(23, union.size)
+        assertEquals(accounts + reports + capitals + union, portfolio.onRequest.filter { it.startsWith("stn-siconfi-") }.toSet())
         // Credit by state and by modality, and all but the headlines of the fourth round of SGS series, are asked for by name too, as is
         // all of the fifth to seventh: the public sector by level of government, the detail of the balance of payments and that of new lending.
         assertEquals(81 + 47 + 131 + 103 + 73 + 63, (portfolio.onRequest - accounts - reports).count { it.startsWith("bcb-sgs-") })
@@ -202,7 +204,7 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(32, portfolio.onRequest.count { it.startsWith("mdic-comex-") })
         // And Ipea's own series from Ipeadata: metadata and values of each.
         assertEquals(45, portfolio.onRequest.count { it.startsWith("ipea-") })
-        assertEquals(567 + 270 + capitals.size + 81 + 47 + 131 + 103 + 73 + 63 + 32 + 22 + 252 + 156 + sidra + 32 + 45, portfolio.onRequest.size)
+        assertEquals(567 + 270 + capitals.size + union.size + 81 + 47 + 131 + 103 + 73 + 63 + 32 + 22 + 252 + 156 + sidra + 32 + 45, portfolio.onRequest.size)
         // As the run plans it: needs of one distribution that ask for the same addresses are asked for once.
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->

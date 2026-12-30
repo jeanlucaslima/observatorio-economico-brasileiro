@@ -73,8 +73,15 @@ internal interface SiconfiLine {
     fun series(state: String): String
 }
 
-/** How a series ID names who declared: a state by its two digits, a municipality by its seven. */
-internal fun siconfiPlace(code: String) = if (code.length == 2) "uf$code" else "mun$code"
+/** The API's `id_ente` of the Union, the federal government: not a geography code. */
+internal const val SICONFI_UNION_ID = "1"
+
+/** How a series ID names who declared: a state by its two digits, a municipality by its seven, and the Union by name. */
+internal fun siconfiPlace(code: String) = when {
+    code == SICONFI_UNION_ID -> "union"
+    code.length == 2 -> "uf$code"
+    else -> "mun$code"
+}
 
 /** A line of the accounts. */
 internal class DcaLine(
@@ -102,9 +109,13 @@ private fun expenditure(slug: String, category: String, name: String, title: Str
  * - São Paulo has income tax withheld under taxes from 2018 on, 8.3 billion that year, and had none there in 2017, while its
  *   "other transfers from the Union" were 7.4 billion. So transfers are not comparable either.
  */
-internal fun reclassified(slug: String, name: String, title: String, before: Pair<String, String>, after: List<Pair<String, String>>, note: String = "") = listOf(
-    DcaLine("$slug-2013-2017", DcaStatement.REVENUE, name, "$title (classification until 2017)", listOf(before), FIRST_YEAR until NEW_CLASSIFICATION),
-    DcaLine(slug, DcaStatement.REVENUE, name, "$title$note (classification from 2018)", after, NEW_CLASSIFICATION..Int.MAX_VALUE),
+internal fun reclassified(
+    slug: String, name: String, title: String, before: Pair<String, String>, after: List<Pair<String, String>>, note: String = "",
+    /** The first year of the new classification: the Union took it up before the states did. */
+    since: Int = NEW_CLASSIFICATION,
+) = listOf(
+    DcaLine("$slug-$FIRST_YEAR-${since - 1}", DcaStatement.REVENUE, name, "$title (classification until ${since - 1})", listOf(before), FIRST_YEAR until since),
+    DcaLine(slug, DcaStatement.REVENUE, name, "$title$note (classification from $since)", after, since..Int.MAX_VALUE),
 )
 
 /** A tax's account moved in 2022 and kept its name. Between 2018 and 2020 no dash stood between code and name. */
@@ -263,6 +274,9 @@ internal abstract class SiconfiService(
     /** Whether a row that says the right year and state is from the statement asked for. */
     protected open fun isAsked(item: JsonNode): Boolean = true
 
+    /** Whether a row belongs to the figures we read. A statement may repeat an account in tables of other scope. */
+    protected open fun isRead(item: JsonNode): Boolean = true
+
     /** Null if we know the kind of row, and otherwise what is new about it. */
     protected open fun oddity(item: JsonNode): String? = null
 
@@ -317,7 +331,7 @@ internal abstract class SiconfiService(
 
         val problems = mutableListOf<Finding>()
         val candidates = mutableListOf<ObservationCandidate>()
-        val rows = pages.flatMap { page -> page.items.mapIndexed { i, item -> Row(page.artifact, i, item) } }.groupBy { Triple(it.text("anexo"), it.text("coluna"), it.text("cod_conta")) }
+        val rows = pages.flatMap { page -> page.items.mapIndexed { i, item -> Row(page.artifact, i, item) } }.filter { isRead(it.item) }.groupBy { Triple(it.text("anexo"), it.text("coluna"), it.text("cod_conta")) }
         for (line in lines.filter { year in it.years }) {
             val series = line.series(state)
             val found = line.columns.flatMap { (annex, column) -> line.accounts.map { it.first }.distinct().flatMap { rows[Triple(annex, column, it)].orEmpty() } }
@@ -368,7 +382,7 @@ internal abstract class SiconfiService(
     private companion object {
         /** Five pages. The largest answer we saw, the accounts of Minas Gerais in 2025, had 3,568 rows. */
         const val MAX_ROWS = 25_000
-        val ADDRESS = Regex("""\?an_exercicio=(\d{4})&(?:.*&)?id_ente=(\d{7}|\d{2})(?:&offset=(\d+))?$""")
+        val ADDRESS = Regex("""\?an_exercicio=(\d{4})&(?:.*&)?id_ente=(\d{7}|\d{2}|$SICONFI_UNION_ID)(?:&offset=(\d+))?$""")
         val TEXTS = listOf("anexo", "coluna", "cod_conta", "conta")
     }
 }
