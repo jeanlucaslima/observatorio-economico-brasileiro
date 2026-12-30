@@ -16,7 +16,7 @@ private const val SIDRA = "https://apisidra.ibge.gov.br/values"
 
 private fun sample(name: String): ByteArray = checkNotNull(object {}.javaClass.getResource("/recorded/$name")) { name }.readBytes()
 
-private val QUARTERLY_TABLES = setOf(4099, 4093, 5436, 4097, 5606, 1846, 1621, 1620, 5932, 2072, 6612, 6613)
+private val QUARTERLY_TABLES = setOf(4099, 4093, 5436, 4097, 5606, 1846, 1621, 1620, 5932, 2072, 6612, 6613, 1092, 1093, 1094, 1086, 1088, 7524)
 private val MONTHLY_TABLES = setOf(8888, 8880, 8881, 8882, 8883, 5906, 8688, 3065, 6903, 1737, 7060, 1736, 2296, 7063, 8887, 1419, 1100)
 private val YEARLY_TABLES = setOf(6579, 5938, 6784, 9509, 9514, 7533, 7435, 5603, 10455, 2715, 1407, 10762, 10653, 1757, 10441, 9510, 9418, 1685, 202, 9923, 9929)
 
@@ -171,6 +171,20 @@ class IbgeSidraTest {
             "/t/1846/n1/all/v/585/p/202602-202603/c11255/90707", "sidra-1846-quarterly-n1-gdp.json",
         )
         assertEquals(listOf("ibge-sidra-1846-585 2026-04-01 3442542", "ibge-sidra-1846-585 2026-07-01 3453734"), values)
+    }
+
+    @Test
+    fun `reads the quarter's total of cattle slaughtered, nightly`() {
+        val values = read(
+            "ibge-sidra-1092-284", "2026-07-01", "2026-09-30",
+            "/t/1092/n1/all/v/284,285/p/202603-202603/c18/992/c12529/118225/c12716/115236", "sidra-1092-quarterly-n1.json",
+            "ibge-sidra-1092-285",
+        )
+        assertEquals(listOf("ibge-sidra-1092-284 2026-07-01", "ibge-sidra-1092-285 2026-07-01"), values.map { it.substringBeforeLast(" ") })
+        assertEquals("ibge-sidra-1092-285 2026-07-01 2621410381", values.last())
+        val onRequest = series.map { it.id }.filter { id -> listOf(1092, 1093, 1094, 1086, 1088, 7524).any { id.startsWith("ibge-sidra-$it-") } }
+            .filter { it in portfolio.onRequest }
+        assertEquals(listOf("ibge-sidra-1088-622", "ibge-sidra-7524-29"), onRequest)
     }
 
     @Test

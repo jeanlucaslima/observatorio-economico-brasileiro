@@ -22,7 +22,7 @@ import observatorio.source.SeriesDescriptor
 /** IBGE's tables, read through the SIDRA API. Each table is a dataset, with a distribution of its own for states or municipalities. */
 internal fun ibgeSidra(url: String): PortfolioPart {
     val tables = labour(url) + nationalAccounts(url) + activity(url) + prices(url) + yearly(url) + income(url) + surveys(url) + construction(url) +
-        companies(url) + censuses(url)
+        companies(url) + censuses(url) + livestock(url)
     return PortfolioPart(
         sources = listOf(IBGE),
         datasets = tables.map { it.dataset }.distinct(),
@@ -49,6 +49,7 @@ private val SURVEYS_OUT = after(480, 620)
 // IPCA-15 comes out about a week before its month ends. We can only expect things after a period ends.
 private val PREVIEW_OUT = after(0, 5)
 private val PRODUCER_PRICES_OUT = after(25, 45)
+private val LIVESTOCK_OUT = after(65, 100)
 
 private val RECENT_YEAR = RevisionPolicy(RevisionScope.Latest(13), Duration.ofDays(30))
 private val RECENT_QUARTERS = RevisionPolicy(RevisionScope.Latest(8), Duration.ofDays(30))
@@ -62,6 +63,10 @@ private object SidraUnits {
     val people = MeasurementUnit("people", "People", "people")
     val peopleThousand = MeasurementUnit("thousand-people", "Thousands of people", "thousand people")
     val count = MeasurementUnit("count", "Count", "units")
+    val head = MeasurementUnit("head", "Head of animals", "head")
+    val kilograms = MeasurementUnit("kg", "Kilograms", "kg")
+    val litresThousand = MeasurementUnit("thousand-litres", "Thousands of litres", "mil l")
+    val dozensThousand = MeasurementUnit("thousand-dozens", "Thousands of dozens", "mil dz")
     val index1993 = MeasurementUnit("index-1993-12", "Index, December 1993 = 100", "index")
     val index1995 = MeasurementUnit("index-1995-100", "Index, 1995 average = 100", "index")
     val index2018 = MeasurementUnit("index-2018-12", "Index, December 2018 = 100", "index")
@@ -1418,5 +1423,79 @@ private fun construction(url: String): List<Table> {
     ) + vintage(
         dataset(10441, "Dados gerais das empresas de construção, segundo as faixas de pessoal ocupado (série nova)"),
         10441, 2024, through = null,
+    )
+}
+
+/**
+ * IBGE's quarterly livestock surveys, for Brazil only, where no total is zero. The months inside a quarter are a
+ * classification of these tables, not periods of their own, and only the quarter's total is asked for, as are the
+ * totals of every other classification. Egg production is read from table 7524: table 915 is closed at the first
+ * quarter of 2024 and differs from it.
+ */
+private fun livestock(url: String): List<Table> {
+    fun total(classification: Int, id: Long) = Category(classification, id, "Total", title = null, total = true)
+    val quarter = Category(12716, 115236, "Total do trimestre", title = null, total = true)
+    val inspection = total(12529, 118225)
+
+    fun measure(code: Int, sidraUnit: String, unit: MeasurementUnit, id: String, name: String, title: String, what: String) =
+        Measure(code, sidraUnit, unit, indicator(id, name, what), title, ALL_EVERY_30_DAYS)
+
+    fun table(number: Int, title: String, from: Int = 1997, onRequest: Boolean = false, fill: Table.() -> Unit) = Table(
+        number, dataset(number, title), url, SidraPeriod.QUARTER, LIVESTOCK_OUT, LocalDate.of(from, 1, 1), byState = false,
+        onRequest = onRequest,
+    ).apply(fill)
+
+    fun slaughter(number: Int, animal: String, animais: String, one: String, vararg categories: Category) =
+        table(number, "Abate de $animais, por trimestre") {
+            val survey = "under federal, state or municipal inspection (Pesquisa Trimestral do Abate de Animais)"
+            add(
+                measure(
+                    284, "Cabeças", SidraUnits.head, "$one-slaughtered", "Abate de $animais: animais abatidos",
+                    "$animal slaughtered in the quarter", "$animal slaughtered $survey",
+                ),
+                *categories, inspection, quarter,
+            )
+            add(
+                measure(
+                    285, "Quilogramas", SidraUnits.kilograms, "$one-carcass-weight", "Abate de $animais: peso total das carcaças",
+                    "Carcass weight of ${animal.lowercase()} slaughtered in the quarter",
+                    "Total carcass weight of ${animal.lowercase()} slaughtered $survey",
+                ),
+                *categories, inspection, quarter,
+            )
+        }
+
+    return listOf(
+        slaughter(1092, "Cattle", "bovinos", "cattle", total(18, 992)),
+        slaughter(1093, "Pigs", "suínos", "pig"),
+        slaughter(1094, "Chickens", "frangos", "chicken"),
+        table(1086, "Leite cru adquirido e industrializado, por trimestre") {
+            fun milk(code: Int, id: String, name: String, kind: String) = measure(
+                code, "Mil litros", SidraUnits.litresThousand, id, name, "Raw milk $kind in the quarter",
+                "Raw milk $kind by dairies under federal, state or municipal inspection (Pesquisa Trimestral do Leite)",
+            )
+            add(milk(282, "raw-milk-acquired", "Leite cru adquirido", "acquired"), inspection, quarter)
+            add(milk(283, "raw-milk-industrialised", "Leite cru industrializado", "industrialised"), inspection, quarter)
+        },
+        table(1088, "Couro cru inteiro de bovino adquirido para curtimento, por trimestre", from = 1999, onRequest = true) {
+            add(
+                measure(
+                    622, "Unidades", SidraUnits.count, "cattle-hides-acquired", "Couro cru de bovino adquirido para curtimento",
+                    "Whole raw cattle hides acquired by tanneries in the quarter",
+                    "Whole raw cattle hides acquired for tanning, from all origins (Pesquisa Trimestral do Couro)",
+                ),
+                total(11531, 119293), quarter,
+            )
+        },
+        table(7524, "Ovos de galinha produzidos, por trimestre", from = 1987, onRequest = true) {
+            add(
+                measure(
+                    29, "Mil dúzias", SidraUnits.dozensThousand, "hen-eggs-produced", "Produção de ovos de galinha",
+                    "Hen eggs produced in the quarter",
+                    "Hen eggs produced, for consumption and for hatching (Produção de Ovos de Galinha)",
+                ),
+                total(1835, 72208), quarter,
+            )
+        },
     )
 }
