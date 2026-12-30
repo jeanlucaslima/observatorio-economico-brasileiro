@@ -80,11 +80,15 @@ private val NO_START = OffsetDateTime.MIN
  */
 class PostgresKnowledgeStore private constructor(private val dataSource: DataSource) : IngestionStore {
     companion object {
-        /** Migrates [schema] if needed and opens it. [url] is a JDBC URL without a `currentSchema`. */
+        private fun source(url: String) = PGSimpleDataSource().apply { setURL(url) }
+
+        /** Creates or updates [schema]. Needs a role that may change it. [url] has no `currentSchema`. */
+        fun migrate(url: String, schema: String = "knowledge") = Migrations.run(source(url), schema)
+
+        /** Opens [schema], which must already be up to date. Changes nothing, so any role that can read it will do. */
         fun open(url: String, schema: String = "knowledge"): PostgresKnowledgeStore {
-            fun source() = PGSimpleDataSource().apply { setURL(url) }
-            Migrations.run(source(), schema)
-            return PostgresKnowledgeStore(source().apply { currentSchema = schema })
+            Migrations.verify(source(url), schema)
+            return PostgresKnowledgeStore(source(url).apply { currentSchema = schema })
         }
     }
 
@@ -535,9 +539,11 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
         require(belongs.isNotEmpty()) { "Retrieval '${retrieval.id}' names a distribution of another dataset" }
         val inserted = update(
             "INSERT INTO retrievals (id, dataset_id, distribution_id, retrieved_at, request_url, request_key, content_sha256, " +
-                "content_type, byte_count, retained) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                "content_type, byte_count, retained, http_status, header_names, header_values) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
             retrieval.id, retrieval.datasetId, retrieval.distributionId, retrieval.retrievedAt, retrieval.requestUrl, requestKey,
-            retrieval.contentSha256, retrieval.contentType, retrieval.byteCount, retrieval.retained,
+            retrieval.contentSha256, retrieval.contentType, retrieval.byteCount, retrieval.retained, retrieval.httpStatus,
+            texts(retrieval.responseHeaders.keys), texts(retrieval.responseHeaders.values),
         )
         require(inserted == 1) { "Duplicate retrieval ID '${retrieval.id}'" }
     }
@@ -686,7 +692,8 @@ private fun dataset(it: ResultSet) = Dataset(
 private fun retrieval(it: ResultSet) = Retrieval(
     it.text("id"), it.text("dataset_id"), it.text("distribution_id"), it.instant("retrieved_at"), it.text("request_url"),
     it.text("content_sha256"), it.textOrNull("content_type"), it.getLong("byte_count").takeUnless { _ -> it.wasNull() },
-    it.getBoolean("retained"),
+    it.getBoolean("retained"), it.getInt("http_status").takeUnless { _ -> it.wasNull() },
+    it.items<String>("header_names").zip(it.items<String>("header_values")).toMap(),
 )
 
 private fun commit(it: ResultSet) = Commit(

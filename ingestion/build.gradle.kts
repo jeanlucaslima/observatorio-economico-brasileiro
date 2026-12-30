@@ -5,7 +5,7 @@ plugins {
 }
 
 dependencies {
-    api(project(":knowledge"))
+    api(project(":source-api"))
 
     testFixturesApi(kotlin("test-junit5"))
     testFixturesApi("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")

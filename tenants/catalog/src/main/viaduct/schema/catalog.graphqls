@@ -243,6 +243,8 @@ type Retrieval implements Node @resolver(isBatching: true) {
   contentSha256: String
   contentType: String
   byteCount: Long
+  "Null if the artifact did not come over HTTP, or if this was not recorded."
+  httpStatus: Int
   "False if the bytes were not kept, so evidence citing this artifact cannot be verified again."
   retained: Boolean
   distribution: Distribution

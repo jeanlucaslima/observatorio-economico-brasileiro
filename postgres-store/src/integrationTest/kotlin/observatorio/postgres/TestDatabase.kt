@@ -15,7 +15,10 @@ class TestDatabase : AutoCloseable {
     val url: String = reachableUrl.getOrThrow()
     val schema = "test_" + UUID.randomUUID().toString().replace("-", "")
 
-    fun open() = PostgresKnowledgeStore.open(url, schema)
+    fun open(): PostgresKnowledgeStore {
+        PostgresKnowledgeStore.migrate(url, schema)
+        return PostgresKnowledgeStore.open(url, schema)
+    }
 
     fun <T> sql(block: Connection.() -> T): T = DriverManager.getConnection(url).use {
         it.schema = schema

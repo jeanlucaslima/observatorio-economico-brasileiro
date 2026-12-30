@@ -134,6 +134,7 @@ class RetrievalNodeResolver(private val catalog: CatalogReader) : NodeResolvers.
                 .contentSha256(retrieval.contentSha256)
                 .contentType(retrieval.contentType)
                 .byteCount(retrieval.byteCount)
+                .httpStatus(retrieval.httpStatus)
                 .retained(retrieval.retained)
                 .distribution(ctx.ref(ctx.globalIDFor(Distribution.Reflection, retrieval.distributionId)))
                 .dataset(ctx.ref(ctx.globalIDFor(Dataset.Reflection, retrieval.datasetId)))

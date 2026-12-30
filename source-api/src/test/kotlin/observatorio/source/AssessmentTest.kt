@@ -196,6 +196,15 @@ class AssessmentTest {
     }
 
     @Test
+    fun `a held value whose new reading was unusable is not due again at once`() {
+        val lookback = series.copy(revisions = RevisionPolicy(RevisionScope.Latest(1), Duration.ofDays(7)))
+        val rejected = SeriesFacts(observed("2026-01", "2026-02"), listOf(check("2026-03-20T11:00:00Z", except = setOf("2026-02-01"))))
+        assertEquals(emptyList(), assess(rejected, lookback).revisit)
+        clock.advance(Duration.ofDays(8))
+        assertEquals(listOf(month("2026-02")), assess(rejected, lookback).revisit)
+    }
+
+    @Test
     fun `a slower distribution is expected later, and checks of another one do not count`() {
         clock.set("2026-04-06T12:00:00Z")
         val held = observed("2026-01", "2026-02")

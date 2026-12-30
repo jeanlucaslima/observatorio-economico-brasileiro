@@ -32,7 +32,7 @@ abstract class SourceServiceContract {
             val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             val dataset = service.datasets.single { d -> d.distributions.any { it.distribution.id == request.distributionId } }.dataset.id
             val retrieval = Retrieval("r${artifacts.size + 1}", dataset, request.distributionId, at, request.uri.toString(), hash)
-            artifacts[request.key] = Artifact(retrieval, request.key, bytes).also { pending += service.followUps(it) }
+            artifacts[request.key] = Artifact(retrieval, bytes).also { pending += service.followUps(it) }
         }
         return artifacts.values.toList()
     }

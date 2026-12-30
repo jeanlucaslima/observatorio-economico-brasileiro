@@ -88,8 +88,16 @@ data class SourceRequest(
     val credential: CredentialRef? = null,
     /** If false, the group is still usable without the answer. */
     val required: Boolean = true,
+    /**
+     * HTTP statuses that are an answer, to be kept and interpreted. Any other is a failed request.
+     *
+     * Some sources say "nothing for this window" with an error status. A service that lists one must
+     * look at [Retrieval.httpStatus] and at the content before believing it.
+     */
+    val answers: Set<Int> = setOf(200),
 ) {
     init {
+        require(answers.isNotEmpty()) { "A request needs a status that counts as an answer" }
         require(uri.isAbsolute) { "Not an absolute address: $uri" }
         require(uri.rawUserInfo == null) { "Credentials do not belong in an address" }
         headers.keys.find { it.lowercase() in SECRET_HEADERS }?.let {
@@ -121,7 +129,7 @@ data class RequestGroup(
 }
 
 /** A stored artifact with its bytes. */
-class Artifact(val retrieval: Retrieval, val requestKey: String, val bytes: ByteArray) {
+class Artifact(val retrieval: Retrieval, val bytes: ByteArray) {
     fun text(): String = bytes.toString(Charsets.UTF_8)
 }
 

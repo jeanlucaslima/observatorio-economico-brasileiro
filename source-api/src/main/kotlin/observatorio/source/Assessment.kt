@@ -81,16 +81,19 @@ fun SeriesDescriptor.assess(
     val periods = (certain.keys + facts.held.keys).toSortedSet().map {
         PeriodAssessment(it, status(it), lastCheck(it), onCalendar = it in certain || it.start > end || !calendar.complete)
     }
+    // A look that gave nothing usable still counts here. Otherwise a value we hold, but whose new reading was
+    // missing or rejected, would be due again at once, for ever.
+    fun lastLook(period: ReferencePeriod) = checks.filter { period.start in it.from..it.to }.maxOfOrNull { it.checkedAt }
     val revisit = periods.filter { it.status in SETTLED }.let { settled ->
         val due = when (val scope = revisions.scope) {
             RevisionScope.None -> emptyList()
             is RevisionScope.Latest -> settled.takeLast(scope.periods)
             RevisionScope.Everything -> settled
-        }.filter { it.lastCheckedAt == null || it.lastCheckedAt!! + revisions.every <= now }
+        }.filter { assessed -> lastLook(assessed.period).let { it == null || it + revisions.every <= now } }
         // A modification date is a day, so one on the day of the check may have come after it. Look once more.
         val modified = settled.filter { assessed ->
             val latest = notices[assessed.period.start].orEmpty().mapNotNull { it.modifiedOn }.maxOrNull()
-            val checked = assessed.lastCheckedAt
+            val checked = lastLook(assessed.period)
             latest != null && (
                 checked == null || latest > checked.atZone(zone).toLocalDate() ||
                     latest == checked.atZone(zone).toLocalDate() && checked + recheckEvery <= now

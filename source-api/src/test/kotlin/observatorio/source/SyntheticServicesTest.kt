@@ -56,7 +56,7 @@ class SyntheticApiServiceTest : SourceServiceContract() {
         assertEquals(3, first.candidates.size, "what was readable is still reported")
 
         val damaged = pages.last().text().replace("BBB,2025-02,20", "BBB,2025-02,2O").toByteArray()
-        val result = service.interpret(listOf(pages.first(), Artifact(pages.last().retrieval, "k", damaged)))
+        val result = service.interpret(listOf(pages.first(), Artifact(pages.last().retrieval, damaged)))
         assertEquals("line=3", result.problems.single().evidence.single().locator)
         assertEquals(4, result.candidates.size)
     }

@@ -56,7 +56,7 @@ abstract class IngestionStoreContract {
     }
 
     protected fun retrieval(id: String, at: String) =
-        Retrieval(id, "d", "api", Instant.parse(at), "https://example.org/$id", "hash-$id", "text/csv", 12, true)
+        Retrieval(id, "d", "api", Instant.parse(at), "https://example.org/$id", "hash-$id", "text/csv", 12, true, 404, mapOf("etag" to "x$id", "date" to "today"))
 
     protected fun revision(day: Int, value: String?, retrieval: String = "r1", vararg more: Evidence) = RecordedRevision(
         "s", ReferencePeriod.day(january(day)), value?.let(::BigDecimal), if (value == null) ValueKind.MISSING else ValueKind.OBSERVED,
