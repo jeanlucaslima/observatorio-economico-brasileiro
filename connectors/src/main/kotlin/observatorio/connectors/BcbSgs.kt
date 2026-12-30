@@ -382,6 +382,12 @@ private val RATES_AND_SAVINGS: List<SgsEntry> = listOf(
     ),
 )
 
+private val SERVICES_BALANCE = indicator("services-balance", "Balanço de Pagamentos - Serviços - líquido", "Services, net, monthly")
+private val PRIMARY_INCOME_BALANCE = indicator("primary-income-balance", "Balanço de Pagamentos - Renda primária - líquido", "Primary income, net, monthly")
+private val PORTFOLIO_NET = indicator("portfolio-investment-net", "Balanço de Pagamentos - Investimentos em carteira - líquido", "Portfolio investment, net, monthly")
+private val DIRECT_ABROAD = indicator("direct-investment-abroad", "Investimentos diretos no exterior - IDE - líquido", "Direct investment abroad, net, monthly")
+private val DIRECT_IN_BRAZIL = indicator("direct-investment-in-brazil", "Investimentos diretos no país - IDP - líquido", "Direct investment in Brazil, net, monthly")
+
 private val BALANCE_OF_PAYMENTS: List<SgsEntry> = listOf(
     of(
         22708, indicator("goods-exports-bop", "Exportação de bens - Balanço de Pagamentos", "Goods exports, balance of payments basis, monthly"),
@@ -392,11 +398,11 @@ private val BALANCE_OF_PAYMENTS: List<SgsEntry> = listOf(
         "Goods imports, balance of payments basis, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
     ),
     of(
-        22719, indicator("services-balance", "Balanço de Pagamentos - Serviços - líquido", "Services, net, monthly"),
+        22719, SERVICES_BALANCE,
         "Services, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
     ),
     of(
-        22800, indicator("primary-income-balance", "Balanço de Pagamentos - Renda primária - líquido", "Primary income, net, monthly"),
+        22800, PRIMARY_INCOME_BALANCE,
         "Primary income, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
     ),
     of(
@@ -408,11 +414,11 @@ private val BALANCE_OF_PAYMENTS: List<SgsEntry> = listOf(
         "Financial account, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
     ),
     of(
-        22905, indicator("portfolio-investment-net", "Balanço de Pagamentos - Investimentos em carteira - líquido", "Portfolio investment, net, monthly"),
+        22905, PORTFOLIO_NET,
         "Portfolio investment, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
     ),
     of(
-        22865, indicator("direct-investment-abroad", "Investimentos diretos no exterior - IDE - líquido", "Direct investment abroad, net, monthly"),
+        22865, DIRECT_ABROAD,
         "Direct investment abroad, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
     ),
 )
@@ -850,6 +856,148 @@ private val PUBLIC_SECTOR_BY_LEVEL: List<SgsEntry> = listOf(
     of(4537, GROSS_DEBT_UNTIL_2007_TO_GDP, "General government gross debt to GDP (methodology used until 2007)", Units.percent, "2002-01-01", FISCAL, GENERAL_GOVERNMENT),
 )
 
+// The detail of the balance of payments (BPM6). A component shares the indicator of the total it is part of and says
+// in a dimension which part it is; the total carries none. Credits and debits are both served positive. In the
+// financial account a positive value is a net acquisition of assets or a net incurrence of liabilities, and a net is
+// assets less liabilities.
+private fun bop(dimension: String, code: String, label: String) = Dimension("bop-$dimension", "observatorio-bop-$dimension", code, label)
+
+private val MANUFACTURING_SERVICES = bop("service", "manufacturing-on-inputs", "Serviços de manufatura sobre insumos físicos pertencentes a outros")
+private val MAINTENANCE_SERVICES = bop("service", "maintenance-and-repair", "Manutenção e reparo")
+private val TRANSPORT = bop("service", "transport", "Transportes")
+private val TRAVEL = bop("service", "travel", "Viagens")
+private val CONSTRUCTION_SERVICES = bop("service", "construction", "Construção")
+private val INSURANCE_SERVICES = bop("service", "insurance", "Seguros")
+private val FINANCIAL_SERVICES = bop("service", "financial", "Serviços financeiros")
+private val INTELLECTUAL_PROPERTY = bop("service", "intellectual-property", "Propriedade intelectual")
+private val TELECOM_SERVICES = bop("service", "telecommunication-computer-information", "Telecomunicação, computação e informações")
+private val EQUIPMENT_RENTAL = bop("service", "equipment-rental", "Aluguel de equipamentos")
+private val BUSINESS_SERVICES = bop("service", "other-business", "Outros serviços de negócio")
+private val CULTURAL_SERVICES = bop("service", "personal-cultural-recreational", "Serviços culturais, pessoais e recreativos")
+private val GOVERNMENT_SERVICES = bop("service", "government", "Serviços governamentais")
+private val COMPENSATION = bop("income", "compensation-of-employees", "Remuneração de empregados")
+private val INVESTMENT_INCOME = bop("income", "investment", "Renda de investimentos")
+private val DIRECT_INCOME = bop("income", "direct-investment", "Renda de investimento direto")
+private val PORTFOLIO_INCOME = bop("income", "portfolio-investment", "Renda de investimento em carteira")
+private val OTHER_INCOME = bop("income", "other-investment", "Renda de outros investimentos")
+private val RESERVE_INCOME = bop("income", "reserve-assets", "Renda de reservas")
+private val DIVIDENDS = bop("income-component", "distributed-profits-and-dividends", "Lucros e dividendos")
+private val REINVESTED_INCOME = bop("income-component", "reinvested-earnings", "Lucros reinvestidos")
+private val INTERCOMPANY_INTEREST = bop("income-component", "intercompany-interest", "Juros de operações intercompanhia")
+private val EXTERNAL_SECURITIES_INTEREST = bop("income-component", "interest-on-securities-issued-abroad", "Juros de títulos negociados no mercado externo")
+private val DOMESTIC_SECURITIES_INTEREST = bop("income-component", "interest-on-securities-issued-in-brazil", "Juros de títulos negociados no mercado doméstico")
+private val ASSETS = bop("side", "assets", "Ativos")
+private val LIABILITIES = bop("side", "liabilities", "Passivos")
+private val EQUITY = bop("instrument", "equity", "Participação no capital")
+private val EQUITY_BUT_REINVESTED = bop("instrument", "equity-excluding-reinvested-earnings", "Participação no capital, exceto reinvestimento de lucros")
+private val REINVESTED = bop("instrument", "reinvested-earnings", "Reinvestimento de lucros")
+private val INTERCOMPANY = bop("instrument", "intercompany-operations", "Operações intercompanhia")
+private val SHARES = bop("instrument", "shares", "Ações")
+private val FUNDS = bop("instrument", "investment-funds", "Fundos de investimento")
+private val DEBT_SECURITIES = bop("instrument", "debt-securities", "Títulos de dívida")
+private val OTHER_EQUITY = bop("instrument", "other-equity", "Outras participações em capital")
+private val CURRENCY_DEPOSITS = bop("instrument", "currency-and-deposits", "Moeda e depósitos")
+private val LOANS = bop("instrument", "loans", "Empréstimos")
+private val INSURANCE_PENSIONS = bop("instrument", "insurance-pensions-guarantees", "Seguros, pensões e fundos de garantia")
+private val TRADE_CREDIT = bop("instrument", "trade-credit-and-advances", "Créditos comerciais e adiantamentos")
+private val OTHER_ACCOUNTS = bop("instrument", "other-accounts", "Outras contas a pagar/receber")
+private val SDR = bop("instrument", "special-drawing-rights", "Direitos Especiais de Saque")
+private val ISSUED_IN_BRAZIL = bop("market", "brazil", "No país")
+private val ISSUED_ABROAD = bop("market", "abroad", "No exterior")
+
+private val SERVICES_CREDIT = indicator("services-credit", "Balanço de Pagamentos - Serviços - receita", "Services, credits, monthly")
+private val SERVICES_DEBIT = indicator("services-debit", "Balanço de Pagamentos - Serviços - despesa", "Services, debits, monthly")
+private val PRIMARY_INCOME_CREDIT = indicator("primary-income-credit", "Balanço de Pagamentos - Renda primária - receita", "Primary income, credits, monthly")
+private val PRIMARY_INCOME_DEBIT = indicator("primary-income-debit", "Balanço de Pagamentos - Renda primária - despesa", "Primary income, debits, monthly")
+private val SECONDARY_INCOME_CREDIT = indicator("secondary-income-credit", "Balanço de Pagamentos - Renda secundária - receita", "Secondary income, credits, monthly")
+private val SECONDARY_INCOME_DEBIT = indicator("secondary-income-debit", "Balanço de Pagamentos - Renda secundária - despesa", "Secondary income, debits, monthly")
+private val DIRECT_NET = indicator("direct-investment-net", "Balanço de Pagamentos - Investimento direto - líquido", "Direct investment, net (assets less liabilities), monthly")
+private val OTHER_INVESTMENT_NET = indicator("other-investment-net", "Balanço de Pagamentos - Outros investimentos - líquido", "Other investment, net (assets less liabilities), monthly")
+private val DERIVATIVES_NET = indicator("financial-derivatives-net", "Balanço de Pagamentos - Derivativos - líquido", "Financial derivatives, net (assets less liabilities), monthly")
+private val RESERVE_TRANSACTIONS = indicator("reserve-assets-transactions", "Balanço de Pagamentos - Ativos de reserva", "Transactions in reserve assets (not the stock of reserves), monthly. A positive value is a net acquisition")
+private val CAPITAL_ACCOUNT = indicator("capital-account-balance", "Balanço de Pagamentos - Conta capital - saldo", "Capital account, balance, monthly")
+private val ERRORS_OMISSIONS = indicator("errors-and-omissions", "Balanço de Pagamentos - Erros e omissões", "Errors and omissions, monthly: financial account less current and capital accounts")
+
+private fun external(code: Int, indicator: Indicator, title: String, vararg dimensions: Dimension, from: String = "1995-01-01") =
+    of(code, indicator, "$title, monthly", Units.usdMillion, from, EXTERNAL, *dimensions)
+
+// The source has no value of reinvested earnings in Brazil, nor of the net of them, from 1999 to 2009.
+private val BALANCE_OF_PAYMENTS_DETAIL: List<SgsEntry> = listOf(
+    external(22720, SERVICES_CREDIT, "Services, credits"),
+    external(22721, SERVICES_DEBIT, "Services, debits"),
+    external(22741, SERVICES_CREDIT, "Travel, credits (spending of non-residents in Brazil)", TRAVEL),
+    external(22742, SERVICES_DEBIT, "Travel, debits (spending of residents abroad)", TRAVEL),
+    external(22729, SERVICES_CREDIT, "Transport services, credits", TRANSPORT),
+    external(22730, SERVICES_DEBIT, "Transport services, debits", TRANSPORT),
+    external(22722, SERVICES_BALANCE, "Manufacturing services on inputs owned by others, net", MANUFACTURING_SERVICES),
+    external(22725, SERVICES_BALANCE, "Maintenance and repair services, net", MAINTENANCE_SERVICES),
+    external(22728, SERVICES_BALANCE, "Transport services, net", TRANSPORT),
+    external(22740, SERVICES_BALANCE, "Travel, net", TRAVEL),
+    external(22761, SERVICES_BALANCE, "Construction services, net", CONSTRUCTION_SERVICES),
+    external(22764, SERVICES_BALANCE, "Insurance services, net", INSURANCE_SERVICES),
+    external(22767, SERVICES_BALANCE, "Financial services, net", FINANCIAL_SERVICES),
+    external(22776, SERVICES_BALANCE, "Charges for the use of intellectual property, net", INTELLECTUAL_PROPERTY),
+    external(22779, SERVICES_BALANCE, "Telecommunication, computer and information services, net", TELECOM_SERVICES),
+    external(22782, SERVICES_BALANCE, "Equipment rental, net", EQUIPMENT_RENTAL),
+    external(22785, SERVICES_BALANCE, "Other business services, including architecture and engineering, net", BUSINESS_SERVICES),
+    external(22788, SERVICES_BALANCE, "Personal, cultural and recreational services, net", CULTURAL_SERVICES),
+    external(22797, SERVICES_BALANCE, "Government services, net", GOVERNMENT_SERVICES),
+    external(22801, PRIMARY_INCOME_CREDIT, "Primary income, credits"),
+    external(22802, PRIMARY_INCOME_DEBIT, "Primary income, debits"),
+    external(22803, PRIMARY_INCOME_BALANCE, "Compensation of employees, net", COMPENSATION),
+    external(22806, PRIMARY_INCOME_BALANCE, "Investment income, net", INVESTMENT_INCOME),
+    external(22809, PRIMARY_INCOME_BALANCE, "Direct investment income, net", DIRECT_INCOME),
+    external(22812, PRIMARY_INCOME_BALANCE, "Direct investment income, distributed profits and dividends, net", DIRECT_INCOME, DIVIDENDS),
+    external(22813, PRIMARY_INCOME_CREDIT, "Direct investment income, distributed profits and dividends, credits", DIRECT_INCOME, DIVIDENDS),
+    external(22814, PRIMARY_INCOME_DEBIT, "Direct investment income, distributed profits and dividends, debits", DIRECT_INCOME, DIVIDENDS),
+    external(22815, PRIMARY_INCOME_BALANCE, "Direct investment income, reinvested earnings, net", DIRECT_INCOME, REINVESTED_INCOME),
+    external(22818, PRIMARY_INCOME_BALANCE, "Direct investment income, interest on intercompany lending, net", DIRECT_INCOME, INTERCOMPANY_INTEREST),
+    external(22821, PRIMARY_INCOME_BALANCE, "Portfolio investment income, net", PORTFOLIO_INCOME),
+    external(22824, PRIMARY_INCOME_BALANCE, "Portfolio investment income, profits and dividends, net", PORTFOLIO_INCOME, DIVIDENDS),
+    external(22827, PRIMARY_INCOME_BALANCE, "Portfolio investment income, interest on securities issued abroad, net", PORTFOLIO_INCOME, EXTERNAL_SECURITIES_INTEREST),
+    external(22830, PRIMARY_INCOME_BALANCE, "Portfolio investment income, interest on securities issued in Brazil, debits (served negative)", PORTFOLIO_INCOME, DOMESTIC_SECURITIES_INTEREST),
+    external(22831, PRIMARY_INCOME_BALANCE, "Other investment income, interest, net", OTHER_INCOME),
+    external(22834, PRIMARY_INCOME_CREDIT, "Reserve asset income, credits", RESERVE_INCOME),
+    external(22839, SECONDARY_INCOME_CREDIT, "Secondary income, credits"),
+    external(22840, SECONDARY_INCOME_DEBIT, "Secondary income, debits"),
+    external(22851, CAPITAL_ACCOUNT, "Capital account, balance"),
+    external(22864, DIRECT_NET, "Direct investment, net (abroad less in Brazil)"),
+    external(22888, DIRECT_IN_BRAZIL, "Direct investment in Brazil, equity, net liabilities incurred", EQUITY),
+    external(22891, DIRECT_IN_BRAZIL, "Direct investment in Brazil, equity excluding reinvested earnings, net liabilities incurred", EQUITY_BUT_REINVESTED),
+    external(22892, DIRECT_IN_BRAZIL, "Direct investment in Brazil, reinvested earnings, net liabilities incurred", REINVESTED),
+    external(22893, DIRECT_IN_BRAZIL, "Direct investment in Brazil, intercompany lending, net liabilities incurred", INTERCOMPANY),
+    external(22868, DIRECT_ABROAD, "Direct investment abroad, equity, net assets acquired", EQUITY),
+    external(22872, DIRECT_ABROAD, "Direct investment abroad, reinvested earnings, net assets acquired", REINVESTED, from = "2010-01-01"),
+    external(22873, DIRECT_ABROAD, "Direct investment abroad, intercompany lending, net assets acquired", INTERCOMPANY),
+    external(22906, PORTFOLIO_NET, "Portfolio investment assets, net acquisition", ASSETS),
+    external(22909, PORTFOLIO_NET, "Portfolio investment assets, shares, net acquisition", ASSETS, SHARES),
+    external(22912, PORTFOLIO_NET, "Portfolio investment assets, investment funds, net acquisition", ASSETS, FUNDS),
+    external(22915, PORTFOLIO_NET, "Portfolio investment assets, debt securities, net acquisition", ASSETS, DEBT_SECURITIES),
+    external(22924, PORTFOLIO_NET, "Portfolio investment liabilities, net incurrence", LIABILITIES),
+    external(22927, PORTFOLIO_NET, "Portfolio investment liabilities, shares, net incurrence", LIABILITIES, SHARES),
+    external(22930, PORTFOLIO_NET, "Portfolio investment liabilities, shares traded in Brazil, net incurrence", LIABILITIES, SHARES, ISSUED_IN_BRAZIL),
+    external(22933, PORTFOLIO_NET, "Portfolio investment liabilities, shares traded abroad, net incurrence", LIABILITIES, SHARES, ISSUED_ABROAD),
+    external(22936, PORTFOLIO_NET, "Portfolio investment liabilities, investment funds, net incurrence", LIABILITIES, FUNDS),
+    external(22939, PORTFOLIO_NET, "Portfolio investment liabilities, debt securities, net incurrence", LIABILITIES, DEBT_SECURITIES),
+    external(22942, PORTFOLIO_NET, "Portfolio investment liabilities, debt securities traded in Brazil, net incurrence", LIABILITIES, DEBT_SECURITIES, ISSUED_IN_BRAZIL),
+    external(22945, PORTFOLIO_NET, "Portfolio investment liabilities, debt securities traded abroad, net incurrence", LIABILITIES, DEBT_SECURITIES, ISSUED_ABROAD),
+    external(22966, DERIVATIVES_NET, "Financial derivatives, net (assets less liabilities)"),
+    external(22967, DERIVATIVES_NET, "Financial derivatives, assets", ASSETS),
+    external(22968, DERIVATIVES_NET, "Financial derivatives, liabilities", LIABILITIES),
+    external(22969, OTHER_INVESTMENT_NET, "Other investment, net (assets less liabilities)"),
+    external(22970, OTHER_INVESTMENT_NET, "Other investment assets, net acquisition", ASSETS),
+    external(22971, OTHER_INVESTMENT_NET, "Other investment liabilities, net incurrence", LIABILITIES),
+    external(22972, OTHER_INVESTMENT_NET, "Other investment, other equity, net (assets less liabilities)", OTHER_EQUITY),
+    external(22979, OTHER_INVESTMENT_NET, "Other investment, currency and deposits, net (assets less liabilities)", CURRENCY_DEPOSITS),
+    external(22990, OTHER_INVESTMENT_NET, "Other investment, loans, net (assets less liabilities)", LOANS),
+    external(23021, OTHER_INVESTMENT_NET, "Other investment, insurance, pension and guarantee schemes, net (assets less liabilities)", INSURANCE_PENSIONS),
+    external(23024, OTHER_INVESTMENT_NET, "Other investment, trade credit and advances, net (assets less liabilities)", TRADE_CREDIT),
+    external(23035, OTHER_INVESTMENT_NET, "Other investment, other accounts receivable and payable, net (assets less liabilities)", OTHER_ACCOUNTS),
+    external(23042, OTHER_INVESTMENT_NET, "Other investment liabilities, special drawing rights, net incurrence", LIABILITIES, SDR),
+    external(23043, RESERVE_TRANSACTIONS, "Transactions in reserve assets (positive = net acquisition)"),
+    external(23060, ERRORS_OMISSIONS, "Errors and omissions"),
+)
+
 internal val SGS_SERIES: List<SgsEntry> = listOf(
     daily(
         11, indicator("selic-effective", "Taxa Selic efetiva", "Effective overnight interest rate"), "Effective Selic", Units.percentPerDay, "1986-06-04",
@@ -1007,7 +1155,7 @@ internal val SGS_SERIES: List<SgsEntry> = listOf(
         "Goods trade balance, balance of payments basis, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
     ),
     of(
-        22885, indicator("direct-investment-in-brazil", "Investimentos diretos no país - IDP - líquido", "Direct investment in Brazil, net, monthly"),
+        22885, DIRECT_IN_BRAZIL,
         "Direct investment in Brazil, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
     ),
     of(
@@ -1060,7 +1208,7 @@ internal val SGS_SERIES: List<SgsEntry> = listOf(
     of(24364, IBC_BR, "Economic Activity Index (IBC-Br), seasonally adjusted", Units.index, "2003-01-01", ACTIVITY, ADJUSTED),
 ) + STATE_ACTIVITY + REGION_ACTIVITY + CREDIT_MODALITIES + STATE_CREDIT + INFLATION +
     RATES_AND_SAVINGS + BALANCE_OF_PAYMENTS + DEBT_BY_LEVEL + FORMAL_JOBS_SERIES + ROUND_FOUR +
-    PUBLIC_SECTOR_BY_LEVEL
+    PUBLIC_SECTOR_BY_LEVEL + BALANCE_OF_PAYMENTS_DETAIL
 
 /** The Banco Central's time series system: one dataset, one API, one line per series in [SGS_SERIES]. */
 internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): PortfolioPart {
@@ -1085,9 +1233,10 @@ internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): Portfoli
         indicators = entries.map { it.indicator }.distinct(),
         series = entries.map { Series(it.id, it.code.toString(), it.title, it.indicator.id, sgs.id, it.frequency, it.transformation, it.unit, it.geography + it.dimensions) },
         // One request per series, and a run may make 500 for all sources together. Credit by state (81 monthly series)
-        // by modality (47), most of the fourth round (131) and the public sector's borrowing and debt by level (103)
-        // are therefore ingested by name: `ops/observatorio.sh ingest` followed by the ids.
-        seriesOnRequest = (STATE_CREDIT + CREDIT_MODALITIES + ROUND_FOUR.filter { it.code !in ROUND_FOUR_NIGHTLY } + PUBLIC_SECTOR_BY_LEVEL)
+        // by modality (47), most of the fourth round (131), the public sector's borrowing and debt by level (103) and the
+        // detail of the balance of payments (73) are therefore ingested by name: `ops/observatorio.sh ingest` followed by the ids.
+        seriesOnRequest = (STATE_CREDIT + CREDIT_MODALITIES + ROUND_FOUR.filter { it.code !in ROUND_FOUR_NIGHTLY } + PUBLIC_SECTOR_BY_LEVEL +
+            BALANCE_OF_PAYMENTS_DETAIL)
             .filter { it in entries }.mapTo(mutableSetOf()) { it.id },
         services = listOf(
             SgsService(

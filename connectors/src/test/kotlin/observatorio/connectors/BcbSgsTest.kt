@@ -22,7 +22,7 @@ class BcbSgsTest {
     @Test
     fun `each code is listed once, and shared indicators tell their series apart`() {
         assertEquals(SGS_SERIES.size, entries.size)
-        assertEquals(579, SGS_SERIES.size)
+        assertEquals(652, SGS_SERIES.size)
         val identities = SGS_SERIES.map { entry -> Triple(entry.indicator.id, entry.frequency, (entry.geography + entry.dimensions).map { it.code }.toSet()) }
         assertEquals(identities.size, identities.toSet().size)
         assertEquals(SGS_SERIES.map { it.indicator }.distinct().size, SGS_SERIES.map { it.indicator.id }.distinct().size)
@@ -90,6 +90,16 @@ class BcbSgsTest {
         assertEquals(listOf("BR", "social-security"), dimensions(7854))
         assertEquals(listOf("BR", "state-governments-state-owned-companies"), dimensions(4614))
         assertEquals(listOf("BR", "federal-government", "external"), dimensions(4491))
+    }
+
+    @Test
+    fun `a part of the balance of payments says which part it is, and its total does not`() {
+        assertEquals(listOf("BR"), dimensions(22969))
+        assertEquals(listOf("BR", "travel"), dimensions(22742))
+        assertEquals("services-debit", entries.getValue(22742).indicator.id)
+        assertEquals(entries.getValue(22719).indicator, entries.getValue(22740).indicator)
+        assertEquals(listOf("BR", "direct-investment", "distributed-profits-and-dividends"), dimensions(22812))
+        assertEquals(listOf("BR", "liabilities", "debt-securities", "abroad"), dimensions(22945))
     }
 
     /** The source numbers the states by name, not by IBGE code. */
