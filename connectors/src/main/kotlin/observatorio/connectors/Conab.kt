@@ -370,6 +370,17 @@ internal class ConabService(
                 if ((sum - stated.value).abs() <= SUM_TOLERANCE) continue
                 warn("conab.states", "The states add to $sum, but Brazil says ${stated.value}", conabSeriesId(file, measure, brazil), year, stated.locator)
             }
+            // A region against its own states: the first digit of a state's code is its region's.
+            for (region in CONAB_PLACES.filter { !it.state && it != brazil }) {
+                val digit = (CONAB_PLACES.indexOf(region)).toString()
+                val states = CONAB_PLACES.filter { it.state && it.suffix.removePrefix("-uf").startsWith(digit) }
+                for (year in years) {
+                    val stated = values.getValue(region)[year] ?: continue
+                    val sum = states.sumOf { values.getValue(it)[year]?.value ?: BigDecimal.ZERO }
+                    if ((sum - stated.value).abs() <= SUM_TOLERANCE) continue
+                    warn("conab.region", "Its states add to $sum, but ${region.title} says ${stated.value}", conabSeriesId(file, measure, region), year, stated.locator)
+                }
+            }
         }
         return findings
     }

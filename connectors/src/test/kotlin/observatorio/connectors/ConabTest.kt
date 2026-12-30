@@ -93,7 +93,12 @@ class ConabServiceTest : SourceServiceContract() {
         assertEquals(ValueKind.FORECAST, production.last().kind)
         assertEquals("7873.4", result.of("conab-trigo-production", 2025).value!!.toPlainString())
         // Some years do not add up in the file. The values stay, with a warning.
-        assertEquals(setOf("conab.identity", "conab.states"), result.problems.map { it.ruleId }.toSet())
+        assertEquals(setOf("conab.identity", "conab.states", "conab.region"), result.problems.map { it.ruleId }.toSet())
+        // A region is checked against its own states: the file gives the Northeast no wheat in 2003, and its states 2.5.
+        assertEquals(
+            listOf("conab-trigo-production-region-northeast 2003-01-01 Its states add to 2.5, but Nordeste region says 0"),
+            result.problems.filter { it.ruleId == "conab.region" }.map { "${it.seriesId} ${it.periodStart} ${it.message}" },
+        )
     }
 
     @Test
