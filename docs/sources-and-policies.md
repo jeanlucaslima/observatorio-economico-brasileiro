@@ -1,7 +1,7 @@
 # Source services and publication policies
 
 Implemented in `source-api`, with statuses in `knowledge/Coverage.kt`. Nothing here does I/O, reads a
-clock or keeps state. No real source exists yet: only synthetic ones, in the module's test fixtures.
+clock or keeps state. The real sources are in `connectors`; the synthetic ones are test fixtures.
 
 ## Source service
 
@@ -90,3 +90,18 @@ after our last look. A modification on the day of the last look is checked once 
 - Versions that came and went between two looks cannot be recovered or detected.
 - Holiday lists and release calendars are given in code. How to keep them current is undecided.
 - Validation rules attached to a dataset come with step 6.
+
+## Real sources
+
+| | `SgsService` (BCB) | `SidraService` (IBGE) |
+|---|---|---|
+| Reads | Daily series | Monthly national tables, any number of variables |
+| Window | At most 10 years per request, split by `plan` | Any |
+| Nothing in the window | Status 404 with "Value(s) not found" | Status 200 with only the header row |
+| Missing values | The day is left out | `...`, `..` or `X` |
+| Checked on every answer | Dates and plain decimals within the window | Column names, unit, month and variable |
+| Not offered | Unit, publication and revision dates | Those are in another service, not used yet |
+
+To add a series one of them can read, edit `Portfolio`. Known gaps for the next sources: monthly and
+`SCHEDULED` SGS series, and SIDRA moving quarters, quarters, classifications and states. Moving quarters are
+refused, not misread: their codes look like months.

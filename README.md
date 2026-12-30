@@ -1,24 +1,41 @@
 # Observatório Econômico do Brasil
 
 An experimental, executable knowledge graph of Brazilian economic data, built on
-[Viaduct](https://github.com/airbnb/viaduct). It runs locally and in-process: no server or live
-connectors yet. The data is a small sample of Selic and IPCA captured on 2026-12-29.
+[Viaduct](https://github.com/airbnb/viaduct). It runs locally and in-process, without a server. It ingests
+the daily Selic from Banco Central and 12-month IPCA from IBGE into PostgreSQL, keeping every raw answer.
 
 ## Run
 
 Needs Java 21, which `mise install` provides.
 
+Without a database, on a small built-in sample:
+
 ```shell
-./gradlew build
-./gradlew -q run --args="'{ economy { exPostRealInterestRate(month: \"2026-11-01\") { realPercent } } }'"
+./gradlew installDist
+alias observatorio=build/install/observatorio-economico-brasil/bin/observatorio-economico-brasil
+observatorio sample '{ economy { exPostRealInterestRate(month: "2026-11-01") { realPercent } } }'
 ```
+
+On real data, after the [PostgreSQL setup](docs/postgresql.md):
+
+```shell
+export OBSERVATORIO_DATABASE_URL='jdbc:postgresql://localhost:5432/observatorio_dev?user=observatorio'
+export OBSERVATORIO_HOME="$PWD/data"   # artifacts and logs
+observatorio migrate
+observatorio ingest                    # everything up to today, or: ingest bcb-sgs-11 --from 2026-12-01
+observatorio report
+observatorio verify                    # hashes every stored artifact again
+observatorio query '{ economy { exPostRealInterestRate(month: "2003-05-01") { realPercent } } }'
+```
+
+It is safe to stop `ingest` at any moment and to run it again.
 
 ## Test
 
 ```shell
 ./gradlew build                            # everything that needs no database
-./gradlew :postgres-store:integrationTest  # only the PostgreSQL tests
-./gradlew fullTest                         # both; run this before committing
+./gradlew integrationTest                  # only the tests that need PostgreSQL
+./gradlew --parallel fullTest              # both; run this before committing
 ```
 
 The PostgreSQL tests need the [local setup](docs/postgresql.md).

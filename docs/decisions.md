@@ -26,13 +26,18 @@
 | Columns for bulk observations | In an early rough test, 100,000 points took about 0.1 s as columns and 0.6 s as objects |
 | IBGE table 1737 is the primary IPCA source | IBGE produces it. BCB's copy (SGS 433) is reserved for cross-validation |
 | Real rate uses effective Selic, not the target | It measures what was earned over the same 12 months as inflation |
-| Ingestion will be a separate command in this codebase | A failed backfill cannot affect queries |
+| Ingestion is a separate command in this codebase | A failed backfill cannot affect queries |
+| Values are compared with what the same distribution last served | The version in force is an interpretation, and can be ambiguous |
+| One writer at a time, by a PostgreSQL advisory lock | Simpler than reconciling concurrent runs. The lock dies with the process |
+| Windows to ingest are explicit. `assess()` only reports | Learn how real sources behave before letting it decide |
+| Commit times are whole milliseconds | The graph shows no more, so a finer `recordedBy` could not be given back. Found with real data |
+| Bank holidays are computed from the law, and trusted from 2017 | They match every day the Selic was published from 2017 to 2026 |
 | Deferred: HTTP, scheduling, MCP, agents, frontend, `Place` | Not needed to validate the runtime |
 
 ## Known limitations
 
-- **No real history.** Every sample value is known only from 2026-12-29, so earlier `asOf` queries
-  return nothing. Revision behaviour is tested with synthetic dates.
+- **No history of what was known.** Values go back to 1979, but all are known only from the day we first
+  fetched them, 2026-12-29 at the earliest, so earlier `asOf` queries return nothing. Revision behaviour is tested with synthetic dates.
 - **Raw sample responses are not in the repository.** Retrievals record their hashes, but the
   artifacts that locators point into were not kept. The sample CSVs are derived from them. Treat the
   sample as a fixture: its evidence cannot be independently verified.
@@ -48,6 +53,6 @@
 
 - **What proves `VERSION_AVAILABILITY`?** The acceptable artifacts are not defined for any source.
 - **What does IBGE's `modificacao` mean?** Until documented, table 1737 stays `UNVERIFIED`.
-- **How are holiday lists and release calendars kept current?** Policies accept them, but nothing supplies
-  or updates them.
+- **How are holiday lists and release calendars kept current?** `BankHolidays` ends in 2027 and must be edited
+  if the law changes. There is no release calendar: publication delays are our estimates.
 - **Should locators have a declared syntax?** They are plain strings today.

@@ -1,9 +1,22 @@
 # Handoff
 
-State as of 2026-12-29. Catalog and Economy run in Viaduct against the in-memory sample. Of the approved
-[ingestion architecture](docs/ingestion.md), section 14, these steps are done: 1 (temporal log),
-2 (PostgreSQL) and 3 (source contracts and policies). Steps 4 to 7 are not started, so nothing can be
-ingested yet.
+State as of 2026-12-29, after the first supervised experiment. Two real series, BCB SGS 11 (daily Selic) and
+IBGE SIDRA 1737/2265 (12-month IPCA), are ingested into PostgreSQL and answered through Viaduct.
+Of [section 14](docs/ingestion.md), steps 1 to 4 are done. Section 15 describes the engine as built.
+
+## Results of the experiment
+
+| Check | Result |
+|---|---|
+| Backfill | 10,734 values, 1979 to 2026, 6 requests, 12 s. No findings, nothing quarantined |
+| Repeated twice | Identical bytes. No revision or evidence added, only checks |
+| Values against raw artifacts | All 10,734 match, checked by a separate script |
+| `kill -9` four times during a real backfill | The history ended identical to the uninterrupted one |
+| Offline | Failed in about 12 s, touched nothing, recovered on the next run |
+| Viaduct on PostgreSQL | Real rate for November 2026 is 8.9006%, as with the sample. Evidence leads to the stored artifact |
+
+Not shown: a real revision (nothing was revised), a run longer than seconds, or a run without supervision.
+The 12 commits before the millisecond fix have finer times, which the graph shows cut short.
 
 ## Read first
 
@@ -13,18 +26,20 @@ ingested yet.
 4. [Ingestion architecture](docs/ingestion.md)
 5. [Source services and publication policies](docs/sources-and-policies.md)
 
-## Next session
+## Before the first unattended run
 
-Continue with step 4 of [section 14](docs/ingestion.md): artifact capture, ingestion, classification and
-atomic publication. Useful to know:
+1. **Deployment.** On the target machine: PostgreSQL that starts without a login, a `launchd` job for `ingest`,
+   and the two environment settings. Nothing starts `ingest` by itself today.
+2. **Separate roles**, mandatory for the persistent deployment. See below.
+3. **Backup and a tested restore** of the database and `data/artifacts` together: database first.
+4. **Someone has to look.** `report` and the exit status say what went wrong, but nothing sends them anywhere.
 
-- `ingestion` does not depend on `source-api` yet. The engine will need it.
-- `SyntheticUpstream`, its two services and `TestClock` are in the test fixtures of `source-api`.
-- `SourceServiceContract.fetch` shows how `followUps` is meant to be used.
-- Round retrieval times to microseconds. PostgreSQL keeps no more.
-- Section 3 of the architecture has the classification table. Section 7 has the failure table.
+Then, as the expanded queue demands: monthly and `SCHEDULED` SGS series, SIDRA periods and classifications
+(see [sources](docs/sources-and-policies.md)), cross-source checks, and needs derived from `assess()`.
+`FetchLimits` allows 500 requests and 2 hours per run: review it for a longer queue. One failed source does
+not stop the others, but trouble with the database or disk stops the run.
 
-Not allowed yet: real connectors, continuous scheduling, HTTP serving, MCP, frontends, pushing.
+Not allowed yet: further connectors, continuous scheduling, HTTP serving, MCP, frontends, pushing.
 
 ### PostgreSQL
 
@@ -32,8 +47,8 @@ Read [the local setup](docs/postgresql.md) first. In short:
 
 - Connect as `observatorio`, never as the operating system user. Its password is only in `~/.pgpass`.
 - Do not change the server's configuration, roles or other databases without approval.
-- **Before any real source:** split the role into a migration owner and a restricted application role, as
-  planned in that document. The database side needs approval.
+- **Before the persistent deployment:** split the role into a migration owner and a restricted application
+  role, as planned in that document. The database side needs approval.
 - Add no connection pool, infrastructure or optimization without a demonstrated need.
 
 ## What the sources returned on 2026-12-29
@@ -48,7 +63,7 @@ Read [the local setup](docs/postgresql.md) first. In short:
 
 ## Working here
 
-- `mise install` provides Java 21. `./gradlew fullTest` runs everything and needs PostgreSQL.
+- `mise install` provides Java 21. `./gradlew --parallel fullTest` runs everything and needs PostgreSQL.
   `./gradlew build` leaves out the PostgreSQL tests. The README shows how to query.
 - Do not upgrade Kotlin past 2.3: Viaduct 3.0.0 accepts only 2.2 or 2.3.
 - Use the Viaduct docs from the `v3.0.0` tag of `airbnb/viaduct`.

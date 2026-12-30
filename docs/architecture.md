@@ -2,8 +2,9 @@
 
 > Source-oriented ingestion, domain-oriented composition, unified execution.
 
-Everything runs in one JVM process. There is no server, scheduler or live connector. Queries still read
-the in-memory sample; PostgreSQL is implemented but nothing outside its tests uses it yet.
+Everything runs in one JVM process, started by a command. There is no server or scheduler. `ingest`
+fetches from BCB and IBGE into PostgreSQL, and `query` answers from it. The in-memory sample remains for
+tests and for trying the graph without a database.
 
 ```
 command line / tests
@@ -12,7 +13,12 @@ KnowledgeRuntime (Viaduct 3.0.0)
   ├── tenants/economy ──GraphQL──▶ tenants/catalog
   └── tenants/catalog ──▶ CatalogReader, ObservationReader   (knowledge)
                                    ▲
-                          InMemoryKnowledgeStore             (memory-store)
+              PostgresKnowledgeStore or InMemoryKnowledgeStore
+                                   ▲
+Observatory ──▶ Ingestion ─────────┘      (ingestion: capture, classify, commit)
+                  ├──▶ SgsService, SidraService               (connectors)
+                  ├──▶ BoundedFetcher ──▶ HttpFetcher
+                  └──▶ FileArtifactStore                      (artifact-store)
 ```
 
 ## Projects
@@ -21,13 +27,14 @@ KnowledgeRuntime (Viaduct 3.0.0)
 |---|---|---|
 | `knowledge` | Model, `asOf` and evidence rules, storage interfaces. Plain Kotlin. | Nothing |
 | `source-api` | Source service contract, publication policies, and the assessment of what is missing | `knowledge` |
-| `ingestion` | Storage interfaces for writing, the rules every store applies, and their contract tests | `knowledge` |
+| `connectors` | `SgsService`, `SidraService`, and `Portfolio`: the series we ingest. No I/O | `source-api`, Jackson |
+| `ingestion` | The engine, the HTTP fetcher, storage interfaces for writing, the rules every store applies, and their contract tests | `source-api` |
 | `memory-store` | `InMemoryKnowledgeStore`, `SampleKnowledge` | `ingestion` |
 | `artifact-store` | `FileArtifactStore`: raw bytes by SHA-256 | `ingestion` |
 | `postgres-store` | `PostgresKnowledgeStore` and its migrations | `ingestion` |
 | `tenants/catalog` | The shared graph vocabulary, and the only access to storage | `knowledge`, Viaduct |
 | `tenants/economy` | Economic concepts and derived values | Viaduct only |
-| root | `KnowledgeRuntime` wiring, `Main`, GraphQL tests | All of the above |
+| root | `Observatory`, `KnowledgeRuntime` and `Main`; GraphQL and killed-process tests | All of the above |
 
 Tenants never depend on each other in Gradle. Viaduct merges their schemas, and Economy reads series
 by running a GraphQL query (`ObservationsQuery`). It names its canonical series by internal ID in
@@ -42,8 +49,8 @@ by running a GraphQL query (`ObservationsQuery`). It names its canonical series 
 - **Append-only.** Triggers reject changes to log tables. This guards against mistakes, not against the
   owner of the tables.
 - **Snapshots.** Each read is one repeatable-read transaction. Each opens a connection: no pool yet.
-- **Migrations.** `postgres-store/src/main/resources/migrations`, run in order when a store opens and
-  verified by checksum. Never edit one that has run. Add another and list it in `Migrations`.
+- **Migrations.** `postgres-store/src/main/resources/migrations`, run in order by the
+  `migrate` command. Opening a store only verifies them, by checksum. Never edit one that has run. Add another and list it in `Migrations`.
 
 ## Domain model
 

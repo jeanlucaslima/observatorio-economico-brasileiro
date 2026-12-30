@@ -75,7 +75,9 @@ could connect without a password, and to other databases too.
 
 ## Planned: separate owner and application roles
 
-**Status: not implemented. Required before ingesting from any real source.**
+**Status: not implemented. Mandatory for the persistent deployment.** On 2026-12-29 the owner allowed the
+supervised experiment to run on `observatorio_dev` without it. Migrating is already a separate command, and
+opening a store changes nothing.
 
 Today one role owns the tables and uses them. An owner can drop the triggers that keep the log
 append-only, so those triggers only prevent accidents.
@@ -89,8 +91,13 @@ append-only, so those triggers only prevent accidents.
 | Catalog tables, `executions` | Owns them | `SELECT`, `INSERT`, `UPDATE` |
 | `indicator_methodologies`, `series_dimensions` | Owns them | Also `DELETE`: they are rewritten on update |
 
-- **In this repository:** opening a store stops running migrations and only checks that they are up to
-  date. A new migration grants the privileges. Integration tests migrate as the owner, then run as the
+- **In this repository:** a new migration grants the privileges. Integration tests migrate as the owner, then run as the
   application role, and prove that it cannot alter tables, disable triggers or truncate.
 - **On the server, needing approval:** create the role, allow it to connect to both databases, add
   matching `pg_hba.conf` rules, and add its password to `~/.pgpass`.
+
+## What is in the databases
+
+- `observatorio_dev`, schema `knowledge`: the real history ingested since 2026-12-29. Its artifacts are in
+  `data/` in the working tree, which Git ignores. Neither is backed up, and one is useless without the other.
+- `observatorio_test`: nothing between test runs. Each test creates and drops a `test_…` schema.

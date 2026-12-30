@@ -1,6 +1,7 @@
 # Ingestion architecture
 
-**Status: approved on 2026-12-29. Steps 1 to 3 of section 14 are implemented.** For those, the code,
+**Status: approved on 2026-12-29. Steps 1 to 4 of section 14 are implemented, and parts of 5 and 6.**
+Section 15 says how the engine differs from this proposal, and wins where they disagree. For the rest, the code,
 [temporal and evidence semantics](temporal-and-evidence.md) and
 [source services and policies](sources-and-policies.md) are authoritative. Other Kotlin blocks are sketches.
 
@@ -338,3 +339,30 @@ Can wait:
 5. Reconciliation, offline recovery and retries.
 6. Validation, quality findings and quarantine.
 7. Reprocessing and interpretation corrections.
+
+## 15. As implemented
+
+`Ingestion.run` takes tasks, each a service and an explicit window. Under a single-writer lock it first
+concludes groups that earlier runs captured, without the network, then plans, captures and concludes the rest.
+
+| Subject | Rule |
+|---|---|
+| Comparison | With what the **same distribution last served**, not with the version in force. That is a fact, and never ambiguous |
+| First time a distribution serves a known version | Added evidence. A check alone would confirm nothing |
+| Same period twice in one answer | Same content is merged. Different content is quarantined, both |
+| Conclusion | Every group ends in exactly one commit, even if it only says why nothing was published. No group blocks the next |
+| Late group | Set aside whole with `ingestion.late` if a newer overlapping capture of its distribution is already concluded |
+| Damaged answer | An ERROR and no stated coverage: nothing is published, even what looks readable |
+| Unreadable record | If its period is known, that period is excepted from the check. Otherwise the group makes no check and concludes no absence |
+| Value no longer served | Stays, with `ingestion.absent`. `AbsenceMeaning.WITHDRAWN` is not acted on yet |
+| Trouble outside the data (disk, connection) | The run stops and the group waits. After failing in 3 runs it is set aside with `ingestion.gave-up` |
+| HTTP status | Each request lists the statuses that are answers. BCB says "nothing in this window" with 404 |
+| Retries | 3 per request, with backoff, for connection errors, 408, 425, 429 and 5xx. A longer `Retry-After` is stored and honoured by later runs |
+| Bounds per run | 1 s between requests to a host, 500 requests, 2 hours, 32 MB and 60 s per answer. A host is left alone after 3 failed requests in a row |
+| Clock | Nothing is captured if this clock is behind the last capture, or over an hour from the server's `Date` |
+| Interrupted capture | Artifacts up to an hour old join the next group instead of being fetched again |
+
+A group set aside keeps its artifacts. Reading them again needs reprocessing (step 7).
+
+Not implemented: past editions (counted in a finding, kept in the artifact), explicit replacements,
+withdrawals, needs derived from `assess()`, validation rules beyond the above, credentials, cross-source checks.
