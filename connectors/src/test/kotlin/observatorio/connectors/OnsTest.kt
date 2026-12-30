@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import observatorio.knowledge.Retrieval
 import observatorio.knowledge.Severity
+import observatorio.knowledge.ValueKind
 import observatorio.source.Artifact
 import observatorio.source.Interpretation
 import observatorio.source.NeedReason
@@ -75,7 +76,7 @@ class OnsLoadServiceTest : SourceServiceContract() {
     @Test
     fun `uses the subsystems the EPE's series already have, and no geography`() {
         val part = ons()
-        assertEquals(16, part.series.size)
+        assertEquals(36, part.series.size)
         val known = EPE_PLACES.flatMap { it.dimensions }.toSet()
         part.series.forEach { assertTrue(it.dimensions.single() in known, it.id) }
         assertEquals("MWmed", part.series.single { it.id == "ons-load-se" }.unit.symbol)
@@ -210,5 +211,105 @@ class OnsStoredEnergyServiceTest : SourceServiceContract() {
         val result = service.read(file(header, "N ;NORTE;2026-12-28;15596.595;;?"), "2026-01-01", "2026-12-30")
         assertEquals(listOf("ons-ear-capacity-n"), result.candidates.map { it.seriesId })
         assertEquals(listOf(Triple("ons.value", "ons-ear-percent-n", "2026-12-28")), result.rules())
+    }
+}
+
+private const val INFLOW_HEADER = "id_subsistema;nom_subsistema;ena_data;ena_bruta_regiao_mwmed;ena_bruta_regiao_percentualmlt;" +
+    "ena_armazenavel_regiao_mwmed;ena_armazenavel_regiao_percentualmlt"
+private const val COST_HEADER = "id_subsistema;nom_subsistema;din_instante;val_cmomediasemanal;val_cmoleve;val_cmomedia;val_cmopesada"
+private const val COST_ADDRESS = "https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/cmo_se/CMO_SEMANAL_"
+
+/** Lines with full precision are copied from the real files. The others are made up. */
+class OnsInflowEnergyServiceTest : SourceServiceContract() {
+    override val service = service("ons-daily-inflow-energy")
+    override val need = need("ons-daily-inflow-energy", "ons-ena-gross-mwaverage-n", "2026-12-28", "2026-12-30")
+    override val retrievedAt = AT
+
+    override fun answer(request: SourceRequest) =
+        file(INFLOW_HEADER, "SE;SUDESTE;2026-12-28;52714.276;110.8533;31619.969000000005;66.4939").toByteArray()
+
+    @Test
+    fun `reads four measures of a day`() {
+        val group = service.plan(need).single()
+        assertEquals(
+            "https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/ena_subsistema_di/ENA_DIARIO_SUBSISTEMA_2026.csv#from=2026-12-28&to=2026-12-30",
+            group.requests.single().uri.toString(),
+        )
+        val result = service.interpret(fetch(group))
+        assertEquals(
+            listOf(
+                "ons-ena-gross-mwaverage-se 2026-12-28 52714.276 line=2&column=ena_bruta_regiao_mwmed",
+                "ons-ena-gross-percent-se 2026-12-28 110.8533 line=2&column=ena_bruta_regiao_percentualmlt",
+                "ons-ena-storable-mwaverage-se 2026-12-28 31619.969000000005 line=2&column=ena_armazenavel_regiao_mwmed",
+                "ons-ena-storable-percent-se 2026-12-28 66.4939 line=2&column=ena_armazenavel_regiao_percentualmlt",
+            ),
+            result.values(),
+        )
+    }
+
+    @Test
+    fun `the day of the retrieval is not over, and is left out`() {
+        val result = service.read(file(INFLOW_HEADER, "N ;NORTE;2026-12-30;1.5;1.5;1.5;1.5"), "2026-12-01", "2026-12-30")
+        assertEquals(Interpretation(emptyList(), emptyList()), result)
+    }
+
+    @Test
+    fun `follows the dictionary on which columns can be negative`() {
+        val result = service.read(file(INFLOW_HEADER, "N ;NORTE;2026-12-28;-1.5;-2.5;-3.5;0.0"), "2026-12-01", "2026-12-30")
+        assertEquals(listOf("ons-ena-gross-percent-n", "ons-ena-storable-mwaverage-n"), result.candidates.map { it.seriesId })
+        assertEquals(listOf("ons-ena-gross-mwaverage-n", "ons-ena-storable-percent-n"), result.problems.map { it.seriesId })
+    }
+}
+
+/** Lines are copied from the real files, except where a test says what it makes up. */
+class OnsMarginalCostServiceTest : SourceServiceContract() {
+    override val service = service("ons-weekly-marginal-cost")
+    override val need = need("ons-weekly-marginal-cost", "ons-cmo-weekly-se", "2021-08-14", "2021-08-20")
+    override val retrievedAt = AT
+
+    override fun answer(request: SourceRequest) =
+        file(COST_HEADER, "SE;SUDESTE;2021-08-20;3044.45000000;2995.74000000;3069.18000000;3091.73000000").toByteArray()
+
+    @Test
+    fun `a week runs from the Saturday to the Friday the file states, and only its average is read`() {
+        val result = service.interpret(fetch(service.plan(need).single()))
+        assertEquals(listOf("ons-cmo-weekly-se 2021-08-14 3044.45000000 line=2&column=val_cmomediasemanal"), result.values())
+        assertEquals(LocalDate.parse("2021-08-20"), result.candidates.single().period.end)
+        assertEquals(ValueKind.ESTIMATED, result.candidates.single().kind)
+    }
+
+    @Test
+    fun `asks for the file of the year in which each week ends`() {
+        val groups = service.plan(need("ons-weekly-marginal-cost", "ons-cmo-weekly-n", "2005-01-01", "2026-12-30"))
+        assertEquals(23, groups.size)
+        assertEquals("${COST_ADDRESS}2005.csv#from=2005-01-01&to=2005-12-25", groups.first().requests.single().uri.toString())
+        assertEquals("${COST_ADDRESS}2006.csv#from=2005-12-26&to=2006-12-25", groups[1].requests.single().uri.toString())
+        assertEquals("${COST_ADDRESS}2027.csv#from=2026-12-26&to=2026-12-30", groups.last().requests.single().uri.toString())
+    }
+
+    @Test
+    fun `the last week of December is in no file yet, and that is not a fault`() {
+        val request = service.plan(need("ons-weekly-marginal-cost", "ons-cmo-weekly-n", "2026-12-26", "2026-12-30")).single().requests.single()
+        val retrieval = Retrieval("r", "ons-weekly-marginal-cost", request.distributionId, AT, request.uri.toString(), "h", httpStatus = 404)
+        assertEquals(Interpretation(emptyList(), emptyList()), service.interpret(listOf(Artifact(retrieval, "<Code>NoSuchKey</Code>".toByteArray()))))
+    }
+
+    @Test
+    fun `a zero is a value, however it is written`() {
+        val result = service.read(
+            file(COST_HEADER, "SE;SUDESTE;2005-01-07;0E-8;0E-8;0E-8;0E-8", "NE;NORDESTE;2005-01-07;0.94000000;0.94000000;0.94000000;0.94000000"),
+            "2005-01-01", "2005-01-07",
+        )
+        assertEquals(emptyList(), result.problems)
+        assertEquals(listOf("0.00000000", "0.94000000"), result.candidates.map { it.value!!.toPlainString() })
+        assertEquals("2005-01-01..2005-01-01", result.covers.first().let { "${it.from}..${it.to}" })
+    }
+
+    @Test
+    fun `a week that has not ended is left out, and a date that is not a Friday is refused`() {
+        // Made up: a line dated the coming Friday.
+        assertEquals(Interpretation(emptyList(), emptyList()), service.read(file(COST_HEADER, "N;NORTE;2027-01-01;1.5;1.5;1.5;1.5"), "2026-12-26", "2026-12-30"))
+        val result = service.read(file(COST_HEADER, "N;NORTE;2026-12-24;1.5;1.5;1.5;1.5"), "2026-12-01", "2026-12-25")
+        assertEquals(listOf(Triple<String, String?, String?>("ons.date", null, "2026-12-24")), result.rules())
     }
 }

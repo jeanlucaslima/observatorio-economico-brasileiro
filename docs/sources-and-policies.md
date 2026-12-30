@@ -124,7 +124,7 @@ The other services, each in a file of its own in `connectors`:
 | `SiconfiRgfService` (`SiconfiRgf.kt`) | Treasury, SICONFI API | Each state's debt and executive personnel spending against net current revenue at year end (RGF) | 1 per state and year: 324. On request only |
 | `ReceitaFederal.kt` | Receita Federal, two workbooks | Federal collection by tax, 1994 onwards; and the monthly report's table III | 3 |
 | `Epe.kt` | EPE, one workbook | Electricity consumption by class, region, state and captive or free market, and consumers by region | 1 |
-| `Ons.kt` | ONS, one CSV per year and measure | Daily load and stored energy by subsystem | 2 per year: 54 |
+| `Ons.kt` | ONS, one CSV per year and dataset | Daily load and stored energy by subsystem; on request only, daily natural inflow energy and the weekly marginal operation cost | 2 per year: 54. On request, 50 more |
 | `WorldBank.kt` | World Bank, the Pink Sheet's monthly workbook | Commodity prices and indices | 1 |
 | `BcbRealEstate.kt` | Banco Central, Olinda | Real estate credit and its sources, monthly | 2 |
 | `ComexStat.kt` | MDIC, three workbooks | Exports and imports: total, by state, by economic category | 3, read from the inbox: see below |

@@ -182,7 +182,9 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(accounts + reports, portfolio.onRequest.filter { it.startsWith("stn-siconfi-") }.toSet())
         // Credit by state and by modality are the other groups asked for by name: one request per series is too many each night.
         assertEquals(81 + 47, (portfolio.onRequest - accounts - reports).count { it.startsWith("bcb-sgs-") })
-        assertEquals(567 + 270 + 81 + 47, portfolio.onRequest.size)
+        // And the ONS's inflow energy and marginal cost: 50 yearly files in a full run.
+        assertEquals(20, portfolio.onRequest.count { it.startsWith("ons-") })
+        assertEquals(567 + 270 + 81 + 47 + 20, portfolio.onRequest.size)
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->
                 dataset.series.filter { it.seriesId !in portfolio.onRequest }.groupBy { it.distributionId to it.coverage.from }.entries.sumOf { (shared, described) ->

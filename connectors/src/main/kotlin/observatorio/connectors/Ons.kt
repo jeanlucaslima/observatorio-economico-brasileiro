@@ -1,6 +1,8 @@
 package observatorio.connectors
 
+import java.math.BigDecimal
 import java.net.URI
+import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -20,11 +22,13 @@ import observatorio.knowledge.Series
 import observatorio.knowledge.Source
 import observatorio.knowledge.Transformation
 import observatorio.knowledge.ValueKind
+import observatorio.knowledge.knowledgeDate
 import observatorio.source.AfterPeriodEnds
 import observatorio.source.Artifact
 import observatorio.source.DatasetDescriptor
 import observatorio.source.DistributionDescriptor
 import observatorio.source.EveryDay
+import observatorio.source.EveryWeek
 import observatorio.source.HistoricalCoverage
 import observatorio.source.Interpretation
 import observatorio.source.ObservationCandidate
@@ -52,13 +56,37 @@ private val ONS_STORED_ENERGY = Dataset(
     "ons-daily-stored-energy", "ONS_EAR_DIARIO", "EAR Diário por Subsistema", ONS.id, "https://dados.ons.org.br/dataset/ear-diario-por-subsistema", ONS_LICENSE,
 )
 
+private val ONS_INFLOW_ENERGY = Dataset(
+    "ons-daily-inflow-energy", "ONS_ENA_DIARIO", "ENA Diário por Subsistema", ONS.id, "https://dados.ons.org.br/dataset/ena-diario-por-subsistema", ONS_LICENSE,
+)
+private val ONS_MARGINAL_COST = Dataset(
+    "ons-weekly-marginal-cost", "ONS_CMO_SEMANAL", "CMO Semanal", ONS.id, "https://dados.ons.org.br/dataset/cmo-semanal", ONS_LICENSE,
+)
+
 internal val AVERAGE_MEGAWATT = MeasurementUnit("mw-average", "Average megawatts", "MWmed")
 internal val MEGAWATT_MONTH = MeasurementUnit("mw-month", "Megawatt-months", "MWmês")
 
-/** One column that is read. [code] names it in the IDs of its series, and [description] quotes the ONS's data dictionary. */
-internal class OnsMeasure(val column: String, val code: String, val unit: MeasurementUnit, val title: String, val description: String)
+/**
+ * One column that is read. [code] names it in the IDs of its series, and [description] quotes the ONS's data dictionary.
+ * [read] gives the number in a cell, or null if there is none, and [allows] says which numbers the dictionary allows.
+ */
+internal class OnsMeasure(
+    val column: String,
+    val code: String,
+    val unit: MeasurementUnit,
+    val title: String,
+    val description: String,
+    val read: (String) -> BigDecimal? = ::number,
+    val allows: (BigDecimal) -> Boolean = { it.signum() > 0 },
+)
 
-/** One dataset: a file per year, named [prefix] and the year. [header] is the whole first line and [day] the column of the date. */
+/**
+ * One dataset: a file per year, named [prefix] and the year. [header] is the whole first line and [day] the column of the date.
+ *
+ * A line stands for the [length] days that end on its date, and is in the file of the year of that date. With
+ * [endedOnly], a period that had not ended when the file was retrieved is left out. The series of a dataset
+ * [onRequest] are ingested by name only.
+ */
 internal class OnsFiles(
     val dataset: Dataset,
     val interpreter: String,
@@ -67,10 +95,22 @@ internal class OnsFiles(
     val header: List<String>,
     val day: String,
     val measures: List<OnsMeasure>,
+    val from: LocalDate = LocalDate.of(2000, 1, 1),
+    val length: Int = 1,
+    val kind: ValueKind = ValueKind.OBSERVED,
+    val endedOnly: Boolean = false,
+    val onRequest: Boolean = false,
 )
 
+/** A zero of the CMO is written `0E-8` in the files of 2005 to 2022. No other number with an exponent was seen. */
+private fun marginalCost(text: String): BigDecimal? = if (text == "0E-8") BigDecimal(text) else number(text)
+
+private fun inflow(column: String, code: String, unit: MeasurementUnit, title: String, description: String, allows: (BigDecimal) -> Boolean = { it.signum() != 0 }) =
+    OnsMeasure(column, code, unit, title, description, allows = allows)
+
 // The headers are the only ones seen: load in 2000, 2001, 2008, 2012 to 2015, 2018, 2021, 2023, 2025 and 2026, stored energy
-// in 2000, 2008, 2013, 2021 and 2026. The other years were not looked at. A different header is refused.
+// in 2000, 2008, 2013, 2021 and 2026, inflow energy in 2000, 2005, 2010, 2013, 2017, 2021, 2024 and 2026, and the CMO in every
+// year from 2005 to 2026. The other years were not looked at. A different header is refused.
 internal val ONS_FILES = listOf(
     OnsFiles(
         ONS_LOAD, "ons-daily-load", "carga_energia_di", "CARGA_ENERGIA_",
@@ -104,6 +144,56 @@ internal val ONS_FILES = listOf(
             ),
         ),
     ),
+    OnsFiles(
+        ONS_INFLOW_ENERGY, "ons-daily-inflow-energy", "ena_subsistema_di", "ENA_DIARIO_SUBSISTEMA_",
+        listOf(
+            "id_subsistema", "nom_subsistema", "ena_data", "ena_bruta_regiao_mwmed", "ena_bruta_regiao_percentualmlt",
+            "ena_armazenavel_regiao_mwmed", "ena_armazenavel_regiao_percentualmlt",
+        ),
+        "ena_data",
+        listOf(
+            // The dictionary writes "MWmês" for the two columns whose names end in mwmed. The names are followed: the
+            // figure is of one day, and is the size of an average power.
+            inflow(
+                "ena_bruta_regiao_mwmed", "ena-gross-mwaverage", AVERAGE_MEGAWATT, "Natural inflow energy, gross",
+                "Gross natural inflow energy (ENA bruta): the energy that the natural flows into the reservoirs could generate, with each plant's " +
+                    "productivity at 65% of useful volume. The column is named in MWmed, while the data dictionary says MWmês",
+                allows = { it.signum() > 0 },
+            ),
+            inflow(
+                "ena_bruta_regiao_percentualmlt", "ena-gross-percent", Units.percent, "Natural inflow energy, gross, share of the long-term mean",
+                "\"Valor de ENA bruta por Subsistema medido em percentual por média de longo termo-MLT (%)\": gross natural inflow energy " +
+                    "as a percentage of its long-term mean",
+            ),
+            inflow(
+                "ena_armazenavel_regiao_mwmed", "ena-storable-mwaverage", AVERAGE_MEGAWATT, "Natural inflow energy, storable",
+                "Storable natural inflow energy (ENA armazenável): the natural inflows less the water spilled at the reservoirs. " +
+                    "The column is named in MWmed, while the data dictionary says MWmês",
+            ),
+            inflow(
+                "ena_armazenavel_regiao_percentualmlt", "ena-storable-percent", Units.percent, "Natural inflow energy, storable, share of the long-term mean",
+                "\"Valor de ENA armazenável por subsistema em percentual por média de longo termo-MLT (%)\": storable natural inflow energy " +
+                    "as a percentage of the long-term mean",
+            ),
+        ),
+        endedOnly = true, onRequest = true,
+    ),
+    // The date of a line is the Friday that ends the operative week, which begins on the Saturday. The dictionary says
+    // only "Data de referência da Semana Operativa": see the notes of the research for how this was checked.
+    OnsFiles(
+        ONS_MARGINAL_COST, "ons-weekly-marginal-cost", "cmo_se", "CMO_SEMANAL_",
+        listOf("id_subsistema", "nom_subsistema", "din_instante", "val_cmomediasemanal", "val_cmoleve", "val_cmomedia", "val_cmopesada"), "din_instante",
+        listOf(
+            OnsMeasure(
+                "val_cmomediasemanal", "cmo-weekly", BRL_PER_MEGAWATT_HOUR, "Marginal operation cost, weekly average",
+                "\"CMO Médio Semanal\": the cost of serving one more unit of load in the operative week, Saturday to Friday, averaged over the load " +
+                    "levels. It is estimated by the ONS's Decomp model, not measured, and can be zero. The data dictionary writes R$/MW for this " +
+                    "column and R$/MWh for those of the load levels",
+                read = ::marginalCost, allows = { true },
+            ),
+        ),
+        from = LocalDate.of(2005, 1, 1), length = 7, kind = ValueKind.ESTIMATED, endedOnly = true, onRequest = true,
+    ),
 )
 
 /** The electrical subsystems by the ONS's code, with the labels the EPE's series already use. */
@@ -112,7 +202,7 @@ internal val ONS_SUBSYSTEMS = listOf("N" to "Norte", "NE" to "Nordeste", "SE" to
 
 internal fun onsSeriesId(measure: OnsMeasure, subsystem: String) = "ons-${measure.code}-${subsystem.lowercase()}"
 
-/** Daily load and stored energy by subsystem, from the national grid operator's open data. */
+/** Daily load, stored energy and inflow energy, and the weekly marginal cost, by subsystem, from the national grid operator's open data. */
 internal fun ons(url: String = "https://ons-aws-prod-opendata.s3.amazonaws.com/dataset"): PortfolioPart {
     val distributions = ONS_FILES.associateWith { Distribution("${it.dataset.id}-files", it.dataset.id, "One CSV file per year", "$url/${it.folder}") }
     val series = ONS_FILES.associateWith { files ->
@@ -120,16 +210,18 @@ internal fun ons(url: String = "https://ons-aws-prod-opendata.s3.amazonaws.com/d
             ONS_SUBSYSTEMS.map { (code, dimension) ->
                 Series(
                     onsSeriesId(measure, code), "$code/${measure.column}", "${measure.title}, ${dimension.label} subsystem", "ons-${measure.code}",
-                    files.dataset.id, Frequency.DAILY, Transformation.NONE, measure.unit, listOf(dimension),
+                    files.dataset.id, if (files.length == 7) Frequency.WEEKLY else Frequency.DAILY, Transformation.NONE, measure.unit, listOf(dimension),
                 )
             }
         }
     }
     // The delay is our estimate. The ONS says only that files are updated daily and that values may change after they are
     // published. How far back they change is our assumption: files of long past years have been rewritten too.
-    fun descriptor(series: Series, distribution: Distribution) = SeriesDescriptor(
-        series.id, distribution.id, EveryDay, AfterPeriodEnds(Duration.ofDays(1), Duration.ofDays(3), KNOWLEDGE_ZONE),
-        HistoricalCoverage(LocalDate.of(2000, 1, 1)), RevisionPolicy(RevisionScope.Latest(45), Duration.ofDays(7)), Duration.ofHours(12),
+    // Seven weeks are about the 45 days read again of a daily series.
+    fun descriptor(files: OnsFiles, series: Series, distribution: Distribution) = SeriesDescriptor(
+        series.id, distribution.id, if (files.length == 7) EveryWeek(DayOfWeek.SATURDAY) else EveryDay,
+        AfterPeriodEnds(Duration.ofDays(1), Duration.ofDays(3), KNOWLEDGE_ZONE), HistoricalCoverage(files.from),
+        RevisionPolicy(RevisionScope.Latest(if (files.length == 7) 7 else 45), Duration.ofDays(7)), Duration.ofHours(12),
     )
     return PortfolioPart(
         sources = listOf(ONS),
@@ -141,19 +233,22 @@ internal fun ons(url: String = "https://ons-aws-prod-opendata.s3.amazonaws.com/d
         series = series.values.flatten(),
         services = ONS_FILES.map { files ->
             val distribution = distributions.getValue(files)
-            OnsService(files, distribution, series.getValue(files).map { descriptor(it, distribution) })
+            OnsService(files, distribution, series.getValue(files).map { descriptor(files, it, distribution) })
         },
+        seriesOnRequest = ONS_FILES.filter { it.onRequest }.flatMapTo(mutableSetOf()) { files -> series.getValue(files).map { it.id } },
     )
 }
 
 /**
- * Daily files of the ONS: one per year, with a line per day and subsystem.
+ * Files of the ONS: one per year, with a line per day or week and subsystem.
  *
  * - A file cannot be had in part, so the window is kept in the fragment of its address, which is never sent. Lines of
  *   other days of the year are not read.
  * - A line without a value says nothing. The dictionary allows none, but there are some, and one of them repeats a day
  *   that has a value (load, 2013-02-02).
  * - The file of the current year ends at the latest day published. Nothing is claimed about the days after it.
+ * - A window holds the first days of periods. A week that ends in January is in that year's file, though it
+ *   begins in December.
  */
 internal class OnsService(private val files: OnsFiles, private val distribution: Distribution, series: List<SeriesDescriptor>) : SourceService {
     override val interpreter = Interpreter(files.interpreter, "1")
@@ -162,13 +257,16 @@ internal class OnsService(private val files: OnsFiles, private val distribution:
     private val address = Regex("""/${files.prefix}(\d{4})\.csv#from=([\d-]+)&to=([\d-]+)$""")
     private val dayIndex = files.header.indexOf(files.day)
 
-    override fun plan(need: SyncNeed): List<RequestGroup> = (need.from.year..need.to.year).map { year ->
-        val from = maxOf(need.from, LocalDate.of(year, 1, 1))
-        val to = minOf(need.to, LocalDate.of(year, 12, 31))
+    /** From the first day of a period to its last, which is the date the file states. */
+    private val toEnd = files.length - 1L
+
+    override fun plan(need: SyncNeed): List<RequestGroup> = (need.from.plusDays(toEnd).year..need.to.plusDays(toEnd).year).map { year ->
+        val from = maxOf(need.from, LocalDate.of(year, 1, 1).minusDays(toEnd))
+        val to = minOf(need.to, LocalDate.of(year, 12, 31).minusDays(toEnd))
         RequestGroup(seriesIds, from, to, listOf(SourceRequest(distribution.id, URI("${distribution.url}/${files.prefix}$year.csv#from=$from&to=$to"), answers = setOf(200, 404))))
     }
 
-    private class Row(val line: Int, val day: LocalDate, val subsystem: String, val cells: Map<OnsMeasure, String>)
+    private class Row(val line: Int, /** The first day of the period. */ val day: LocalDate, val subsystem: String, val cells: Map<OnsMeasure, String>)
 
     override fun interpret(artifacts: List<Artifact>): Interpretation {
         val artifact = artifacts.single()
@@ -178,7 +276,7 @@ internal class OnsService(private val files: OnsFiles, private val distribution:
         // The file of a year appears some days into it: on 2026-12-30 there was none for 2027. Until then there is
         // nothing to read and nothing is claimed. A missing file for any other window is a fault.
         if (artifact.retrieval.httpStatus == 404) {
-            val notYet = "NoSuchKey" in text && window.endInclusive.dayOfYear <= NEW_YEAR_DAYS
+            val notYet = "NoSuchKey" in text && window.endInclusive.plusDays(toEnd).dayOfYear <= NEW_YEAR_DAYS
             return if (notYet) Interpretation(emptyList(), emptyList()) else unusable("ons.not-found", artifact, "There is no file for $year")
         }
         val lines = text.removeSuffix("\n").split("\n")
@@ -199,10 +297,12 @@ internal class OnsService(private val files: OnsFiles, private val distribution:
             when {
                 day == null -> refuse("date", "No readable date")
                 day.year != year.toInt() -> refuse("year", "A day of another year than $year")
-                day !in window -> null
+                files.length == 7 && day.dayOfWeek != DayOfWeek.FRIDAY -> refuse("date", "Not a Friday, the last day of an operative week")
+                day.minusDays(toEnd) !in window -> null
+                files.endedOnly && day >= artifact.retrieval.retrievedAt.knowledgeDate() -> null
                 cells.size != files.header.size -> refuse("columns", "Not ${files.header.size} columns")
                 subsystem !in ONS_SUBSYSTEMS -> refuse("subsystem", "Unknown subsystem '$subsystem'")
-                else -> Row(line, day, subsystem, files.measures.associateWith { cells[files.header.indexOf(it.column)] })
+                else -> Row(line, day.minusDays(toEnd), subsystem, files.measures.associateWith { cells[files.header.indexOf(it.column)] })
             }
         }
 
@@ -211,7 +311,7 @@ internal class OnsService(private val files: OnsFiles, private val distribution:
                 val series = onsSeriesId(measure, key.first)
                 val row = stated.first()
                 val locator = "line=${row.line}&column=${measure.column}"
-                val value = number(row.cells.getValue(measure))
+                val value = measure.read(row.cells.getValue(measure))
                 fun refuse(rule: String, message: String): ObservationCandidate? {
                     problems += problem("ons.$rule", artifact, message, locator, series, key.second)
                     return null
@@ -219,10 +319,9 @@ internal class OnsService(private val files: OnsFiles, private val distribution:
                 when {
                     stated.size > 1 -> refuse("duplicate", "${key.second} is stated on lines ${stated.joinToString { "${it.line}" }}")
                     value == null -> refuse("value", "No readable value: ${row.cells.getValue(measure).take(200)}")
-                    // The dictionary says that no column can be zero or negative.
-                    value.signum() <= 0 -> refuse("value", "Not a positive value: $value")
+                    !measure.allows(value) -> refuse("value", "A value the data dictionary does not allow: $value")
                     else -> ObservationCandidate(
-                        series, ReferencePeriod.day(key.second), value, ValueKind.OBSERVED,
+                        series, ReferencePeriod(key.second, key.second.plusDays(toEnd)), value, files.kind,
                         listOf(Evidence(artifact.retrieval.id, EvidenceClaim.OBSERVATION_VALUE, locator)),
                     )
                 }
