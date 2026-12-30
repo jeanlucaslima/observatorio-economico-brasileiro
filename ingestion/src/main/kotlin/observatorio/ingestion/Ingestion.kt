@@ -182,14 +182,21 @@ class Ingestion(
     /**
      * A capture dated in the future would make every later one look old, for good. So check against the server.
      *
-     * A cache answers with the `Date` of when the origin made the answer, and says how long it has held it. So the
-     * server's present is that date plus that age. The age is `Age`, or `X-Varnish-Age` where a cache resets
-     * `Age` to zero: www.gov.br served a file twelve hours old that way on 2026-12-30.
+     * A cache may answer with the `Date` of when the origin made the answer and say how long it has held it, or with
+     * the `Date` of now and the same age. Both were seen on 2026-12-30: www.gov.br served a file twelve hours old
+     * with its old date, `Age: 0` and the real age in `X-Varnish-Age`; thedocs.worldbank.org served one six days old
+     * with the date of the moment and `Age: 545070`. So the server's present lies between its date and that date
+     * plus the stated age, and this clock must be within the tolerance of that span.
      */
     private fun clockProblem(answer: FetchResult.Answer): String? {
         val made = answer.headers["date"]?.let(::parseHttpDate) ?: return null
         val held = CACHE_AGE_HEADERS.mapNotNull { answer.headers[it]?.trim()?.toLongOrNull() }.filter { it in 0..MAX_CACHE_AGE.seconds }.maxOrNull() ?: 0
-        val apart = Duration.between(made.plusSeconds(held), now()).abs()
+        val now = now()
+        val apart = when {
+            now < made -> Duration.between(now, made)
+            now > made.plusSeconds(held) -> Duration.between(made.plusSeconds(held), now)
+            else -> Duration.ZERO
+        }
         return if (apart > CLOCK_TOLERANCE) "This machine's clock and the server's are $apart apart" else null
     }
 

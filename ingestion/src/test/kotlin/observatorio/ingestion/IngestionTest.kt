@@ -286,6 +286,11 @@ class IngestionTest {
         assertContains(ingest().missing.single(), "apart")
         fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to made, "age" to "0", "x-varnish-age" to "43200")) }
         assertEquals(emptyList(), ingest().missing)
+        // Another cache gives the date of now with the age: the present is then the date itself.
+        fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to "Thu, 01 May 2025 12:00:00 GMT", "age" to "545070")) }
+        assertEquals(emptyList(), ingest().missing)
+        fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to "Thu, 01 May 2025 14:00:00 GMT", "age" to "545070")) }
+        assertContains(ingest().missing.single(), "apart")
     }
 
     // Failure to fetch
