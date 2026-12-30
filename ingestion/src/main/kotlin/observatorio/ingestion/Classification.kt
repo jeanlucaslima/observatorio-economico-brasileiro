@@ -139,8 +139,10 @@ fun classify(
     errors.forEach { problem ->
         problem.periodStart?.let { start -> (problem.seriesId?.let(::listOf) ?: group.seriesIds).forEach { rejected += it to start } }
     }
+    // Built once: a file of a hundred thousand values would otherwise build it again for every period it had served.
+    val accounted = seen + rejected
     val checks = if (unplaced) emptyList() else interpretation.covers.filter { it.seriesId in history.logs }.distinct().map { cover ->
-        val absent = history.logs.getValue(cover.seriesId).filterKeys { it.start in cover.from..cover.to && (cover.seriesId to it.start) !in seen + rejected }
+        val absent = history.logs.getValue(cover.seriesId).filterKeys { it.start in cover.from..cover.to && (cover.seriesId to it.start) !in accounted }
             .filterValues { log -> log.dated(::retrieval).lastServedBy(group.distributionId)?.recorded?.kind.let { it != null && it != ValueKind.MISSING } }
             .keys.map { it.start }
         absent.forEach {
