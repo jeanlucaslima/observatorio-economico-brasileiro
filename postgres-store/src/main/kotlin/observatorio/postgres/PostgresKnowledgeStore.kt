@@ -85,8 +85,14 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
     companion object {
         private fun source(url: String) = PGSimpleDataSource().apply { setURL(url) }
 
-        /** Creates or updates [schema]. Needs a role that may change it. [url] has no `currentSchema`. */
-        fun migrate(url: String, schema: String = "knowledge") = Migrations.run(source(url), schema)
+        /**
+         * Creates or updates [schema]. Needs a role that may change it. [url] has no `currentSchema`.
+         * [runtimeRole], if given, may afterwards ingest and query, and nothing else.
+         */
+        fun migrate(url: String, schema: String = "knowledge", runtimeRole: String? = null) {
+            Migrations.run(source(url), schema)
+            if (runtimeRole != null) RuntimeRole.grant(source(url), schema, runtimeRole)
+        }
 
         /** Opens [schema], which must already be up to date. Changes nothing, so any role that can read it will do. */
         fun open(url: String, schema: String = "knowledge"): PostgresKnowledgeStore {

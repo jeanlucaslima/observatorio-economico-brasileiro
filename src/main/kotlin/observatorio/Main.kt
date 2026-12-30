@@ -12,7 +12,7 @@ import observatorio.memory.SampleKnowledge
 import observatorio.postgres.PostgresKnowledgeStore
 
 private const val USAGE = """Commands:
-  migrate                                         create or update the database schema
+  migrate [--runtime-role ROLE]                   create or update the schema, as its owner, and let ROLE use it
   ingest [series...] [--from DATE] [--to DATE]    fetch and publish; everything up to today by default
   report                                          what the last run did and what is missing
   verify                                          check every stored artifact against its hash
@@ -43,7 +43,11 @@ fun main(args: Array<String>) {
 private fun run(args: List<String>): Int = runBlocking {
     val rest = args.drop(1)
     when (val command = args.firstOrNull()) {
-        "migrate" -> PostgresKnowledgeStore.migrate(setting("OBSERVATORIO_DATABASE_URL")).let { 0 }
+        "migrate" -> {
+            require(rest.isEmpty() || rest.size == 2 && rest.first() == "--runtime-role") { "migrate takes only --runtime-role ROLE" }
+            PostgresKnowledgeStore.migrate(setting("OBSERVATORIO_DATABASE_URL"), runtimeRole = rest.lastOrNull())
+            0
+        }
         "ingest" -> {
             val options = rest.dropWhile { !it.startsWith("--") }
             require(options.size % 2 == 0) { "Each option needs a value" }
