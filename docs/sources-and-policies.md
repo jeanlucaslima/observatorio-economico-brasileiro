@@ -95,8 +95,8 @@ after our last look. A modification on the day of the last look is checked once 
 
 | | `SgsService` (BCB) | `SidraService` (IBGE) |
 |---|---|---|
-| Reads | Daily and monthly series | Monthly, quarterly and yearly tables, for Brazil or the states, with classifications |
-| Window | Daily: at most 10 years per request, split by `plan`. Monthly: whole | Split by `plan` to stay under 20,000 values |
+| Reads | Daily, monthly and quarterly series; days to come for a series marked scheduled | Monthly, quarterly and yearly tables, for Brazil, the states or listed municipalities (one level a request), with classifications |
+| Window | Daily: at most 10 years per request, split by `plan`. Monthly and quarterly: whole | Split by `plan` to stay under 20,000 values |
 | Nothing in the window | Status 404 with "Value(s) not found" | Status 200 with only the header row |
 | Missing values | The period is left out | `...`, `..` or `X`. `-` too, outside monthly national tables |
 | Checked on every answer | Dates and plain decimals within the window | Column names, unit, period, place, category and variable |

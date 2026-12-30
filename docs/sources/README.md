@@ -27,9 +27,9 @@ evidence reachable through the graph. It does not mean every series of the publi
 |---|---|---|
 | 06 Mapa de Empresas | Partial coverage | Workbooks May–Oct 2026 read by state (opened, closed, active, opening time; no national row in the source). Six workbooks also kept raw. Bulletins NOT preserved: the site answered with a script challenge; 20 challenge pages sit in the bulletins archive. History before May 2026 exists only in the bulletins. |
 | 01 BCB SGS | Integration verified | 476 series (round four adds credit by sector, borrower size and lender control, cost of credit, terms, payroll loans, six more currencies, exchange flows, external debt, capital ratios; 131 of them on request): rates incl. the Selic target with scheduled days, money, credit (totals, modality, state), delinquency, spreads, fiscal by level, external, reserves, IBC-Br, IBCR, core inflation, IC-Br, formal-job stocks republished from Novo CAGED. Credit by state and by modality are ingested on request. |
-| 02 IBGE SIDRA, national | Integration verified | National tables for prices (IPCA, IPCA-15, INPC, IPP), activity (PIM, PMC, PMS), labour (true-quarter PNAD tables), quarterly and annual national accounts. Moving-quarter tables not read (owner decision). |
+| 02 IBGE SIDRA, national | Integration verified | National tables for prices (IPCA, IPCA-15, INPC, IPP), activity (PIM, PMC, PMS), labour (true-quarter PNAD tables), quarterly and annual national accounts, annual surveys of industry, trade, services and construction. Moving-quarter tables not read (owner decision). |
 | 19 SINAPI and housing prices | Partial coverage | SINAPI national and by state from SIDRA; BCB collateral value index (IVG-R) from SGS. FipeZAP not touched (permission pending). |
-| 22 Regional accounts, labour and activity | Partial coverage | By state: GDP and value added by sector (5938), PNAD quarterly labour, income per capita and Gini, retail, services, industry, annual surveys. GDP and value added of the 27 capitals. Other municipalities not read. |
+| 22 Regional accounts, labour and activity | Partial coverage | By state: GDP and value added by sector (5938), PNAD quarterly labour, income per capita and Gini, retail, services, industry, annual surveys. GDP and value added of the 27 capitals; unemployment, participation, employment and earnings by capital; IPCA and INPC of the six surveyed municipalities (the ten metropolitan regions wait for a geography of their own). Other municipalities not read. |
 | 23 BCB regional activity (IBCR) | Integration verified | IBCR for 13 states and 5 regions, adjusted and unadjusted. |
 | 16 IBGE CEMPRE | Partial coverage | Table 9509 only. |
 | 50 Census and population | Partial coverage | Population estimates (6579) and Census 2022 totals (9514), Brazil and states. |
@@ -41,7 +41,7 @@ evidence reachable through the graph. It does not mean every series of the publi
 | 20 BCB real estate market | Partial coverage | 39 monthly series from Olinda. Series in money amounts left out: no documented unit. |
 | 14 SICONFI | Partial coverage | States and the 26 capitals: yearly accounts (DCA, 2013–2025) and year-end fiscal report figures (RGF, 2015–2025). Ingested on request. Other municipalities, the Union and the bimonthly RREO not read (RREO waits for a bimonthly frequency). |
 | 11 ONS | Integration verified | Daily load and stored energy by subsystem from 2000. On request: daily natural inflow energy and the weekly marginal cost (average and by load level). |
-| 12 Comex Stat | Integration verified | Totals, by state and by economic category from 1989/1997. Acquired by ops/acquire-comex.sh, not by the nightly run: the host omits its intermediate certificate. |
+| 12 Comex Stat | Integration verified | Totals, by state and by economic category from 1989/1997, and by partner (10 countries, 6 blocs, FOB US$ million from 1997; Mercosur and ASEAN links broken at the source). Acquired by ops/acquire-comex.sh, not by the nightly run: the host omits its intermediate certificate. |
 | 17 FipeZAP | Blocked | Permission pending. Nothing fetched. |
 | 35 ANP fuel sales | Integration verified | Monthly sales of 8 fuels by state from 1990. |
 | 36 ANP fuel prices | Integration verified | Monthly average retail prices, Brazil and states, from 2013. The publisher states GNV for August 2014 twice in six states; those months hold no value. |
@@ -60,6 +60,7 @@ evidence reachable through the graph. It does not mean every series of the publi
 | 18 FGV IVAR | Blocked | Permission pending. Nothing fetched. |
 | 07 Serasa Experian | Blocked | Permission pending. Nothing fetched. |
 | 21 São Paulo ITBI | Blocked | Scripted requests are refused (403). Not worked around. |
+| 30 BCB IF.data | Blocked | Olinda's data functions answered HTTP 500 on every request shape tried on 2026-12-30. The service states institution rows only; system or segment totals would be our own sums (owner decision). |
 | 39 ANTAQ | Blocked | The documented download host does not resolve; other addresses refuse. |
 | 41 SENATRAN fleet | Partial coverage | Fleet by type, Brazil and states, for the 51 months published as .xlsx (2014, scattered months to 2023, Feb 2024–Oct 2026). Other months are .xls or .rar: not read. Ingested on request. |
 | 42 CONAB | Integration verified | Area, yield and production of ten crops and the grain total by crop year 1976/77–2026/27, Brazil, regions and states. The files are XLSX named .xls. Crop year stored under its second year (our reading of the bulletins; CONAB does not state it in one sentence). |

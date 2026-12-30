@@ -80,7 +80,7 @@
     "implemented": {
       "status": "Integration verified",
       "asOf": "2026-12-30",
-      "note": "National tables for prices (IPCA, IPCA-15, INPC, IPP), activity (PIM, PMC, PMS), labour (true-quarter PNAD tables), quarterly and annual national accounts. Moving-quarter tables not read (owner decision)."
+      "note": "National tables for prices (IPCA, IPCA-15, INPC, IPP), activity (PIM, PMC, PMS), labour (true-quarter PNAD tables), quarterly and annual national accounts, annual surveys of industry, trade, services and construction. Moving-quarter tables not read (owner decision)."
     }
   },
   {
@@ -136,7 +136,7 @@
     "implemented": {
       "status": "Partial coverage",
       "asOf": "2026-12-30",
-      "note": "By state: GDP and value added by sector (5938), PNAD quarterly labour, income per capita and Gini, retail, services, industry, annual surveys. GDP and value added of the 27 capitals. Other municipalities not read."
+      "note": "By state: GDP and value added by sector (5938), PNAD quarterly labour, income per capita and Gini, retail, services, industry, annual surveys. GDP and value added of the 27 capitals; unemployment, participation, employment and earnings by capital; IPCA and INPC of the six surveyed municipalities (the ten metropolitan regions wait for a geography of their own). Other municipalities not read."
     }
   },
   {
@@ -473,7 +473,7 @@
     "implemented": {
       "status": "Integration verified",
       "asOf": "2026-12-30",
-      "note": "Totals, by state and by economic category from 1989/1997. Acquired by ops/acquire-comex.sh, not by the nightly run: the host omits its intermediate certificate."
+      "note": "Totals, by state and by economic category from 1989/1997, and by partner (10 countries, 6 blocs, FOB US$ million from 1997; Mercosur and ASEAN links broken at the source). Acquired by ops/acquire-comex.sh, not by the nightly run: the host omits its intermediate certificate."
     }
   },
   {
@@ -1050,7 +1050,12 @@
     "browser": "As 27",
     "difficulty": "Medium",
     "deps": "A working request",
-    "checks": "Institution type fixed in each series"
+    "checks": "Institution type fixed in each series",
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "Olinda's data functions answered HTTP 500 on every request shape tried on 2026-12-30. The service states institution rows only; system or segment totals would be our own sums (owner decision)."
+    }
   },
   {
     "position": 39,
