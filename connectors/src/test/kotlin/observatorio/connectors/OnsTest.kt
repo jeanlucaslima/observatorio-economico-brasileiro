@@ -50,6 +50,19 @@ class OnsLoadServiceTest : SourceServiceContract() {
 
     private fun read(vararg lines: String, from: String = "2026-01-01", to: String = "2026-12-30") = service.read(file(LOAD_HEADER, *lines), from, to)
 
+    private fun missing(from: String, to: String): Interpretation {
+        val request = service.plan(need("ons-daily-load", "ons-load-n", from, to)).single().requests.single()
+        val answer = "<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>"
+        return service.interpret(listOf(Artifact(Retrieval("r", "ons-daily-load", request.distributionId, AT, request.uri.toString(), "h", httpStatus = 404), answer.toByteArray())))
+    }
+
+    @Test
+    fun `a year whose file does not exist yet is nothing to read in January, and a fault later`() {
+        assertEquals(Interpretation(emptyList(), emptyList()), missing("2027-01-01", "2027-01-20"))
+        assertEquals(listOf("ons.not-found"), missing("2027-01-01", "2027-03-01").problems.map { it.ruleId })
+        assertEquals(listOf("ons.not-found"), missing("2020-01-01", "2020-12-31").problems.map { it.ruleId })
+    }
+
     @Test
     fun `asks for one file per year, for every subsystem`() {
         val groups = service.plan(need("ons-daily-load", "ons-load-n", "2024-11-15", "2026-12-30"))

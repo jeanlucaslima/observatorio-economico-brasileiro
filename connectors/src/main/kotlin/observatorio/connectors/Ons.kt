@@ -42,6 +42,9 @@ private val ONS = Source("ons", "ONS", "Operador Nacional do Sistema Elétrico",
 /** The portal says "Creative Commons Atribuição" (cc-by) without a version. */
 private const val ONS_LICENSE = "CC BY"
 
+/** How far into a year its file may still not exist. Our allowance: the ONS states no date. */
+private const val NEW_YEAR_DAYS = 31
+
 private val ONS_LOAD = Dataset(
     "ons-daily-load", "ONS_CARGA_DIARIA", "Carga de Energia Diária", ONS.id, "https://dados.ons.org.br/dataset/carga-energia", ONS_LICENSE,
 )
@@ -162,7 +165,7 @@ internal class OnsService(private val files: OnsFiles, private val distribution:
     override fun plan(need: SyncNeed): List<RequestGroup> = (need.from.year..need.to.year).map { year ->
         val from = maxOf(need.from, LocalDate.of(year, 1, 1))
         val to = minOf(need.to, LocalDate.of(year, 12, 31))
-        RequestGroup(seriesIds, from, to, listOf(SourceRequest(distribution.id, URI("${distribution.url}/${files.prefix}$year.csv#from=$from&to=$to"))))
+        RequestGroup(seriesIds, from, to, listOf(SourceRequest(distribution.id, URI("${distribution.url}/${files.prefix}$year.csv#from=$from&to=$to"), answers = setOf(200, 404))))
     }
 
     private class Row(val line: Int, val day: LocalDate, val subsystem: String, val cells: Map<OnsMeasure, String>)
@@ -172,6 +175,12 @@ internal class OnsService(private val files: OnsFiles, private val distribution:
         val (year, from, to) = checkNotNull(address.find(artifact.retrieval.requestUrl)) { "Not a request for a yearly file" }.destructured
         val window = LocalDate.parse(from)..LocalDate.parse(to)
         val text = artifact.text()
+        // The file of a year appears some days into it: on 2026-12-30 there was none for 2027. Until then there is
+        // nothing to read and nothing is claimed. A missing file for any other window is a fault.
+        if (artifact.retrieval.httpStatus == 404) {
+            val notYet = "NoSuchKey" in text && window.endInclusive.dayOfYear <= NEW_YEAR_DAYS
+            return if (notYet) Interpretation(emptyList(), emptyList()) else unusable("ons.not-found", artifact, "There is no file for $year")
+        }
         val lines = text.removeSuffix("\n").split("\n")
         if (lines.first().split(";") != files.header) return unusable("ons.layout", artifact, "Not the known columns")
         // Every file seen ends its last line. Without that, the last number may have been cut short.
