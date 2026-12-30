@@ -1,4 +1,6 @@
-# Local PostgreSQL setup
+# PostgreSQL on the development machine
+
+> Only about the first machine, whose server is shared. For a new one, see [deployment](deployment.md).
 
 The server is Postgres.app 18.4 on `localhost:5432`, shared with unrelated projects. Everything this
 project changed is listed here. **Any further server-level change needs the owner's approval.**
@@ -15,7 +17,7 @@ project changed is listed here. **Any further server-level change needs the owne
 
 No other setting, role, database or existing rule was touched, and the server was not restarted.
 
-The rules are in `~/Library/Application Support/Postgres/var-18/pg_hba.conf`, below the two `pis` lines.
+The rules are in `~/Library/Application Support/Postgres/var-18/pg_hba.conf`, below another project's lines.
 The first matching rule wins, so they must stay above the general `trust` rules:
 
 ```
@@ -73,31 +75,33 @@ could connect without a password, and to other databases too.
 - To change it, run `\password observatorio` in `psql` as the operating system user, then update all
   four lines.
 
-## Planned: separate owner and application roles
+## Owner and runtime roles
 
-**Status: not implemented. Mandatory for the persistent deployment.** On 2026-12-29 the owner allowed the
-supervised experiment to run on `observatorio_dev` without it. Migrating is already a separate command, and
-opening a store changes nothing.
+The persistent deployment uses two roles. **This machine still has one**, by the owner's decision for the supervised
+experiment: `observatorio` both owns the tables and uses them.
 
-Today one role owns the tables and uses them. An owner can drop the triggers that keep the log
-append-only, so those triggers only prevent accidents.
+An owner can drop the triggers that keep the log append-only, so with one role they only prevent accidents.
 
-| | `observatorio` (owner) | `observatorio_app` (new) |
+| | Owner, `observatorio` | Runtime, `observatorio_app` |
 |---|---|---|
-| Used by | An explicit migration command | Ingestion, queries and most tests |
+| Used by | `migrate`, backups, restores | Ingestion, queries, `report`, `verify` |
 | Schema changes | Yes | None |
 | Log tables | Owns them | `SELECT`, `INSERT` |
 | `log_head` | Owns it | `SELECT`, `UPDATE` |
 | Catalog tables, `executions` | Owns them | `SELECT`, `INSERT`, `UPDATE` |
-| `indicator_methodologies`, `series_dimensions` | Owns them | Also `DELETE`: they are rewritten on update |
+| `indicator_methodologies`, `series_dimensions` | Owns them | `SELECT`, `INSERT`, `DELETE`: they are rewritten on update |
+| `schema_migrations` | Owns it | `SELECT` |
 
-- **In this repository:** a new migration grants the privileges. Integration tests migrate as the owner, then run as the
-  application role, and prove that it cannot alter tables, disable triggers or truncate.
-- **On the server, needing approval:** create the role, allow it to connect to both databases, add
-  matching `pg_hba.conf` rules, and add its password to `~/.pgpass`.
+- `migrate --runtime-role observatorio_app` grants this after migrating. The list is in `RuntimeRole.kt`. A new table without a
+  rule makes it fail, so the privileges cannot be forgotten.
+- It is not a migration script, because the role's name belongs to the installation, not to the schema.
+- `RuntimeRoleTest` runs the whole store contract as that role and proves what it cannot do. It needs
+  `OBSERVATORIO_TEST_RUNTIME_DATABASE_URL`, and is skipped without it, as on this machine.
+- To add the role here too would need approval: create it, let it connect, add its `pg_hba.conf` rules and password.
 
 ## What is in the databases
 
 - `observatorio_dev`, schema `knowledge`: the real history ingested since 2026-12-29. Its artifacts are in
-  `data/` in the working tree, which Git ignores. Neither is backed up, and one is useless without the other.
+  `data/` in the working tree, which Git ignores. One is useless without the other.
+  See [how to back them up](deployment.md#the-development-machines-data).
 - `observatorio_test`: nothing between test runs. Each test creates and drops a `test_…` schema.

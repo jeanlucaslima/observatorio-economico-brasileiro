@@ -16,6 +16,9 @@
 | The earliest proven date sets availability | More evidence must never make a version known later. This replaced a fixed order of precedence |
 | PostgreSQL through plain JDBC and a small migration runner | No framework is needed for one schema and few queries |
 | A dedicated `observatorio` role | Least privilege. A bug cannot reach the server's other databases |
+| A restricted runtime role, granted by `migrate` | The application cannot alter the log or remove its triggers. A new table without a rule stops the migration |
+| Deployment is shell scripts, `launchd` and Homebrew's PostgreSQL | One machine, one user. Nothing else is needed yet. Postgres.app needs a login and asks about each program |
+| Each machine fetches its own data | Evidence says when *this* installation saw a value. Backups move between machines, live databases do not |
 | `asOf` rules run in Kotlin, not SQL | One implementation for every store. SQL can narrow the rows later if it gets slow |
 | An expected publication is an interval with a basis, or explicitly unknown | A single date would hide uncertainty and invite treating a plan as a fact |
 | `DELAYED` needs a look after the expected window closed | We cannot call a source late without having looked |

@@ -16,7 +16,7 @@ alias observatorio=build/install/observatorio-economico-brasil/bin/observatorio-
 observatorio sample '{ economy { exPostRealInterestRate(month: "2026-11-01") { realPercent } } }'
 ```
 
-On real data, after the [PostgreSQL setup](docs/postgresql.md):
+On real data, for development. A persistent installation uses the scripts in [deployment](docs/deployment.md) instead:
 
 ```shell
 export OBSERVATORIO_DATABASE_URL='jdbc:postgresql://localhost:5432/observatorio_dev?user=observatorio'
@@ -38,7 +38,8 @@ It is safe to stop `ingest` at any moment and to run it again.
 ./gradlew --parallel fullTest              # both; run this before committing
 ```
 
-The PostgreSQL tests need the [local setup](docs/postgresql.md).
+The PostgreSQL tests need a database `observatorio_test`, as set up in [deployment](docs/deployment.md). Those of the
+restricted role are skipped unless `OBSERVATORIO_TEST_RUNTIME_DATABASE_URL` names it.
 
 ## Documentation
 
@@ -47,5 +48,8 @@ The PostgreSQL tests need the [local setup](docs/postgresql.md).
 - [Decisions, limitations and open questions](docs/decisions.md)
 - [Source services and publication policies](docs/sources-and-policies.md)
 - [Ingestion architecture](docs/ingestion.md)
-- [Local PostgreSQL setup and rollback](docs/postgresql.md)
+- [Deployment on a dedicated Mac](docs/deployment.md): install, run, back up, restore
+- [PostgreSQL on the development machine](docs/postgresql.md)
+- [Source inventory and ingestion queue](docs/sources/README.md), and [the campaign](docs/sources/campaign.md)
+- [Independent review](docs/reviews/2026-12-29-independent-review.md) and [its outcome](docs/reviews/2026-12-29-review-outcome.md)
 - [Handoff for the next session](HANDOFF.md)
