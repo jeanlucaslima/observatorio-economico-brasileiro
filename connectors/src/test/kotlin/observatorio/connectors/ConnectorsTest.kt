@@ -72,6 +72,19 @@ class SgsServiceTest : SourceServiceContract() {
     }
 
     @Test
+    fun `a start day stated with two ends is read once, with the end a month later`() {
+        val tr = need("bcb-sgs-api", "bcb-sgs", "bcb-sgs-226", "2026-11-30", "2026-12-02")
+        val request = service.plan(tr).single().requests.single()
+        // Rows of the answer of 2026-12-30.
+        val answer = """[{"data":"30/11/2026","dataFim":"30/12/2026","valor":"0.1690"},{"data":"01/12/2026","dataFim":"31/12/2026","valor":"0.1687"},""" +
+            """{"data":"01/12/2026","dataFim":"01/01/2027","valor":"0.1705"},{"data":"02/12/2026","dataFim":"02/01/2027","valor":"0.1688"}]"""
+        val result = service.interpret(listOf(Artifact(Retrieval("r", "bcb-sgs", "bcb-sgs-api", AT, request.uri.toString(), "h", httpStatus = 200), answer.toByteArray())))
+        assertEquals(emptyList(), result.problems)
+        assertEquals(listOf("0.1690", "0.1705", "0.1688"), result.candidates.map { it.value!!.toPlainString() })
+        assertEquals("/2/valor", result.candidates[1].evidence.single().locator)
+    }
+
+    @Test
     fun `the real 404 for an empty window is an answer, any other 404 is not`() {
         val empty = read(recorded("sgs-11-empty.json"), 404)
         assertEquals(1 to 0, empty.covers.size to empty.candidates.size + empty.problems.size)
