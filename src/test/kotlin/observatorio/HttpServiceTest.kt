@@ -250,6 +250,22 @@ class HttpServiceTest {
         assertEquals("QUERY_TOO_COMPLEX", response.errors.single().at("extensions", "code"))
     }
 
+    private fun costly(query: String, variables: Map<String, Any?>) =
+        assertEquals(QueryLimits.TOO_COMPLEX, (runCatching { QueryLimits.check(query, variables) }.exceptionOrNull() as Refusal?)?.code, "$variables $query")
+
+    @Test
+    fun `costs a number given as a string, which the engine accepts for Int`() {
+        val both = "query(\$a: Int!, \$b: Int!) { catalog { series(limit: \$a) { observations(limit: \$b) { count } } } }"
+        costly(both, mapOf("a" to "500", "b" to "10000"))
+        costly(both, mapOf("a" to "5e2", "b" to "1e4"))
+        costly(both, mapOf("a" to "500.0", "b" to 10000.0))
+        // What cannot be read as a number is charged as the most that could be asked.
+        listOf(true, listOf(1), mapOf("a" to 1), "many", "1e999999999").forEach { costly(both, mapOf("a" to 500, "b" to it)) }
+        QueryLimits.check(both, mapOf("a" to "5", "b" to "10"))
+
+        assertEquals(1, (serve().ask("query(\$n: Int!) { catalog { series(limit: \$n) { title } } }", mapOf("n" to "1")).json.at("data", "catalog", "series") as List<*>).size)
+    }
+
     @Test
     fun `keeps helpful messages and hides what is inside`() {
         val service = serve()

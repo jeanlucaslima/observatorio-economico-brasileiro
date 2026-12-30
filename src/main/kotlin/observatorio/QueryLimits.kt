@@ -15,6 +15,7 @@ import graphql.parser.InvalidSyntaxException
 import graphql.parser.Parser
 import graphql.parser.ParserEnvironment
 import graphql.parser.ParserOptions
+import java.math.BigDecimal
 
 /** Why an operation is not run. [code] is null for a plain syntax error. */
 class Refusal(message: String, val code: String? = QueryLimits.TOO_COMPLEX, val classification: String = "InvalidSyntax") : Exception(message)
@@ -221,11 +222,25 @@ object QueryLimits {
             val value = field.arguments.firstOrNull { it.name == argument }?.value ?: return null
             if (value !is VariableReference) return literal(value)
             val given = variables[value.name]
-            return if (given is Number) given.toDouble().toLong() else defaults[value.name]?.let(::literal)
+            return if (given != null) numeric(given) else defaults[value.name]?.let(::literal)
         }
 
+        /**
+         * A variable read as the engine reads an `Int`, which takes numbers and strings such as "500" or "5e2".
+         * Anything else counts as the largest number there is, so that it is charged at the field's maximum
+         * whatever the engine then makes of it.
+         */
+        private fun numeric(given: Any): Long {
+            val number = if (given is Number || given is String) given.toString().toBigDecimalOrNull() else null
+            return number?.let(::bounded) ?: SATURATED
+        }
+
+        /** Compared before it is converted: a number such as 1e999999999 would take very long to write out. */
+        private fun bounded(number: BigDecimal) =
+            number.max((-SATURATED).toBigDecimal()).min(SATURATED.toBigDecimal()).toLong()
+
         private fun literal(value: Value<*>) =
-            (value as? IntValue)?.value?.toBigDecimal()?.min(SATURATED.toBigDecimal())?.max((-SATURATED).toBigDecimal())?.toLong()
+            (value as? IntValue)?.value?.toBigDecimal()?.let(::bounded)
 
         private fun count(value: Value<*>): Long {
             val size = when (value) {
