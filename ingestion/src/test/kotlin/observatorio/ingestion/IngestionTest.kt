@@ -291,6 +291,37 @@ class IngestionTest {
         assertEquals(emptyList(), ingest().missing)
         fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to "Thu, 01 May 2025 14:00:00 GMT", "age" to "545070")) }
         assertContains(ingest().missing.single(), "apart")
+        // The present is one of the two, not anything between them: this clock would be three days wrong either way.
+        fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to "Mon, 28 Apr 2025 12:00:00 GMT", "age" to "545070")) }
+        assertContains(ingest().missing.single(), "apart")
+    }
+
+    @Test
+    fun `an older copy than the one captured before is not read as today's`() {
+        clock.set("2025-05-01T12:00:00Z")
+        upstream.publish("AAA", "2025-01", "1.5", "2025-05-01T00:00:00Z")
+        val revised = answer(task().let { SyntheticApiService().plan(it.need).first().requests.first() }).bytes
+        fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to "Thu, 01 May 2025 11:00:00 GMT", "x-varnish-age" to "3600")) }
+        assertEquals(emptyList(), ingest().missing)
+        val before = values()
+        // The next night another machine of the cache answers with what it has held for ten days: the figures before the revision.
+        clock.set("2025-05-02T12:00:00Z")
+        fetch = { FetchResult.Answer(200, "old".toByteArray() + revised, mapOf("date" to "Tue, 22 Apr 2025 12:00:00 GMT", "x-varnish-age" to "864000")) }
+        assertContains(ingest().missing.single(), "older than the different one")
+        assertEquals(before, values())
+        // The same bytes from an older copy change nothing, and are accepted.
+        fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to "Tue, 22 Apr 2025 12:00:00 GMT", "x-varnish-age" to "864000")) }
+        assertEquals(emptyList(), ingest().missing)
+        assertEquals(before, values())
+    }
+
+    @Test
+    fun `what a run left captured is concluded by a run that has no task for its service`() {
+        assertFailsWith<Interruption> { ingest(store = failing("commit", before = true)) }
+        assertEquals(1, pending().size)
+        val run = runBlocking { engine().run(emptyList(), "test", resuming = listOf(SyntheticApiService())) }
+        assertEquals(1, run.counts["groups resumed"])
+        assertEquals(emptyList(), pending())
     }
 
     // Failure to fetch

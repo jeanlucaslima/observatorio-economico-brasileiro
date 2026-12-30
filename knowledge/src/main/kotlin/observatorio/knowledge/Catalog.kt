@@ -109,6 +109,6 @@ data class Retrieval(
     }
 
     companion object {
-        val KEPT_HEADERS = setOf("date", "age", "etag", "last-modified", "content-encoding", "retry-after")
+        val KEPT_HEADERS = setOf("date", "age", "x-varnish-age", "etag", "last-modified", "content-encoding", "retry-after")
     }
 }

@@ -198,6 +198,7 @@ internal class RfbStateService(dataset: Dataset, private val distribution: Distr
         val candidates = mutableListOf<ObservationCandidate>()
         val months = mutableMapOf<String, MutableList<YearMonth>>()
         val ambiguous = sortedMapOf<Int, MutableList<String>>()
+        val unread = mutableMapOf<String, MutableSet<YearMonth>>()
         for ((key, stated) in rows) {
             val (state, period) = key
             val (number, cells) = stated.first()
@@ -215,10 +216,10 @@ internal class RfbStateService(dataset: Dataset, private val distribution: Distr
                     commaThousands -> when {
                         COMMA_THOUSANDS.matches(written) -> written.replace(",", "")
                         written == "0" -> written
-                        DECIMAL.matches(written) -> null.also { ambiguous.getOrPut(period.year) { mutableListOf() } += locator }
+                        DECIMAL.matches(written) -> null.also { ambiguous.getOrPut(period.year) { mutableListOf() } += locator; unread.getOrPut(series) { mutableSetOf() } += period }
                         else -> ""
                     }
-                    EITHER.matches(written) -> null.also { ambiguous.getOrPut(period.year) { mutableListOf() } += locator }
+                    EITHER.matches(written) -> null.also { ambiguous.getOrPut(period.year) { mutableListOf() } += locator; unread.getOrPut(series) { mutableSetOf() } += period }
                     DECIMAL.matches(written) -> written.replace(',', '.')
                     DOT_THOUSANDS.matches(written) -> written.replace(".", "").replace(',', '.')
                     else -> ""
@@ -242,7 +243,15 @@ internal class RfbStateService(dataset: Dataset, private val distribution: Distr
                 LocalDate.of(year, 1, 1), places.take(5).map { ArtifactPointer(artifact.retrieval.id, it) },
             )
         }
-        val covers = months.map { (series, read) -> StatedCoverage(series, read.min().atDay(1), read.max().atDay(1)) }
+        // A cell that is stated but not read is not covered: the month is not absent at the source, we do not know it.
+        val covers = months.flatMap { (series, read) ->
+            val first = read.min()
+            val last = read.max()
+            val gaps = unread[series].orEmpty().filter { it > first && it < last }.sorted()
+            (listOf(first.minusMonths(1)) + gaps).zip(gaps + last.plusMonths(1))
+                .filter { (before, after) -> before.plusMonths(1) < after }
+                .map { (before, after) -> StatedCoverage(series, before.plusMonths(1).atDay(1), after.minusMonths(1).atDay(1)) }
+        }
         return Interpretation(candidates, covers, problems)
     }
 

@@ -64,7 +64,7 @@ class Observatory(
             store.register(
                 CatalogEntries(portfolio.sources, portfolio.datasets, portfolio.distributions, portfolio.indicators, series = portfolio.series),
             )
-            Ingestion(store, artifacts, BoundedFetcher(fetcher, limits, clock, events), clock, events).run(askedOnce(tasks), trigger)
+            Ingestion(store, artifacts, BoundedFetcher(fetcher, limits, clock, events), clock, events).run(askedOnce(tasks), trigger, resuming = portfolio.services)
         } catch (e: Exception) {
             events.record("run-aborted", mapOf("failure" to e))
             throw e

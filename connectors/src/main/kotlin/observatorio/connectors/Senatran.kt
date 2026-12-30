@@ -289,7 +289,8 @@ internal class SenatranService(series: List<SeriesDescriptor>, private val pages
         const val NEW_YEAR_MONTHS = 3
 
         const val TITLE = "Frota de veículos, por tipo e com placa, segundo as Grandes Regiões e Unidades da Federação"
-        val PERIOD = Regex(""" ?- ?(\p{L}{3})/(\d{4})""")
+        /** `OUT/2026`, and once `AGO / 2026`. The page must name the same month. */
+        val PERIOD = Regex(""" ?- ?(\p{L}{3}) ?/ ?(\d{4})""")
         const val HEADER_ROW = 3
         val COLUMNS = listOf(
             "Grandes Regiões e Unidades da Federação", "TOTAL", "AUTOMÓVEL", "BONDE", "CAMINHÃO", "CAMINHÃO TRATOR", "CAMINHONETE", "CAMIONETA",

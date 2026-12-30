@@ -51,7 +51,8 @@ class SgsService(
     private val monthly: Set<String> = emptySet(),
     private val scheduled: Set<String> = emptySet(),
 ) : SourceService {
-    override val interpreter = Interpreter("bcb-sgs", "1")
+    // 2: leaves the running month out, reads scheduled days, and one row of a day the reference rate states twice.
+    override val interpreter = Interpreter("bcb-sgs", "2")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
     private val seriesByCode = codes.entries.associate { it.value to it.key }
 
@@ -119,11 +120,13 @@ class SgsService(
         // The reference rate (TR) is the rate of the month of accrual that starts on a day, and its rows say where that
         // month ends (`dataFim`). The first of a month is stated twice: to the last day of the month and to the first of
         // the next. Only the row that ends on the same day of the next month is read, as on every other day.
-        val startsStatedTwice = root.groupBy { it.path("data").asText() }.filterValues { rows -> rows.size > 1 && rows.all { it.has("dataFim") } }.keys
-        val otherEnd = { row: IndexedValue<JsonNode> ->
-            row.value.path("data").asText() in startsStatedTwice &&
-                runCatching { LocalDate.parse(row.value["dataFim"].asText(), DATE) != LocalDate.parse(row.value["data"].asText(), DATE).plusMonths(1) }.getOrDefault(false)
+        val monthFrom = { row: JsonNode ->
+            runCatching { LocalDate.parse(row["dataFim"].asText(), DATE) == LocalDate.parse(row["data"].asText(), DATE).plusMonths(1) }.getOrDefault(false)
         }
+        val statedTwice = root.groupBy { it.path("data").asText() }.filterValues { rows -> rows.size > 1 && rows.all { it.has("dataFim") } }
+        // Without exactly one such row nothing says which to read: all are left, and the engine refuses the day aloud.
+        val startsStatedTwice = statedTwice.filterValues { rows -> rows.count(monthFrom) == 1 }.keys
+        val otherEnd = { row: IndexedValue<JsonNode> -> row.value.path("data").asText() in startsStatedTwice && !monthFrom(row.value) }
         val candidates = root.withIndex().filter { it.index !in unreadable && !running(it) && !otherEnd(it) }.map { (i, row) ->
             val date = LocalDate.parse(row["data"].asText(), DATE)
             ObservationCandidate(

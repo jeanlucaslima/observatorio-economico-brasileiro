@@ -110,6 +110,21 @@ class RfbStateServiceTest : SourceServiceContract() {
     }
 
     @Test
+    fun `a month whose cell is stated but not read is not covered, so it is not called absent`() {
+        val result = read(
+            file(
+                "2001 Janeiro SP" to cells("irpf" to "10"),
+                "2001 Fevereiro SP" to cells("irpf" to "488,140"),
+                "2001 Março SP" to cells("irpf" to "30"),
+                "2001 Abril SP" to cells("irpf" to "40"),
+            ),
+        )
+        assertEquals(listOf("irpf-uf35 2001-01-01 10", "irpf-uf35 2001-03-01 30", "irpf-uf35 2001-04-01 40"), result.values())
+        assertEquals("rfb-collection-state.ambiguous", result.problems.single().ruleId)
+        assertEquals(listOf("2001-01-01..2001-01-01", "2001-03-01..2001-04-01"), result.covers.map { "${it.from}..${it.to}" })
+    }
+
+    @Test
     fun `refuses a file without the columns it knows`() {
         for (bytes in listOf(file(header = HEADER.dropLast(1)), "<html>".toByteArray())) {
             val result = read(bytes)

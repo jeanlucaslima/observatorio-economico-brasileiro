@@ -85,6 +85,15 @@ class SgsServiceTest : SourceServiceContract() {
     }
 
     @Test
+    fun `a day stated twice without one end a month later keeps every row, for the engine to refuse`() {
+        val request = service.plan(need("bcb-sgs-api", "bcb-sgs", "bcb-sgs-226", "2026-11-30", "2026-12-02")).single().requests.single()
+        val answer = """[{"data":"01/12/2026","dataFim":"31/12/2026","valor":"0.1687"},{"data":"01/12/2026","dataFim":"02/01/2027","valor":"0.1705"}]"""
+        val result = service.interpret(listOf(Artifact(Retrieval("r", "bcb-sgs", "bcb-sgs-api", AT, request.uri.toString(), "h", httpStatus = 200), answer.toByteArray())))
+        assertEquals(listOf("0.1687", "0.1705"), result.candidates.map { it.value!!.toPlainString() })
+        assertEquals(listOf(LocalDate.parse("2026-12-01")), result.candidates.map { it.period.start }.distinct())
+    }
+
+    @Test
     fun `the real 404 for an empty window is an answer, any other 404 is not`() {
         val empty = read(recorded("sgs-11-empty.json"), 404)
         assertEquals(1 to 0, empty.covers.size to empty.candidates.size + empty.problems.size)

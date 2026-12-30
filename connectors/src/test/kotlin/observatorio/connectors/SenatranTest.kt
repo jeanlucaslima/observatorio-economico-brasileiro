@@ -81,7 +81,7 @@ class SenatranServiceTest : SourceServiceContract() {
     )
 
     private var page = PAGE
-    private var files = mapOf(SEPTEMBER to book("SET/2026"), OCTOBER to book("OUT/2026"), MARCH to book("Mar/2026"))
+    private var files = mapOf(SEPTEMBER to book("SET / 2026"), OCTOBER to book("OUT/2026"), MARCH to book("Mar/2026"))
 
     override fun answer(request: SourceRequest) =
         if ("#" in request.uri.toString()) page.toByteArray() else files.getValue(request.uri.toString().removePrefix(SITE))

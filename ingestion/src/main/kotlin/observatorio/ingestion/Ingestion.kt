@@ -1,9 +1,11 @@
 package observatorio.ingestion
 
+import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 import java.time.InstantSource
 import java.time.temporal.ChronoUnit
+import java.util.HexFormat
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import observatorio.knowledge.ArtifactPointer
@@ -51,7 +53,7 @@ class Ingestion(
     }
 
     /** Throws [AnotherWriter] if a run is already going on. One task's failure does not stop the others. */
-    suspend fun run(tasks: List<IngestionTask>, trigger: String): Execution = store.exclusively {
+    suspend fun run(tasks: List<IngestionTask>, trigger: String, resuming: List<SourceService> = emptyList()): Execution = store.exclusively {
         val services = tasks.map { it.service }.distinct()
         val opened = Execution(
             UUID.randomUUID().toString(), services.joinToString(",") { it.interpreter.serviceId }, trigger, now(),
@@ -61,7 +63,8 @@ class Ingestion(
         events.record("run-started", mapOf("execution" to opened.id, "trigger" to trigger, "requested" to opened.requested))
         val tally = Tally(opened.id)
 
-        services.forEach { service ->
+        // Also of the services this run has no task for, or what a run by name left captured would wait for the next by name.
+        (services + resuming).distinct().forEach { service ->
             service.datasets.forEach { described ->
                 store.uninterpretedGroups(described.dataset.id).filter { it.serviceId == service.interpreter.serviceId }.forEach {
                     tally.add("groups resumed")
@@ -127,6 +130,7 @@ class Ingestion(
             val artifact = reusable(request)?.also { tally.add("artifacts reused") } ?: when (val result = fetcher.fetch(request)) {
                 is FetchResult.Answer -> {
                     clockProblem(result)?.let { fail(it); return null }
+                    staleProblem(request, result, need.datasetId)?.let { fail(it); return null }
                     keep(request, result, need.datasetId).also { tally.add("artifacts fetched") }
                 }
                 is FetchResult.Failure -> {
@@ -185,20 +189,42 @@ class Ingestion(
      * A cache may answer with the `Date` of when the origin made the answer and say how long it has held it, or with
      * the `Date` of now and the same age. Both were seen on 2026-12-30: www.gov.br served a file twelve hours old
      * with its old date, `Age: 0` and the real age in `X-Varnish-Age`; thedocs.worldbank.org served one six days old
-     * with the date of the moment and `Age: 545070`. So the server's present lies between its date and that date
-     * plus the stated age, and this clock must be within the tolerance of that span.
+     * with the date of the moment and `Age: 545070`. So the server's present is its date, or that date plus a stated
+     * age, and this clock must be within the tolerance of one of the two. Not of anything between them: a clock days
+     * wrong would pass an answer held for a week.
      */
     private fun clockProblem(answer: FetchResult.Answer): String? {
         val made = answer.headers["date"]?.let(::parseHttpDate) ?: return null
-        val held = CACHE_AGE_HEADERS.mapNotNull { answer.headers[it]?.trim()?.toLongOrNull() }.filter { it in 0..MAX_CACHE_AGE.seconds }.maxOrNull() ?: 0
         val now = now()
-        val apart = when {
-            now < made -> Duration.between(now, made)
-            now > made.plusSeconds(held) -> Duration.between(made.plusSeconds(held), now)
-            else -> Duration.ZERO
-        }
+        val apart = (listOf(0L) + ages(answer.headers)).minOf { Duration.between(made.plusSeconds(it), now).abs() }
         return if (apart > CLOCK_TOLERANCE) "This machine's clock and the server's are $apart apart" else null
     }
+
+    /**
+     * A cache of several machines may serve tonight a copy older than the one another of them served last night.
+     * Read as today's, it would put back the figures the publisher has since revised, as a revision nobody made.
+     * So an answer made before an earlier capture of the same address, and different from it, is not kept.
+     */
+    private suspend fun staleProblem(request: SourceRequest, answer: FetchResult.Answer, datasetId: String): String? {
+        val made = madeAt(answer.headers, now())
+        if (Duration.between(made, now()) <= CLOCK_TOLERANCE) return null
+        val content = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(answer.bytes))
+        val since = store.groups(datasetId).filter { it.distributionId == request.distributionId && it.capturedAt > made }
+        val newer = store.retrievalsById(since.flatMap { it.retrievalIds }.toSet()).values
+            .filter { it.requestUrl == request.uri.toString() && it.contentSha256 != content }
+            .filter { madeAt(it.responseHeaders, it.retrievedAt) > made + CLOCK_TOLERANCE }
+            .maxByOrNull { it.retrievedAt } ?: return null
+        return "The source served a copy made at $made, older than the different one captured at ${newer.retrievedAt}"
+    }
+
+    /** When the origin made an answer received at [received]: the earliest of what its date and its cache ages say. */
+    private fun madeAt(headers: Map<String, String>, received: Instant): Instant {
+        val dated = headers["date"]?.let { runCatching { parseHttpDate(it) }.getOrNull() }?.takeIf { it < received } ?: received
+        return minOf(dated, received.minusSeconds(ages(headers).maxOrNull() ?: 0))
+    }
+
+    private fun ages(headers: Map<String, String>) =
+        CACHE_AGE_HEADERS.mapNotNull { headers[it]?.trim()?.toLongOrNull() }.filter { it in 0..MAX_CACHE_AGE.seconds }
 
     // Conclusion
 
