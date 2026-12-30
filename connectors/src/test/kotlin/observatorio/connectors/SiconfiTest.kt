@@ -178,9 +178,9 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         val accounts = portfolio.series.filter { it.datasetId == "stn-siconfi-dca" }.map { it.id }.toSet()
         assertEquals(567, accounts.size)
         assertEquals(accounts, portfolio.onRequest.filter { it.startsWith("stn-siconfi-") }.toSet())
-        // Credit by state is the one other group asked for by name: one request per series is too many each night.
-        assertEquals(81, (portfolio.onRequest - accounts).count { it.startsWith("bcb-sgs-") })
-        assertEquals(567 + 81, portfolio.onRequest.size)
+        // Credit by state and by modality are the other groups asked for by name: one request per series is too many each night.
+        assertEquals(81 + 47, (portfolio.onRequest - accounts).count { it.startsWith("bcb-sgs-") })
+        assertEquals(567 + 81 + 47, portfolio.onRequest.size)
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->
                 dataset.series.filter { it.seriesId !in portfolio.onRequest }.groupBy { it.distributionId to it.coverage.from }.entries.sumOf { (shared, described) ->

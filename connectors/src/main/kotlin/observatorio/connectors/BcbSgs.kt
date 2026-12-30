@@ -673,9 +673,9 @@ internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): Portfoli
         distributions = listOf(api),
         indicators = entries.map { it.indicator }.distinct(),
         series = entries.map { Series(it.id, it.code.toString(), it.title, it.indicator.id, sgs.id, it.frequency, it.transformation, it.unit, it.geography + it.dimensions) },
-        // One request per series, and a run may make 500 for all sources together. Credit by state is 81 monthly
-        // series, so it is ingested by name: `ops/observatorio.sh ingest` followed by the ids.
-        seriesOnRequest = STATE_CREDIT.filter { it in entries }.mapTo(mutableSetOf()) { it.id },
+        // One request per series, and a run may make 500 for all sources together. Credit by state (81 monthly series)
+        // and by modality (47) are therefore ingested by name: `ops/observatorio.sh ingest` followed by the ids.
+        seriesOnRequest = (STATE_CREDIT + CREDIT_MODALITIES).filter { it in entries }.mapTo(mutableSetOf()) { it.id },
         services = listOf(
             SgsService(
                 sgs, api, descriptors, entries.associate { it.id to it.code }, entries.filter { it.frequency == Frequency.MONTHLY }.mapTo(mutableSetOf()) { it.id },
