@@ -97,7 +97,7 @@ private fun run(args: List<String>): Int = runBlocking {
             val results = observatory.capture(distribution, actor, requests)
             results.forEach {
                 when (it) {
-                    is CaptureResult.Kept -> println("KEPT ${it.retrieval.contentSha256} ${it.retrieval.byteCount} bytes${if (it.seenBefore) " (same bytes as before)" else ""} ${it.uri}")
+                    is CaptureResult.Kept -> println("KEPT ${it.retrieval.contentSha256} ${it.retrieval.byteCount} bytes ${it.retrieval.contentType ?: "type not stated"}${if (it.seenBefore) " (same bytes as before)" else ""} ${it.uri}")
                     is CaptureResult.NotKept -> println("NOT KEPT ${it.uri}: ${it.reason}")
                 }
             }
