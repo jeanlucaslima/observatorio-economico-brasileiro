@@ -120,8 +120,7 @@ class EconomyTest {
             .publishedAs(LocalDate.parse(publishedOn), stage)
 
     private fun RecordedRevision.publishedAs(date: LocalDate, stage: ReleaseStage) = copy(
-        publishedOn = date,
         stage = stage,
-        evidence = evidence + Evidence(evidence.first().retrievalId, EvidenceClaim.VERSION_AVAILABILITY),
+        evidence = evidence + Evidence(evidence.first().retrievalId, EvidenceClaim.VERSION_AVAILABILITY, date = date),
     )
 }

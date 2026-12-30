@@ -9,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import observatorio.knowledge.Dataset
 import observatorio.knowledge.Dimension
+import observatorio.knowledge.Distribution
 import observatorio.knowledge.Evidence
 import observatorio.knowledge.EvidenceClaim
 import observatorio.knowledge.Frequency
@@ -166,7 +167,7 @@ class CatalogTest {
         fun revision(period: ReferencePeriod, value: String?, kind: ValueKind = ValueKind.OBSERVED, series: String = "daily") =
             RecordedRevision(series, period, value?.let(::BigDecimal), kind, listOf(Evidence("r", EvidenceClaim.OBSERVATION_VALUE, "/0/v")))
 
-        val release = Evidence("release", EvidenceClaim.VERSION_AVAILABILITY, "page=1")
+        fun release(date: String) = Evidence("release", EvidenceClaim.VERSION_AVAILABILITY, "page=1", LocalDate.parse(date))
 
         fun hour(hour: Int) = Instant.parse("2026-01-01T%02d:00:00Z".format(hour)).let {
             ReferencePeriod(day, day, it, it.plusSeconds(3600))
@@ -181,6 +182,7 @@ class CatalogTest {
                 Dataset("d", "REPUB", "Republished", publisherId = "q"),
                 Dataset("releases", "RELEASES", "Press releases", publisherId = "p"),
             ),
+            distributions = listOf(Distribution("api", "d", "API"), Distribution("site", "releases", "Website")),
             indicators = listOf(Indicator("i", "CPI", "Consumer prices", producerId = "p", methodologyIds = listOf("m"))),
             methodologies = listOf(Methodology("m", "Method")),
             series = listOf(
@@ -188,40 +190,35 @@ class CatalogTest {
                 Series("hourly", "2", "Hourly", "i", "d", Frequency.HOURLY, Transformation.NONE, percent, listOf(brazil)),
             ),
             retrievals = listOf(
-                Retrieval("r", "d", Instant.parse("2026-01-20T12:00:00Z"), "https://example.org", "abc", "test"),
-                Retrieval("release", "releases", Instant.parse("2026-01-20T12:00:00Z"), "https://example.org", "def", "test"),
+                Retrieval("r", "d", "api", Instant.parse("2026-01-20T12:00:00Z"), "https://example.org", "abc"),
+                Retrieval("release", "releases", "site", Instant.parse("2026-01-20T12:00:00Z"), "https://example.org", "def"),
             ),
             revisions = listOf(
                 revision(ReferencePeriod.day(LocalDate.parse("2026-02-01")), "4.0", ValueKind.SCHEDULED),
                 revision(ReferencePeriod.day(day.plusDays(2)), null, ValueKind.MISSING),
                 revision(ReferencePeriod.day(day.plusDays(3)), "3.0").copy(
-                    publishedOn = LocalDate.parse("2026-01-05"),
                     evidence = listOf(
                         Evidence("r", EvidenceClaim.OBSERVATION_VALUE),
-                        Evidence("release", EvidenceClaim.PUBLICATION_TIMING),
+                        Evidence("release", EvidenceClaim.PUBLICATION_TIMING, date = LocalDate.parse("2026-01-05")),
                     ),
                 ),
                 revision(ReferencePeriod.day(day.plusDays(1)), "2.0").copy(
-                    sourceModifiedOn = LocalDate.parse("2026-01-03"),
                     evidence = listOf(
                         Evidence("r", EvidenceClaim.OBSERVATION_VALUE),
-                        Evidence("r", EvidenceClaim.MODIFICATION_TIMING),
+                        Evidence("r", EvidenceClaim.MODIFICATION_TIMING, date = LocalDate.parse("2026-01-03")),
                     ),
                 ),
                 revision(ReferencePeriod.day(day), "1.5").copy(
                     stage = ReleaseStage.FINAL,
-                    publishedOn = LocalDate.parse("2026-01-10"),
-                    methodologyId = "m",
                     evidence = listOf(
                         Evidence("r", EvidenceClaim.OBSERVATION_VALUE, "/0/v"),
-                        release,
-                        Evidence("release", EvidenceClaim.METHODOLOGY),
+                        release("2026-01-10"),
+                        Evidence("release", EvidenceClaim.METHODOLOGY, refersTo = "m"),
                     ),
                 ),
                 revision(ReferencePeriod.day(day), "1.0").copy(
                     stage = ReleaseStage.PROVISIONAL,
-                    publishedOn = LocalDate.parse("2026-01-05"),
-                    evidence = listOf(Evidence("r", EvidenceClaim.OBSERVATION_VALUE), release),
+                    evidence = listOf(Evidence("r", EvidenceClaim.OBSERVATION_VALUE), release("2026-01-05")),
                 ),
                 revision(hour(11), "11", series = "hourly"),
                 revision(hour(10), "10", series = "hourly"),

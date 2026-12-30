@@ -14,9 +14,9 @@ type Economy @namespaceType {
   the effective Selic compounded daily, deflated by 12-month IPCA.
 
   Uses only observed values known at the close of `asOf`. Not an ex ante rate, which would use
-  expected inflation.
+  expected inflation. `asOf` and `recordedBy` mean the same as on `Series.observations`.
   """
-  exPostRealInterestRate(month: Date!, asOf: Date): ExPostRealInterestRate @resolver
+  exPostRealInterestRate(month: Date!, asOf: Date, recordedBy: DateTime): ExPostRealInterestRate @resolver
 }
 
 "The Selic."
@@ -43,6 +43,8 @@ type ExPostRealInterestRate {
   "The 12 months covered."
   period: ReferencePeriod
   asOf: Date
+  "What this answer was limited to. Give it back with the same `asOf` to repeat the answer exactly."
+  recordedBy: DateTime
   "Compounded effective Selic, rounded to 4 decimal places."
   nominalPercent: BigDecimal
   inflationPercent: BigDecimal
@@ -65,6 +67,6 @@ enum RealRateUnavailableReason {
   detected, because the catalog has no business-day calendar yet.
   """
   INTEREST_INCOMPLETE
-  "An input is scheduled, forecast, estimated or missing."
+  "An input is scheduled, forecast, estimated, missing or ambiguous."
   INPUT_NOT_OBSERVED
 }

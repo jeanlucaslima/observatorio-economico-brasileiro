@@ -24,6 +24,8 @@ interface CatalogReader {
 
     suspend fun sourcesById(ids: Set<String>): Map<String, Source>
 
+    suspend fun distributionsById(ids: Set<String>): Map<String, Distribution>
+
     suspend fun datasetsById(ids: Set<String>): Map<String, Dataset>
 
     suspend fun indicatorsById(ids: Set<String>): Map<String, Indicator>
@@ -35,21 +37,35 @@ interface CatalogReader {
     suspend fun retrievalsById(ids: Set<String>): Map<String, Retrieval>
 }
 
-/** Selects periods that start within [from]..[to], both inclusive, as known at the close of [asOf]. */
+/**
+ * Selects periods that start within [from]..[to], both inclusive, as known at the close of [asOf].
+ *
+ * [recordedBy] additionally limits the answer to what this system had recorded by that instant.
+ */
 data class ObservationQuery(
     val seriesId: String,
     val from: LocalDate? = null,
     val to: LocalDate? = null,
     val asOf: LocalDate? = null,
     val limit: Int,
+    val recordedBy: Instant? = null,
 ) {
     init {
         require(limit > 0) { "limit must be positive" }
     }
 }
 
-/** The earliest matching observations. [truncated] is true exactly when later matches were left out. */
-data class ObservationPage(val observations: List<Observation>, val truncated: Boolean) {
+/**
+ * The earliest matching observations. [truncated] is true exactly when later matches were left out.
+ *
+ * [recordedBy] is when the last commit this answer could see was made, or null if there was none.
+ * Asking again with it gives the same answer for good.
+ */
+data class ObservationPage(
+    val observations: List<Observation>,
+    val truncated: Boolean,
+    val recordedBy: Instant? = null,
+) {
     init {
         require(observations.zipWithNext().all { (a, b) -> a.period < b.period }) {
             "Observations must have distinct periods in ascending order"
@@ -57,7 +73,7 @@ data class ObservationPage(val observations: List<Observation>, val truncated: B
     }
 }
 
-/** Reads values. Implementations must apply `asOf` as [observationAsOf] does. */
+/** Reads values. Implementations must answer as [ObservationLog.observation] does. */
 interface ObservationReader {
     suspend fun observations(query: ObservationQuery): ObservationPage
 
@@ -66,5 +82,6 @@ interface ObservationReader {
         periodStart: LocalDate,
         startAt: Instant? = null,
         asOf: LocalDate? = null,
+        recordedBy: Instant? = null,
     ): Observation?
 }

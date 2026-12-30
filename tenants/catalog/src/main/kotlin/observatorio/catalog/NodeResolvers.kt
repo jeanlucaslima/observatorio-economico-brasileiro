@@ -4,6 +4,7 @@ import observatorio.catalog.resolverbases.NodeResolvers
 import observatorio.knowledge.CatalogReader
 import viaduct.api.FieldValue
 import viaduct.api.grts.Dataset
+import viaduct.api.grts.Distribution
 import viaduct.api.grts.Frequency
 import viaduct.api.grts.Indicator
 import viaduct.api.grts.Methodology
@@ -48,6 +49,19 @@ class DatasetNodeResolver(private val catalog: CatalogReader) : NodeResolvers.Da
                 .url(dataset.url)
                 .license(dataset.license)
                 .publisher(ctx.ref(ctx.globalIDFor(Source.Reflection, dataset.publisherId)))
+                .build()
+        }
+}
+
+@Resolver
+class DistributionNodeResolver(private val catalog: CatalogReader) : NodeResolvers.Distribution() {
+    override suspend fun batchResolve(contexts: List<Context>) =
+        loadNodes(contexts, { it.id.internalID }, catalog::distributionsById) { ctx, distribution ->
+            Distribution.Builder(ctx)
+                .id(ctx.id)
+                .title(distribution.title)
+                .url(distribution.url)
+                .dataset(ctx.ref(ctx.globalIDFor(Dataset.Reflection, distribution.datasetId)))
                 .build()
         }
 }
@@ -118,7 +132,10 @@ class RetrievalNodeResolver(private val catalog: CatalogReader) : NodeResolvers.
                 .retrievedAt(retrieval.retrievedAt)
                 .requestUrl(retrieval.requestUrl)
                 .contentSha256(retrieval.contentSha256)
-                .parserVersion(retrieval.parserVersion)
+                .contentType(retrieval.contentType)
+                .byteCount(retrieval.byteCount)
+                .retained(retrieval.retained)
+                .distribution(ctx.ref(ctx.globalIDFor(Distribution.Reflection, retrieval.distributionId)))
                 .dataset(ctx.ref(ctx.globalIDFor(Dataset.Reflection, retrieval.datasetId)))
                 .build()
         }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import observatorio.knowledge.Dataset
 import observatorio.knowledge.Dimension
 import observatorio.knowledge.DimensionFilter
+import observatorio.knowledge.Distribution
 import observatorio.knowledge.Evidence
 import observatorio.knowledge.EvidenceClaim
 import observatorio.knowledge.Frequency
@@ -36,14 +37,14 @@ class InMemoryKnowledgeStoreTest {
         kind = ValueKind.OBSERVED,
         evidence = listOf(
             Evidence(retrieval, EvidenceClaim.OBSERVATION_VALUE),
-            Evidence(retrieval, EvidenceClaim.VERSION_AVAILABILITY),
+            Evidence(retrieval, EvidenceClaim.VERSION_AVAILABILITY, date = LocalDate.parse(publishedOn)),
         ),
-        publishedOn = LocalDate.parse(publishedOn),
     )
 
     private val data = KnowledgeData(
         sources = listOf(Source("src", "SRC", "Source")),
         datasets = listOf(Dataset("d1", "D1", "One", "src"), Dataset("d2", "D2", "Two", "src")),
+        distributions = listOf(Distribution("a1", "d1", "One API"), Distribution("a2", "d2", "Two API")),
         indicators = listOf(Indicator("i1", "I1", "Consumer prices", "src")),
         series = listOf(
             Series(
@@ -53,8 +54,8 @@ class InMemoryKnowledgeStoreTest {
             ),
         ),
         retrievals = listOf(
-            Retrieval("r1", "d1", Instant.parse("2026-06-10T15:00:00Z"), "https://example.org/1", "00", "test"),
-            Retrieval("r2", "d2", Instant.parse("2026-06-10T15:00:00Z"), "https://example.org/2", "00", "test"),
+            Retrieval("r1", "d1", "a1", Instant.parse("2026-06-10T15:00:00Z"), "https://example.org/1", "00"),
+            Retrieval("r2", "d2", "a2", Instant.parse("2026-06-10T15:00:00Z"), "https://example.org/2", "00"),
         ),
         // Deliberately out of order.
         revisions = listOf(
@@ -70,7 +71,7 @@ class InMemoryKnowledgeStoreTest {
         val page = store.observations(
             ObservationQuery("s1", from?.let(LocalDate::parse), to?.let(LocalDate::parse), asOf?.let(LocalDate::parse), limit),
         )
-        page.observations.map { it.current.recorded.value.toString() } to page.truncated
+        page.observations.map { it.current!!.recorded.value.toString() } to page.truncated
     }
 
     @Test

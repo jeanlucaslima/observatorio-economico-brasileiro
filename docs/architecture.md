@@ -33,12 +33,14 @@ by running a GraphQL query (`ObservationsQuery`). It names its canonical series 
 | Concept | Meaning | Sample |
 |---|---|---|
 | Source | Organization that produces or publishes data | IBGE, BCB |
-| Dataset | Collection published by one source, with its own release process | SIDRA 1737, SGS |
+| Dataset | Collection published by one source, with its own release process and one or more distributions | SIDRA 1737, SGS |
 | Indicator | What is measured, whoever republishes it | IPCA |
 | Series | One indicator from one dataset, with fixed unit, frequency, transformation and dimensions | `ibge-sidra-1737-63` |
 | Observation | A series' value for one reference period | November 2026 |
 | Revision | One immutable version of an observation | 0.36, known from 2026-12-29 |
+| Distribution | One way to access a dataset | SIDRA API |
 | Retrieval | One fetched artifact, identified by content hash | One API response |
+| Commit | One atomic addition to the log, with its time and parser version | The sample's single commit |
 | Evidence | What one retrieval establishes about one revision | See [temporal and evidence semantics](temporal-and-evidence.md) |
 
 - `Indicator.producer` and `Dataset.publisher` are separate because sources republish each other.

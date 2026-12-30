@@ -28,11 +28,9 @@ class TemporalTest {
         kind = kind,
         evidence = listOfNotNull(
             this.value,
-            publishedOn?.let { Evidence("other", publicationClaim) },
-            modifiedOn?.let { Evidence("other", EvidenceClaim.MODIFICATION_TIMING) },
+            publishedOn?.let { Evidence("other", publicationClaim, date = LocalDate.parse(it)) },
+            modifiedOn?.let { Evidence("other", EvidenceClaim.MODIFICATION_TIMING, date = LocalDate.parse(it)) },
         ),
-        publishedOn = publishedOn?.let(LocalDate::parse),
-        sourceModifiedOn = modifiedOn?.let(LocalDate::parse),
     )
 
     private fun RecordedRevision.date(
@@ -41,11 +39,14 @@ class TemporalTest {
         valueDataset: String = "d",
     ) = dateRevision(this, dataset) { id ->
         val (at, from) = if (id == "other") otherRetrievedAt to "calendar" else valueRetrievedAt to valueDataset
-        Retrieval(id, from, Instant.parse(at), "https://example.org", "00", "test")
+        Retrieval(id, from, from, Instant.parse(at), "https://example.org", "00")
     }
 
     private fun dated(value: String, knownFrom: String, retrieved: Instant = retrievedAt) =
-        DatedRevision(revision(value), retrieved, Availability(LocalDate.parse(knownFrom), KnownFromBasis.PUBLISHED))
+        DatedRevision(
+            revision(value), retrieved, Availability(LocalDate.parse(knownFrom), KnownFromBasis.PUBLISHED),
+            servings = listOf(Serving("d", retrieved)),
+        )
 
     @Test
     fun `an unverified modification date does not establish availability`() {
@@ -90,11 +91,11 @@ class TemporalTest {
         assertNull(observationAsOf(history, LocalDate.parse("2026-02-09")))
 
         val before = observationAsOf(history, LocalDate.parse("2026-03-09"))!!
-        assertEquals(BigDecimal("1.0"), before.current.recorded.value)
+        assertEquals(BigDecimal("1.0"), before.current!!.recorded.value)
         assertEquals(1, before.revisions.size)
 
         val onTheDay = observationAsOf(history, LocalDate.parse("2026-03-10"))!!
-        assertEquals(BigDecimal("2.0"), onTheDay.current.recorded.value)
+        assertEquals(BigDecimal("2.0"), onTheDay.current!!.recorded.value)
         assertEquals(before.revisions, onTheDay.revisions.take(1), "earlier history must not change")
         assertEquals(onTheDay, observationAsOf(history, null))
     }
@@ -105,7 +106,7 @@ class TemporalTest {
             dated("2.0", "2026-02-10", retrievedAt.plusSeconds(60)),
             dated("1.0", "2026-02-10", retrievedAt),
         )
-        assertEquals(BigDecimal("2.0"), observationAsOf(history, null)!!.current.recorded.value)
+        assertEquals(BigDecimal("2.0"), observationAsOf(history, null)!!.current!!.recorded.value)
     }
 
     @Test
@@ -144,7 +145,7 @@ class TemporalTest {
         )
         val dated = dateRevision(confirmed, dataset) { id ->
             val at = if (id == "first") "2026-03-01T15:00:00Z" else "2026-06-10T15:00:00Z"
-            Retrieval(id, "d", Instant.parse(at), "https://example.org", "00", "test")
+            Retrieval(id, "d", "d", Instant.parse(at), "https://example.org", "00")
         }
         assertEquals(LocalDate.parse("2026-03-01"), dated.availability.knownFrom)
     }
@@ -152,13 +153,13 @@ class TemporalTest {
     @Test
     fun `every recorded fact needs its own evidence`() {
         val full = revision(publishedOn = "2026-02-09", modifiedOn = "2026-02-09")
-        fun without(claim: EvidenceClaim) = full.evidence.filterNot { it.claim == claim }
-        listOf(EvidenceClaim.OBSERVATION_VALUE, EvidenceClaim.VERSION_AVAILABILITY, EvidenceClaim.MODIFICATION_TIMING)
-            .forEach { claim ->
-                assertFailsWith<IllegalArgumentException>(claim.name) { full.copy(evidence = without(claim)) }
-            }
-        assertFailsWith<IllegalArgumentException> { full.copy(publishedOn = null) }
-        assertFailsWith<IllegalArgumentException> { full.copy(methodologyId = "m") }
+        fun without(claim: EvidenceClaim) = full.copy(evidence = full.evidence.filterNot { it.claim == claim })
+        assertFailsWith<IllegalArgumentException> { without(EvidenceClaim.OBSERVATION_VALUE) }
+        assertNull(without(EvidenceClaim.VERSION_AVAILABILITY).publishedOn)
+        assertNull(without(EvidenceClaim.MODIFICATION_TIMING).sourceModifiedOn)
+        assertFailsWith<IllegalArgumentException> { Evidence("other", EvidenceClaim.VERSION_AVAILABILITY) }
+        assertFailsWith<IllegalArgumentException> { Evidence("other", EvidenceClaim.METHODOLOGY) }
+        assertFailsWith<IllegalArgumentException> { value.copy(date = LocalDate.parse("2026-02-09")) }
         assertFailsWith<IllegalArgumentException> { full.copy(evidence = full.evidence + value) }
         assertFailsWith<IllegalArgumentException> { Evidence("value", EvidenceClaim.OBSERVATION_VALUE, " ") }
     }

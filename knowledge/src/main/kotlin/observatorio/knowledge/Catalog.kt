@@ -6,14 +6,7 @@ import java.time.LocalDate
 /** An organization that produces or publishes data. */
 data class Source(val id: String, val code: String, val name: String, val url: String? = null)
 
-/**
- * What a dataset's "last modified" date says about one specific revision.
- *
- * [UNVERIFIED] dates are kept as provenance but never used to decide what was known when.
- */
-enum class ModificationDateMeaning { UNVERIFIED, REVISION_AVAILABILITY }
-
-/** A collection published by one source, with one access method and release process. */
+/** A collection published by one source, reachable through one or more [Distribution]s. */
 data class Dataset(
     val id: String,
     val code: String,
@@ -21,8 +14,10 @@ data class Dataset(
     val publisherId: String,
     val url: String? = null,
     val license: String? = null,
-    val modificationDateMeaning: ModificationDateMeaning = ModificationDateMeaning.UNVERIFIED,
 )
+
+/** One way to access a dataset. Two distributions of a dataset may be out of step with each other. */
+data class Distribution(val id: String, val datasetId: String, val title: String, val url: String? = null)
 
 /** What is measured, independent of who republishes it. */
 data class Indicator(
@@ -87,12 +82,21 @@ data class Series(
     val dimensions: List<Dimension> = emptyList(),
 )
 
-/** One fetch from a source, linked by hash to its unmodified raw snapshot. */
+/**
+ * One fetched artifact. The hash is also the storage reference of its unmodified bytes.
+ *
+ * Who interpreted the artifact is not recorded here, because that can happen many times: see [Commit].
+ */
 data class Retrieval(
     val id: String,
     val datasetId: String,
+    val distributionId: String,
     val retrievedAt: Instant,
+    /** Never contains credentials. */
     val requestUrl: String,
     val contentSha256: String,
-    val parserVersion: String,
+    val contentType: String? = null,
+    val byteCount: Long? = null,
+    /** False if the bytes were not kept, so nothing citing this artifact can be verified again. */
+    val retained: Boolean = false,
 )

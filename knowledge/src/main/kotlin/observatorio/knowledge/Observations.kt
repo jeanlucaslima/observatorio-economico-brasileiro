@@ -46,25 +46,46 @@ enum class ValueKind {
     MISSING,
 }
 
+/** Why a [ValueKind.MISSING] observation has no value, as far as the source says. */
+enum class MissingReason {
+    /** The source gives no reason. */
+    NOT_STATED,
+
+    /** The source says no value exists. */
+    UNAVAILABLE,
+
+    /** A value exists but is withheld, for example for confidentiality. */
+    SUPPRESSED,
+
+    /** A value was published and then removed. */
+    WITHDRAWN,
+}
+
 /** Whether the source expects to revise a value. Independent of [ValueKind]. */
 enum class ReleaseStage { UNSPECIFIED, PROVISIONAL, FINAL }
 
 /** What one retrieved artifact establishes about a revision. */
-enum class EvidenceClaim {
-    /** The source gave this value, or gave no value, for this period. */
+enum class EvidenceClaim(val dated: Boolean = false, val refers: Boolean = false) {
+    /** The distribution served this value, or no value, as its present answer when it was retrieved. */
     OBSERVATION_VALUE,
 
-    /** The source published something for this period on `publishedOn`. Not which version it was. */
-    PUBLICATION_TIMING,
+    /** The artifact states this value as that of a past edition. Not that it was still served. */
+    PAST_EDITION_VALUE,
 
-    /** This exact version was public on `publishedOn`, for example a dated release that states the value. */
-    VERSION_AVAILABILITY,
+    /** The source published something for this period on `date`. Not which version it was. */
+    PUBLICATION_TIMING(dated = true),
 
-    /** The source reports `sourceModifiedOn` for this period. */
-    MODIFICATION_TIMING,
+    /** This exact version was public on `date`, for example a dated release that states the value. */
+    VERSION_AVAILABILITY(dated = true),
 
-    /** This version was produced with `methodologyId`. */
-    METHODOLOGY,
+    /** The source reports `date` as when it last modified this period. */
+    MODIFICATION_TIMING(dated = true),
+
+    /** The source itself says this version replaced revision `refersTo`. */
+    SUPERSEDES(refers = true),
+
+    /** This version was produced with methodology `refersTo`. */
+    METHODOLOGY(refers = true),
 
     /** A decision by an authority set this value. Says nothing about availability. */
     POLICY_DECISION,
@@ -74,21 +95,31 @@ enum class EvidenceClaim {
  * Ties a revision to an artifact and to the one thing that artifact establishes about it.
  *
  * [locator] says where in the artifact to look: a JSON Pointer for JSON, or a URL fragment such as
- * `page=3` for other formats.
+ * `page=3` for other formats. [date] and [refersTo] are set exactly for the claims that need them.
  */
-data class Evidence(val retrievalId: String, val claim: EvidenceClaim, val locator: String? = null) {
+data class Evidence(
+    val retrievalId: String,
+    val claim: EvidenceClaim,
+    val locator: String? = null,
+    val date: LocalDate? = null,
+    val refersTo: String? = null,
+) {
     init {
         require(locator == null || locator.isNotBlank()) { "A locator cannot be blank" }
+        require((date != null) == claim.dated) { "$claim evidence ${if (claim.dated) "needs" else "cannot have"} a date" }
+        require((refersTo != null) == claim.refers) {
+            "$claim evidence ${if (claim.refers) "needs" else "cannot have"} something it refers to"
+        }
     }
 }
 
 /**
  * One immutable version of one observation, exactly as recorded at ingestion.
  *
- * Record a new version when the value, [kind] or [stage] changes, including when a scheduled value
- * is later confirmed as observed. A withdrawal is a new [ValueKind.MISSING] version.
+ * Record a new version when the value, [kind], [stage] or [missingReason] changes, including when a
+ * scheduled value is later confirmed as observed. A withdrawal is a new [ValueKind.MISSING] version.
  *
- * Every fact here must have [evidence]. [publishedOn] alone is provenance: see [availabilityOf].
+ * Dates and methodology exist only as [evidence]. More evidence can be added later: see [EvidenceEntry].
  */
 data class RecordedRevision(
     val seriesId: String,
@@ -97,28 +128,43 @@ data class RecordedRevision(
     val kind: ValueKind,
     val evidence: List<Evidence>,
     val stage: ReleaseStage = ReleaseStage.UNSPECIFIED,
-    val publishedOn: LocalDate? = null,
-    val sourceModifiedOn: LocalDate? = null,
-    val methodologyId: String? = null,
+    val missingReason: MissingReason? = if (kind == ValueKind.MISSING) MissingReason.NOT_STATED else null,
 ) {
     init {
         val label = "$seriesId ${period.start}"
         require((value == null) == (kind == ValueKind.MISSING)) {
             "$label: a value must be absent exactly when its kind is MISSING"
         }
-        require(evidence.size == evidence.toSet().size) { "$label: duplicate evidence" }
-        require(claims(EvidenceClaim.OBSERVATION_VALUE)) { "$label: no evidence for the value" }
-        require(
-            (publishedOn != null) ==
-                (claims(EvidenceClaim.PUBLICATION_TIMING) || claims(EvidenceClaim.VERSION_AVAILABILITY)),
-        ) { "$label: publishedOn and its evidence must come together" }
-        require((sourceModifiedOn != null) == claims(EvidenceClaim.MODIFICATION_TIMING)) {
-            "$label: sourceModifiedOn and its evidence must come together"
+        require((missingReason != null) == (kind == ValueKind.MISSING)) {
+            "$label: a missing reason must be given exactly when the kind is MISSING"
         }
-        require((methodologyId != null) == claims(EvidenceClaim.METHODOLOGY)) {
-            "$label: methodologyId and its evidence must come together"
+        require(evidence.size == evidence.toSet().size) { "$label: duplicate evidence" }
+        require(claims(EvidenceClaim.OBSERVATION_VALUE) || claims(EvidenceClaim.PAST_EDITION_VALUE)) {
+            "$label: no evidence for the value"
+        }
+        require(claims(EvidenceClaim.OBSERVATION_VALUE) || claims(EvidenceClaim.VERSION_AVAILABILITY)) {
+            "$label: a past edition needs proof of when it was public"
+        }
+        require(evidence.filter { it.claim == EvidenceClaim.METHODOLOGY }.distinctBy { it.refersTo }.size <= 1) {
+            "$label: evidence for more than one methodology"
         }
     }
 
+    /** When this version was first shown to be public or, failing that, when anything was published. */
+    val publishedOn: LocalDate?
+        get() = earliest(EvidenceClaim.VERSION_AVAILABILITY) ?: earliest(EvidenceClaim.PUBLICATION_TIMING)
+
+    val sourceModifiedOn: LocalDate? get() = earliest(EvidenceClaim.MODIFICATION_TIMING)
+
+    val methodologyId: String? get() = evidence.find { it.claim == EvidenceClaim.METHODOLOGY }?.refersTo
+
     fun claims(claim: EvidenceClaim): Boolean = evidence.any { it.claim == claim }
+
+    fun earliest(claim: EvidenceClaim): LocalDate? = evidence.filter { it.claim == claim }.mapNotNull { it.date }.minOrNull()
+
+    /** True if both state the same thing. 1.0 equals 1.00, and an unknown methodology matches any. */
+    fun sameContentAs(other: RecordedRevision): Boolean =
+        kind == other.kind && stage == other.stage && missingReason == other.missingReason &&
+            (if (value == null || other.value == null) value == other.value else value.compareTo(other.value) == 0) &&
+            (methodologyId == null || other.methodologyId == null || methodologyId == other.methodologyId)
 }

@@ -10,6 +10,10 @@
 | Economy reads through the graph, not storage | Keeps domains separate from sources and storage |
 | Sources and tenants need not match one to one | Economy combines BCB and IBGE |
 | Generic series, typed domain concepts | New datasets need no schema change, while stable concepts stay readable |
+| Two time parameters, `asOf` and `recordedBy` | Late evidence improves history without breaking reproducibility |
+| Conflicting evidence is kept, and an unsettled order is reported as ambiguous | A contradiction may reflect a late or stale distribution. Neither evidence nor certainty may be invented or lost |
+| `AMBIGUOUS` appears as a kind in the graph, never in storage | Consumers that accept only `OBSERVED` values stay safe without changes |
+| The earliest proven date sets availability | More evidence must never make a version known later. This replaced a fixed order of precedence |
 | Strict availability | Missing history is safer than false history |
 | Revisions cite evidence, not one retrieval | A value and its dates can come from different artifacts |
 | Kind and stage are separate fields | A value can be both estimated and provisional |
@@ -33,16 +37,9 @@
 - **Observations are not batched across series.** Each `Series.observations` field makes one store call.
 - **No query cost limits** beyond per-field `limit` arguments.
 - **Resolver injection is minimal.** `ConstructorInjector` binds the two readers by type.
-- **Late evidence is not supported.** Appending it to the current model can make a stale value current.
-  An old edition without a proven date does the same. `LateEvidenceExperiment.kt` demonstrates both.
 
 ## Open questions
 
-The approved [ingestion architecture](ingestion.md) answers the first and fourth. They stay listed until
-it is implemented.
-
-- **Can evidence be added to an existing revision?** Revisions are immutable, but better evidence found
-  later would change `knownFrom`, and so past `asOf` answers. Nothing records when evidence was added.
 - **What proves `VERSION_AVAILABILITY`?** The acceptable artifacts are not defined for any source.
 - **What does IBGE's `modificacao` mean?** Until documented, table 1737 stays `UNVERIFIED`.
 - **How are withdrawals detected?** A withdrawal is a new `MISSING` revision, but nothing yet decides

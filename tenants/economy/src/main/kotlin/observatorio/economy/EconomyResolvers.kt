@@ -1,5 +1,6 @@
 package observatorio.economy
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import observatorio.economy.resolverbases.EconomyResolvers
@@ -65,11 +66,11 @@ class ConsumerPriceIndexNodeResolver : NodeResolvers.ConsumerPriceIndex() {
 
 @GraphQLOperation(
     """
-    query(${'$'}series: ID!, ${'$'}from: Date!, ${'$'}to: Date!, ${'$'}asOf: Date) {
+    query(${'$'}series: ID!, ${'$'}from: Date!, ${'$'}to: Date!, ${'$'}asOf: Date, ${'$'}recordedBy: DateTime) {
       node(id: ${'$'}series) {
         ... on Series {
-          observations(from: ${'$'}from, to: ${'$'}to, asOf: ${'$'}asOf) {
-            truncated periodStarts values kinds stages knownFrom
+          observations(from: ${'$'}from, to: ${'$'}to, asOf: ${'$'}asOf, recordedBy: ${'$'}recordedBy) {
+            truncated recordedBy periodStarts values kinds stages knownFrom
           }
         }
       }
@@ -80,17 +81,19 @@ private object ObservationsQuery : QueryFromAnnotation()
 
 @Resolver
 class ExPostRealInterestRateResolver : EconomyResolvers.ExPostRealInterestRate() {
-    private class Inputs(val rates: List<RateInput>, val stages: List<ReleaseStage>, val knownFrom: List<LocalDate>)
+    private class Inputs(val rates: List<RateInput>, val stages: List<ReleaseStage>, val knownFrom: List<LocalDate>, val recordedBy: Instant?)
 
     override suspend fun resolve(ctx: Context): ExPostRealInterestRate {
         val month = YearMonth.from(ctx.arguments.month)
         val window = realRateWindow(month)
-        val selic = ctx.read(CanonicalSeries.SELIC_EFFECTIVE, window)
-        val ipca = ctx.read(CanonicalSeries.IPCA_12_MONTHS, month.atDay(1)..month.atDay(1))
+        val selic = ctx.read(CanonicalSeries.SELIC_EFFECTIVE, window, ctx.arguments.recordedBy)
+        // Both inputs must come from the same state of the log, even if a commit lands in between.
+        val ipca = ctx.read(CanonicalSeries.IPCA_12_MONTHS, month.atDay(1)..month.atDay(1), selic.recordedBy)
 
         val result = ExPostRealInterestRate.Builder(ctx)
             .period(ReferencePeriod.Builder(ctx).start(window.start).end(window.endInclusive).startAt(null).endAt(null).build())
             .asOf(ctx.arguments.asOf)
+            .recordedBy(selic.recordedBy)
             .formula(REAL_RATE_FORMULA)
             .inputs(listOf(ctx.series(CanonicalSeries.SELIC_EFFECTIVE), ctx.series(CanonicalSeries.IPCA_12_MONTHS)))
 
@@ -114,12 +117,13 @@ class ExPostRealInterestRateResolver : EconomyResolvers.ExPostRealInterestRate()
         }
     }
 
-    private suspend fun Context.read(series: String, window: ClosedRange<LocalDate>): Inputs {
+    private suspend fun Context.read(series: String, window: ClosedRange<LocalDate>, recordedBy: Instant?): Inputs {
         val variables = mapOf(
             "series" to globalIDStringFor(Series.Reflection, series),
             "from" to window.start,
             "to" to window.endInclusive,
             "asOf" to arguments.asOf,
+            "recordedBy" to recordedBy,
         )
         val node = query(ObservationsQuery, variables).getNodeOrThrow() as Series
         val table = checkNotNull(node.getObservationsOrThrow()) { "Series $series returned no table" }
@@ -129,7 +133,7 @@ class ExPostRealInterestRateResolver : EconomyResolvers.ExPostRealInterestRate()
         val rates = table.getPeriodStartsOrThrow().mapIndexed { i, date ->
             RateInput(date, values[i], kinds[i] == ValueKind.OBSERVED)
         }
-        return Inputs(rates, table.getStagesOrThrow(), table.getKnownFromOrThrow())
+        return Inputs(rates, table.getStagesOrThrow(), table.getKnownFromOrThrow(), table.getRecordedByOrThrow())
     }
 
     private fun combine(stages: List<ReleaseStage>) = when {

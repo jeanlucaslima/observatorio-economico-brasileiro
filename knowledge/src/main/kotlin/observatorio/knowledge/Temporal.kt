@@ -19,90 +19,181 @@ data class Availability(val knownFrom: LocalDate, val basis: KnownFromBasis)
  * A date counts only if it is tied to this version of the value:
  * - a publication date, with [EvidenceClaim.VERSION_AVAILABILITY]. Knowing that the source published
  *   something for the period that day is not enough, because the value may have been revised since;
- * - a modification date, if the dataset is documented to give it that meaning.
+ * - a modification date, if the dataset is documented to give it that meaning;
+ * - the day we first retrieved the value, which always counts.
  *
- * Everything else falls back to when we retrieved the value, so missing history never turns into
- * false history.
+ * The earliest one applies, so more evidence never makes a version known later than it already was.
  */
 fun availabilityOf(
     revision: RecordedRevision,
     valueRetrievedAt: Instant,
     modificationDateMeaning: ModificationDateMeaning,
-): Availability {
-    val publishedOn = revision.publishedOn
-    val modifiedOn = revision.sourceModifiedOn
-    return when {
-        publishedOn != null && revision.claims(EvidenceClaim.VERSION_AVAILABILITY) ->
-            Availability(publishedOn, KnownFromBasis.PUBLISHED)
-        modifiedOn != null && modificationDateMeaning == ModificationDateMeaning.REVISION_AVAILABILITY ->
-            Availability(modifiedOn, KnownFromBasis.SOURCE_MODIFIED)
-        else -> Availability(valueRetrievedAt.knowledgeDate(), KnownFromBasis.RETRIEVED)
-    }
-}
+): Availability = listOfNotNull(
+    revision.earliest(EvidenceClaim.VERSION_AVAILABILITY)?.let { Availability(it, KnownFromBasis.PUBLISHED) },
+    revision.sourceModifiedOn
+        ?.takeIf { modificationDateMeaning == ModificationDateMeaning.REVISION_AVAILABILITY }
+        ?.let { Availability(it, KnownFromBasis.SOURCE_MODIFIED) },
+    Availability(valueRetrievedAt.knowledgeDate(), KnownFromBasis.RETRIEVED),
+).minWith(compareBy({ it.knownFrom }, { it.basis }))
 
-/** A revision with the facts needed to order it in time. [retrievedAt] is when we first had its value. */
-data class DatedRevision(val recorded: RecordedRevision, val retrievedAt: Instant, val availability: Availability)
+/** A distribution gave a version as its present answer at one moment. It may have been out of date. */
+data class Serving(val distributionId: String, val at: Instant)
 
 /**
- * Places a revision in time, rejecting it if its evidence contradicts it.
+ * A revision with the facts needed to order it in time. [retrievedAt] is when we first had its value.
+ *
+ * [publicOn] and [servings] are facts about the version. Which version was current is not a fact but an
+ * interpretation of them: see [observationAsOf].
+ */
+data class DatedRevision(
+    val recorded: RecordedRevision,
+    val retrievedAt: Instant,
+    val availability: Availability,
+    val publicOn: Set<LocalDate> = setOf(availability.knownFrom),
+    val servings: List<Serving> = emptyList(),
+    val id: String = "",
+    val evidence: List<EvidenceEntry> = emptyList(),
+    val recordedIn: Commit? = null,
+)
+
+/** Places a revision in time without judging whether its evidence makes sense. */
+internal fun place(
+    revision: RecordedRevision,
+    meaning: ModificationDateMeaning,
+    retrieval: (String) -> Retrieval,
+): DatedRevision {
+    fun artifacts(claim: EvidenceClaim) = revision.evidence.filter { it.claim == claim }.map { retrieval(it.retrievalId) }
+    val served = artifacts(EvidenceClaim.OBSERVATION_VALUE)
+    val valueRetrievedAt = (served + artifacts(EvidenceClaim.PAST_EDITION_VALUE)).minOf { it.retrievedAt }
+    val publicOn = revision.evidence.filter {
+        it.claim == EvidenceClaim.VERSION_AVAILABILITY ||
+            it.claim == EvidenceClaim.MODIFICATION_TIMING && meaning == ModificationDateMeaning.REVISION_AVAILABILITY
+    }.mapNotNullTo(mutableSetOf()) { it.date }
+    return DatedRevision(
+        revision,
+        valueRetrievedAt,
+        availabilityOf(revision, valueRetrievedAt, meaning),
+        publicOn,
+        served.map { Serving(it.distributionId, it.retrievedAt) }.distinct(),
+    )
+}
+
+/**
+ * Rejects evidence that cannot be true, whatever else we know.
+ *
+ * Evidence that merely contradicts the order we inferred for a period's versions is not rejected. It is
+ * kept, and [observationAsOf] reports the ambiguity.
+ */
+fun checkEvidence(revision: RecordedRevision, evidence: Evidence, dataset: Dataset, retrieval: (String) -> Retrieval) {
+    val label = "${revision.seriesId} ${revision.period.start}"
+    val artifact = retrieval(evidence.retrievalId)
+    if (evidence.claim == EvidenceClaim.OBSERVATION_VALUE || evidence.claim == EvidenceClaim.PAST_EDITION_VALUE) {
+        require(artifact.datasetId == dataset.id) {
+            "$label: value belongs to ${dataset.id} but came from ${artifact.datasetId}"
+        }
+    }
+    // An artifact older than the date it is cited for can only be a plan, such as a release calendar.
+    require(evidence.date == null || evidence.date <= artifact.retrievedAt.knowledgeDate()) {
+        "$label: ${evidence.claim} evidence was retrieved before ${evidence.date}"
+    }
+    require(
+        evidence.claim != EvidenceClaim.VERSION_AVAILABILITY || revision.kind != ValueKind.OBSERVED ||
+            revision.period.end <= evidence.date!!,
+    ) { "$label: an OBSERVED value cannot have been public before its period ended" }
+}
+
+/**
+ * Places a new revision in time, rejecting it if its own evidence contradicts it.
  *
  * [dataset] is the one its series belongs to. The value must come from that dataset, but other
- * evidence may come from any. Every store must date revisions with this function.
+ * evidence may come from any. Every store must check new revisions with this function.
  */
-fun dateRevision(revision: RecordedRevision, dataset: Dataset, retrieval: (String) -> Retrieval): DatedRevision {
+fun dateRevision(
+    revision: RecordedRevision,
+    dataset: Dataset,
+    meaning: ModificationDateMeaning = ModificationDateMeaning.UNVERIFIED,
+    retrieval: (String) -> Retrieval,
+): DatedRevision {
     val label = "${revision.seriesId} ${revision.period.start}"
-    val artifacts = revision.evidence.map { it.claim to retrieval(it.retrievalId) }
-
-    val valueArtifacts = artifacts.filter { it.first == EvidenceClaim.OBSERVATION_VALUE }.map { it.second }
-    valueArtifacts.forEach {
-        require(it.datasetId == dataset.id) { "$label: value belongs to ${dataset.id} but came from ${it.datasetId}" }
-    }
-    val valueRetrievedAt = valueArtifacts.minOf { it.retrievedAt }
-
-    // An artifact older than the date it is cited for can only be a plan, such as a release calendar.
-    artifacts.forEach { (claim, artifact) ->
-        val claimedDate = when (claim) {
-            EvidenceClaim.PUBLICATION_TIMING, EvidenceClaim.VERSION_AVAILABILITY -> revision.publishedOn
-            EvidenceClaim.MODIFICATION_TIMING -> revision.sourceModifiedOn
-            else -> null
-        }
-        require(claimedDate == null || claimedDate <= artifact.retrievedAt.knowledgeDate()) {
-            "$label: $claim evidence was retrieved before $claimedDate"
-        }
-    }
-
-    val availability = availabilityOf(revision, valueRetrievedAt, dataset.modificationDateMeaning)
-    require(availability.knownFrom <= valueRetrievedAt.knowledgeDate()) {
+    revision.evidence.forEach { checkEvidence(revision, it, dataset, retrieval) }
+    val dated = place(revision, meaning, retrieval)
+    val retrievedOn = dated.retrievedAt.knowledgeDate()
+    require(dated.publicOn.isEmpty() || dated.publicOn.min() <= retrievedOn) {
         "$label: value was retrieved before it was available"
     }
-    require(revision.kind != ValueKind.OBSERVED || revision.period.end <= availability.knownFrom) {
+    require(revision.kind != ValueKind.OBSERVED || revision.period.end <= dated.availability.knownFrom) {
         "$label: a value known before its period ended cannot be OBSERVED"
     }
-    return DatedRevision(revision, valueRetrievedAt, availability)
+    return dated
 }
 
 /** A [RecordedRevision] placed in its observation's history. [number] starts at 1. */
-data class Revision(val number: Int, val recorded: RecordedRevision, val availability: Availability)
+data class Revision(
+    val number: Int,
+    val recorded: RecordedRevision,
+    val availability: Availability,
+    val id: String = "",
+    val evidence: List<EvidenceEntry> = emptyList(),
+    val recordedIn: Commit? = null,
+)
 
-/** One period's value and history, containing only what was known on the day it was asked for. */
-data class Observation(val period: ReferencePeriod, val revisions: List<Revision>) {
+/** How we know which version was current. */
+enum class CurrentBasis {
+    /** We know of no other version. */
+    ONLY_KNOWN_VERSION,
+
+    /** The source says it replaced the others. */
+    AUTHORITATIVE_ORDER,
+
+    /** It appears last in the evidence we have. */
+    INFERRED_ORDER,
+
+    /** The evidence does not settle it. See [Observation.candidates]. */
+    AMBIGUOUS,
+}
+
+/**
+ * One period's history, containing only what was known on the day it was asked for.
+ *
+ * [candidates] holds every version that may have been current. There is one unless [currentBasis] is
+ * [CurrentBasis.AMBIGUOUS], in which case they differ and there is no [current] value.
+ */
+data class Observation(
+    val period: ReferencePeriod,
+    val revisions: List<Revision>,
+    val candidates: List<Revision>,
+    val currentBasis: CurrentBasis,
+) {
     init {
         require(revisions.isNotEmpty()) { "An observation needs at least one revision" }
+        require(candidates.isNotEmpty() && revisions.containsAll(candidates)) { "Candidates must be known revisions" }
+        require((candidates.size > 1) == (currentBasis == CurrentBasis.AMBIGUOUS)) { "Only ambiguity has several candidates" }
+        require(candidates.size > 1 || candidates.single() == revisions.last()) { "The current revision must be last" }
     }
 
-    val current: Revision get() = revisions.last()
+    val current: Revision? get() = candidates.singleOrNull()
 }
 
 /**
  * Builds one period's observation as known at the close of [asOf], or with everything known if null.
  *
- * This is the only place `asOf` is applied. The current value is taken from the filtered history, so
- * the two cannot disagree. Numbers follow availability order, so a later revision never changes them.
+ * This is the only place `asOf` is applied. Revisions are listed by availability, except that an
+ * established current one comes last.
  */
 fun observationAsOf(revisions: List<DatedRevision>, asOf: LocalDate?): Observation? {
     val visible = revisions
         .filter { asOf == null || it.availability.knownFrom <= asOf }
         .sortedWith(compareBy({ it.availability.knownFrom }, { it.retrievedAt }))
-        .mapIndexed { index, it -> Revision(index + 1, it.recorded, it.availability) }
-    return if (visible.isEmpty()) null else Observation(visible.first().recorded.period, visible)
+    if (visible.isEmpty()) return null
+    val (candidates, basis) = currentAmong(visible, asOf)
+    val ordered = if (candidates.size == 1) visible - candidates.single() + candidates.single() else visible
+    val numbered = ordered.mapIndexed { index, it ->
+        it to Revision(index + 1, it.recorded, it.availability, it.id, it.evidence, it.recordedIn)
+    }
+    return Observation(
+        visible.first().recorded.period,
+        numbered.map { it.second },
+        numbered.filter { it.first in candidates }.map { it.second },
+        basis,
+    )
 }

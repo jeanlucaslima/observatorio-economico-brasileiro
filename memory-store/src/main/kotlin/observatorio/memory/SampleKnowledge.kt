@@ -6,6 +6,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import observatorio.knowledge.Dataset
 import observatorio.knowledge.Dimension
+import observatorio.knowledge.Distribution
 import observatorio.knowledge.Evidence
 import observatorio.knowledge.EvidenceClaim
 import observatorio.knowledge.Frequency
@@ -25,9 +26,10 @@ import observatorio.knowledge.knowledgeDate
  * Real Selic and IPCA values captured once from BCB and IBGE on 2026-12-29, December 2025 onwards.
  *
  * Neither source states when a value was first published, so all of it is known only from that day.
+ *
+ * This is a fixture: the original responses were not kept, so its evidence cannot be verified again.
  */
 object SampleKnowledge {
-    private const val PARSER = "manual-sample-1"
     private val retrievedAt = Instant.parse("2026-12-29T23:39:44Z")
     private val brazil = listOf(Dimension.geography(GeographyScheme.COUNTRY, "BR", "Brasil"))
     private val percent = MeasurementUnit("percent", "Percent", "%")
@@ -44,6 +46,14 @@ object SampleKnowledge {
                     "ibge-sidra-1737", "SIDRA 1737", "IPCA: série histórica",
                     publisherId = "ibge",
                     url = "https://sidra.ibge.gov.br/tabela/1737",
+                ),
+            ),
+            distributions = listOf(
+                Distribution("bcb-sgs-api", "bcb-sgs", "SGS API", "https://api.bcb.gov.br/dados/serie"),
+                Distribution("ibge-apisidra", "ibge-sidra-1737", "SIDRA API", "https://apisidra.ibge.gov.br"),
+                Distribution(
+                    "ibge-servicodados", "ibge-sidra-1737", "IBGE data service",
+                    "https://servicodados.ibge.gov.br/api/v3/agregados",
                 ),
             ),
             indicators = listOf(
@@ -69,24 +79,25 @@ object SampleKnowledge {
             ),
             retrievals = listOf(
                 Retrieval(
-                    "sample-bcb-sgs-11", "bcb-sgs", retrievedAt,
+                    "sample-bcb-sgs-11", "bcb-sgs", "bcb-sgs-api", retrievedAt,
                     "https://api.bcb.gov.br/dados/serie/bcdata.sgs.11/dados?formato=json&dataInicial=01/12/2025&dataFinal=29/12/2026",
-                    "fc8fe5161df2fc515afb9c85510d8f162b913e82af13d9f8b6fa7df2d056342d", PARSER,
+                    "fc8fe5161df2fc515afb9c85510d8f162b913e82af13d9f8b6fa7df2d056342d",
                 ),
                 Retrieval(
-                    "sample-bcb-sgs-432", "bcb-sgs", retrievedAt,
+                    "sample-bcb-sgs-432", "bcb-sgs", "bcb-sgs-api", retrievedAt,
                     "https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados?formato=json&dataInicial=01/12/2025&dataFinal=31/01/2027",
-                    "7b882c457efcb26fe44a36d39cb0e3fa51cb8ee301e4e9d583a29bf7b21f4f38", PARSER,
+                    "7b882c457efcb26fe44a36d39cb0e3fa51cb8ee301e4e9d583a29bf7b21f4f38",
                 ),
                 Retrieval(
-                    "sample-ibge-sidra-1737", "ibge-sidra-1737", retrievedAt,
+                    "sample-ibge-sidra-1737", "ibge-sidra-1737", "ibge-apisidra", retrievedAt,
                     "https://apisidra.ibge.gov.br/values/t/1737/n1/all/v/63,2265,2266/p/last%2013",
-                    "72653d8e5c5a0ea5b472414b6db3a02ddb827321471e996f722cfee0c8831851", PARSER,
+                    "72653d8e5c5a0ea5b472414b6db3a02ddb827321471e996f722cfee0c8831851",
                 ),
                 Retrieval(
-                    "sample-ibge-sidra-1737-periods", "ibge-sidra-1737", Instant.parse("2026-12-29T23:34:14Z"),
+                    "sample-ibge-sidra-1737-periods", "ibge-sidra-1737", "ibge-servicodados",
+                    Instant.parse("2026-12-29T23:34:14Z"),
                     "https://servicodados.ibge.gov.br/api/v3/agregados/1737/periodos",
-                    "3877527545b9eb4ca486763a5191b814779bc8697a83176e358b27531af49dfd", PARSER,
+                    "3877527545b9eb4ca486763a5191b814779bc8697a83176e358b27531af49dfd",
                 ),
             ),
             revisions = selic("bcb-sgs-11") + selic("bcb-sgs-432") + ipcaRevisions(),
@@ -121,9 +132,11 @@ object SampleKnowledge {
             kind = ValueKind.OBSERVED,
             evidence = listOf(
                 Evidence("sample-ibge-sidra-1737", EvidenceClaim.OBSERVATION_VALUE, valueLocator),
-                Evidence("sample-ibge-sidra-1737-periods", EvidenceClaim.MODIFICATION_TIMING, modifiedLocator),
+                Evidence(
+                    "sample-ibge-sidra-1737-periods", EvidenceClaim.MODIFICATION_TIMING, modifiedLocator,
+                    LocalDate.parse(modified),
+                ),
             ),
-            sourceModifiedOn = LocalDate.parse(modified),
         )
     }
 

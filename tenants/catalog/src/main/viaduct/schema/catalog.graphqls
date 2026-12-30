@@ -35,7 +35,7 @@ type Source implements Node @resolver(isBatching: true) {
   datasets: [Dataset!] @resolver
 }
 
-"A collection published by one source, with one access method and release process."
+"A collection published by one source, reachable through one or more distributions."
 type Dataset implements Node @resolver(isBatching: true) {
   id: ID!
   code: String
@@ -83,13 +83,15 @@ type Series implements Node @resolver(isBatching: true) {
   """
   Values for periods starting within `from` to `to`, both inclusive.
 
-  `asOf` returns what was known at the close of that day in Brazil. Omit it for everything known now.
+  `asOf` returns what was public at the close of that day in Brazil, judged by the evidence we have now.
+  `recordedBy` limits the answer to what this system had recorded by that instant. Give both, using the
+  `recordedBy` of an earlier answer, to repeat that answer exactly.
   `limit` accepts 1 to 10000.
   """
-  observations(from: Date, to: Date, asOf: Date, limit: Int! = 1000): ObservationTable @resolver
+  observations(from: Date, to: Date, asOf: Date, recordedBy: DateTime, limit: Int! = 1000): ObservationTable @resolver
 
-  "One period's value and history. Null if nothing was known about it at `asOf`."
-  observation(periodStart: Date!, startAt: DateTime, asOf: Date): Observation @resolver
+  "One period's value and history. Null if nothing was known about it. See `observations` for the times."
+  observation(periodStart: Date!, startAt: DateTime, asOf: Date, recordedBy: DateTime): Observation @resolver
 }
 
 type Unit {
@@ -122,26 +124,35 @@ type ObservationTable {
   count: Int!
   truncated: Boolean!
   asOf: Date
+  "When the last commit this answer could see was made. Null if nothing had been recorded."
+  recordedBy: DateTime
   periodStarts: [Date!]!
   periodEnds: [Date!]!
   "Entries are null unless the period is sub-daily."
   startTimes: [DateTime]!
-  "Entries are null exactly where the kind is MISSING."
+  "Entries are null exactly where the kind is MISSING or AMBIGUOUS."
   values: [BigDecimal]!
   kinds: [ValueKind!]!
   stages: [ReleaseStage!]!
-  "When the returned revision, not the first one, became known."
+  "When the returned revision, not the first one, became known. If ambiguous, the latest candidate."
   knownFrom: [Date!]!
 }
 
 "The value of a series for one reference period, with the history known at the requested `asOf`."
 type Observation {
   period: ReferencePeriod
+  "Null if the kind is MISSING or AMBIGUOUS."
   value: BigDecimal
   kind: ValueKind
   stage: ReleaseStage
-  "The revision that `value`, `kind` and `stage` come from. Always the last of `revisions`."
+  """
+  The revision that `value`, `kind` and `stage` come from. Always the last of `revisions`. Null if the
+  evidence does not settle which one was current.
+  """
   revision: Revision
+  currentBasis: CurrentBasis
+  "Every revision that may have been current. More than one exactly when `currentBasis` is AMBIGUOUS."
+  candidates: [Revision!]
   "Oldest first. Never includes revisions that became known after `asOf`."
   revisions: [Revision!]
 }
@@ -156,9 +167,14 @@ type ReferencePeriod {
 
 "One immutable recorded version of an observation."
 type Revision {
+  "Stable for good. Use this to cite a revision."
+  revisionId: String
+  "Position in this answer. Later evidence can shift it."
   number: Int
   value: BigDecimal
   kind: ValueKind
+  "Set exactly when the kind is MISSING."
+  missingReason: MissingReason
   stage: ReleaseStage
   """
   When the source published something for this period. That may have been an earlier version, so this
@@ -171,7 +187,9 @@ type Revision {
   knownFrom: Date
   knownFromBasis: KnownFromBasis
   methodology: Methodology
-  "Always includes OBSERVATION_VALUE evidence. May cite artifacts we retrieved after `asOf`."
+  "When and by which code this revision was recorded. That can be long after it became public."
+  recordedIn: Commit
+  "Always includes evidence for the value. May cite artifacts we retrieved after `asOf`."
   evidence: [Evidence!]
 }
 
@@ -180,32 +198,86 @@ type Evidence {
   claim: EvidenceClaim
   "Where to look in the artifact: a JSON Pointer for JSON, or a URL fragment such as `page=3`."
   locator: String
+  "Set for PUBLICATION_TIMING, VERSION_AVAILABILITY and MODIFICATION_TIMING."
+  date: Date
+  "Set for SUPERSEDES: the `revisionId` that was replaced."
+  supersededRevisionId: String
   retrieval: Retrieval
+  "Later than the revision's own commit if the evidence was found afterwards."
+  recordedIn: Commit
+}
+
+"One atomic addition to the append-only log."
+type Commit {
+  commitId: String
+  recordedAt: DateTime
+  "The source service that interpreted the artifacts, and its parser version."
+  serviceId: String
+  parserVersion: String
 }
 
 enum EvidenceClaim {
-  "The source gave this value, or gave no value, for this period."
+  "The distribution served this value, or no value, as its present answer when it was retrieved."
   OBSERVATION_VALUE
-  "The source published something for this period on `publishedOn`. Not which version it was."
+  "The artifact states this value as that of a past edition. Not that it was still served."
+  PAST_EDITION_VALUE
+  "The source published something for this period on `date`. Not which version it was."
   PUBLICATION_TIMING
-  "This exact version was public on `publishedOn`."
+  "This exact version was public on `date`."
   VERSION_AVAILABILITY
-  "The source reports `sourceModifiedOn` for this period."
+  "The source reports `date` as when it last modified this period."
   MODIFICATION_TIMING
+  "The source itself says this version replaced another."
+  SUPERSEDES
   "This version was produced with `methodology`."
   METHODOLOGY
   "A decision by an authority set this value. Says nothing about availability."
   POLICY_DECISION
 }
 
-"One fetch from a source, linked by hash to its unmodified raw snapshot."
+"One fetched artifact, identified by the hash of its unmodified bytes."
 type Retrieval implements Node @resolver(isBatching: true) {
   id: ID!
   retrievedAt: DateTime
   requestUrl: String
   contentSha256: String
-  parserVersion: String
+  contentType: String
+  byteCount: Long
+  "False if the bytes were not kept, so evidence citing this artifact cannot be verified again."
+  retained: Boolean
+  distribution: Distribution
   dataset: Dataset
+}
+
+"One way to access a dataset. Distributions of one dataset may be out of step with each other."
+type Distribution implements Node @resolver(isBatching: true) {
+  id: ID!
+  title: String
+  url: String
+  dataset: Dataset
+}
+
+"How we know which revision was current."
+enum CurrentBasis {
+  "No other version is known."
+  ONLY_KNOWN_VERSION
+  "The source says it replaced the others."
+  AUTHORITATIVE_ORDER
+  "It appears last in the evidence we have."
+  INFERRED_ORDER
+  "The evidence does not settle it. See `candidates`."
+  AMBIGUOUS
+}
+
+"Why the source gives no value."
+enum MissingReason {
+  NOT_STATED
+  "The source says no value exists."
+  UNAVAILABLE
+  "A value exists but is withheld."
+  SUPPRESSED
+  "A value was published and then removed."
+  WITHDRAWN
 }
 
 enum KnownFromBasis {
@@ -228,6 +300,8 @@ enum ValueKind {
   ESTIMATED
   "The source reports the period without a value, or has withdrawn it."
   MISSING
+  "Not a kind of value: several differing versions may have been current. Never the kind of a `Revision`."
+  AMBIGUOUS
 }
 
 "Whether the source expects to revise a value. Independent of `ValueKind`."
