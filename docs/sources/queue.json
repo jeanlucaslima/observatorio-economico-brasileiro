@@ -20,7 +20,12 @@
     "browser": "Look for older months",
     "difficulty": "Low",
     "deps": "Raw capture now, parsing later",
-    "checks": "6-digit municipality codes need mapping to the 7-digit scheme. Side-by-side tables on one sheet. \"-\" means missing. Net equals openings less closures"
+    "checks": "6-digit municipality codes need mapping to the 7-digit scheme. Side-by-side tables on one sheet. \"-\" means missing. Net equals openings less closures",
+    "implemented": {
+      "status": "Partial coverage",
+      "asOf": "2026-12-30",
+      "note": "Workbooks May–Oct 2026 read by state (opened, closed, active, opening time; no national row in the source). Six workbooks also kept raw. Bulletins NOT preserved: the site answered with a script challenge; 20 challenge pages sit in the bulletins archive. History before May 2026 exists only in the bulletins."
+    }
   },
   {
     "position": 2,
@@ -43,7 +48,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "Daily series 1, 11 and 13982 fit the committed connector. Monthly series need: SGS monthly periods. Series 432 lists future days, which must be SCHEDULED",
-    "checks": "Sort by date before use. Unit and start match the catalog. 433 equals SIDRA 1737/63. 5727 is close to 5793 + 5760"
+    "checks": "Sort by date before use. Unit and start match the catalog. 433 equals SIDRA 1737/63. 5727 is close to 5793 + 5760",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "332 series: rates incl. the Selic target with scheduled days, money, credit (totals, modality, state), delinquency, spreads, fiscal by level, external, reserves, IBC-Br, IBCR, core inflation, IC-Br, formal-job stocks republished from Novo CAGED. Credit by state and by modality are ingested on request."
+    }
   },
   {
     "position": 3,
@@ -66,7 +76,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "Other variables of 1737 fit the committed connector. The rest need: SIDRA classifications; SIDRA quarterly and yearly periods; a rolling-quarter calendar",
-    "checks": "Header row dropped. Special symbols mapped to missing reasons. 12-month IPCA rebuilt from monthly"
+    "checks": "Header row dropped. Special symbols mapped to missing reasons. 12-month IPCA rebuilt from monthly",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "National tables for prices (IPCA, IPCA-15, INPC, IPP), activity (PIM, PMC, PMS), labour (true-quarter PNAD tables), quarterly and annual national accounts. Moving-quarter tables not read (owner decision)."
+    }
   },
   {
     "position": 4,
@@ -89,7 +104,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "National 2296 fits the committed connector. States need: SIDRA states and municipalities. Rent (7060) needs: SIDRA classifications",
-    "checks": "Material plus labour equals total cost. R$ levels from 1994-07 only"
+    "checks": "Material plus labour equals total cost. R$ levels from 1994-07 only",
+    "implemented": {
+      "status": "Partial coverage",
+      "asOf": "2026-12-30",
+      "note": "SINAPI national and by state from SIDRA; BCB collateral value index (IVG-R) from SGS. FipeZAP not touched (permission pending)."
+    }
   },
   {
     "position": 5,
@@ -112,7 +132,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "SIDRA states and municipalities; SIDRA quarterly and yearly periods; SIDRA classifications",
-    "checks": "27 states each period. State GDP sums to Brazil. Industry covers only some states. No per-capita GDP in 5938: divide by 6579"
+    "checks": "27 states each period. State GDP sums to Brazil. Industry covers only some states. No per-capita GDP in 5938: divide by 6579",
+    "implemented": {
+      "status": "Partial coverage",
+      "asOf": "2026-12-30",
+      "note": "By state: GDP and value added by sector (5938), PNAD quarterly labour, retail, services, industry. Municipal tables not read."
+    }
   },
   {
     "position": 6,
@@ -135,7 +160,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "SGS monthly periods. Macro-region code list",
-    "checks": "Catalog confirmed; values not fetched. Adjusted and unadjusted never mixed"
+    "checks": "Catalog confirmed; values not fetched. Adjusted and unadjusted never mixed",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "IBCR for 13 states and 5 regions, adjusted and unadjusted."
+    }
   },
   {
     "position": 7,
@@ -158,7 +188,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "SIDRA quarterly and yearly periods; SIDRA states and municipalities; SIDRA classifications for 9582",
-    "checks": "States sum to Brazil for local units. Do not join to pre-2022 tables"
+    "checks": "States sum to Brazil for local units. Do not join to pre-2022 tables",
+    "implemented": {
+      "status": "Partial coverage",
+      "asOf": "2026-12-30",
+      "note": "Table 9509 only."
+    }
   },
   {
     "position": 8,
@@ -181,7 +216,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "SIDRA quarterly and yearly periods; SIDRA states and municipalities; SIDRA classifications",
-    "checks": "Estimates and census are different measures. Expect missing years in 6579"
+    "checks": "Estimates and census are different measures. Expect missing years in 6579",
+    "implemented": {
+      "status": "Partial coverage",
+      "asOf": "2026-12-30",
+      "note": "Population estimates (6579) and Census 2022 totals (9514), Brazil and states."
+    }
   },
   {
     "position": 9,
@@ -204,7 +244,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "SIDRA quarterly and yearly periods; SIDRA states and municipalities; SIDRA classifications",
-    "checks": "Production value only from 1994: the currency changes five times up to then. Yield equals output over area"
+    "checks": "Production value only from 1994: the currency changes five times up to then. Yield equals output over area",
+    "implemented": {
+      "status": "Discovered",
+      "asOf": "2026-12-30",
+      "note": "Not started: SIDRA writes a true zero as \"-\", which the reader records as missing. Decide that first."
+    }
   },
   {
     "position": 10,
@@ -228,7 +273,12 @@
     "difficulty": "Medium",
     "deps": "Spreadsheet reader",
     "checks": "Ingest current-price tables only. Dates are Excel serials. Revenue less transfers less expenditure equals the balance. Compare with SGS 5793, which is measured differently",
-    "captureEarly": true
+    "captureEarly": true,
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "Tables 1.1–1.6 monthly and 2.1-A yearly from the bulletin workbook (223 series). 86 past editions kept raw, unread: reading them as vintages needs the VERSION_AVAILABILITY claim."
+    }
   },
   {
     "position": 11,
@@ -251,7 +301,12 @@
     "browser": "None",
     "difficulty": "Medium",
     "deps": "Decision on storing derived totals",
-    "checks": "Rows are not sorted by date. Sum by month against the XLSX. Average maturity is a derived value"
+    "checks": "Rows are not sorted by date. Sum by month against the XLSX. Average maturity is a derived value",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "Stock by security (annex 2.1) and the debt report annexes: composition by index, holders, maturities, average term and life, cost."
+    }
   },
   {
     "position": 12,
@@ -274,7 +329,12 @@
     "browser": "Find the 2026 files",
     "difficulty": "Medium",
     "deps": "Spreadsheet reader",
-    "checks": "12 months sum to TOTAL. Rows sum to TOTAL GERAL. Row labels checked for every year"
+    "checks": "12 months sum to TOTAL. Rows sum to TOTAL GERAL. Row labels checked for every year",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "National collection by tax from 1994, the monthly report table, and collection by state from 2000 (the state file has format faults in 2001–2002 and a doubtful September 2024)."
+    }
   },
   {
     "position": 13,
@@ -297,7 +357,12 @@
     "browser": "None",
     "difficulty": "Medium",
     "deps": "Convention: period is the survey date, target year is a dimension",
-    "checks": "Never mix baseCalculo values. Smoothed (S) and raw (N) kept apart. Early rows lack respondents"
+    "checks": "Never mix baseCalculo values. Smoothed (S) and raw (N) kept apart. Early rows lack respondents",
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "Not ingested: the period convention for expectations is an owner decision."
+    }
   },
   {
     "position": 14,
@@ -320,7 +385,12 @@
     "browser": "Read the methodology for units",
     "difficulty": "Medium",
     "deps": "OData connector; unit for each measure",
-    "checks": "Units are not in the answer. Values can carry 20 decimals"
+    "checks": "Units are not in the answer. Values can carry 20 decimals",
+    "implemented": {
+      "status": "Partial coverage",
+      "asOf": "2026-12-30",
+      "note": "39 monthly series from Olinda. Series in money amounts left out: no documented unit."
+    }
   },
   {
     "position": 15,
@@ -343,7 +413,12 @@
     "browser": "None",
     "difficulty": "Medium",
     "deps": "Account-to-series mapping",
-    "checks": "All 27 states present for a period. A state that has not filed is not zero. The next-page links name an internal host: build them yourself"
+    "checks": "All 27 states present for a period. A state that has not filed is not zero. The next-page links name an internal host: build them yourself",
+    "implemented": {
+      "status": "Partial coverage",
+      "asOf": "2026-12-30",
+      "note": "States only: yearly accounts (DCA, 2013–2025) and year-end fiscal report figures (RGF, 2015–2025). Ingested on request. Municipalities, the Union, RREO not read."
+    }
   },
   {
     "position": 16,
@@ -366,7 +441,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "Subsystem as its own dimension. Hourly needs a sub-daily calendar",
-    "checks": "Codes are padded in one file (\"N  \"). Four subsystems per timestamp. Daily mean of hourly load against daily load"
+    "checks": "Codes are padded in one file (\"N  \"). Four subsystems per timestamp. Daily mean of hourly load against daily load",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "Daily load and stored energy by subsystem from 2000. Natural inflow energy and weekly marginal cost configured on request."
+    }
   },
   {
     "position": 17,
@@ -389,7 +469,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "None for the API",
-    "checks": "States plus undeclared sum to national. Balance equals exports less imports. State names need code mapping"
+    "checks": "States plus undeclared sum to national. Balance equals exports less imports. State names need code mapping",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "Totals, by state and by economic category from 1989/1997. Acquired by ops/acquire-comex.sh, not by the nightly run: the host omits its intermediate certificate."
+    }
   },
   {
     "position": 18,
@@ -413,7 +498,12 @@
     "difficulty": "Medium",
     "deps": "Spreadsheet reader; terms",
     "checks": "Ignore the hidden Aux sheet. \"não disponível\" is missing. Asking prices, never merged with IVAR",
-    "captureEarly": true
+    "captureEarly": true,
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "Permission pending. Nothing fetched."
+    }
   },
   {
     "position": 19,
@@ -436,7 +526,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "State and month name mapping",
-    "checks": "Rows are unsorted. 27 states by month and product"
+    "checks": "Rows are unsorted. 27 states by month and product",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "Monthly sales of 8 fuels by state from 1990."
+    }
   },
   {
     "position": 20,
@@ -459,7 +554,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "Spreadsheet reader. Week start day",
-    "checks": "Skip station rows: they hold company IDs and addresses. Check for survey gaps"
+    "checks": "Skip station rows: they hold company IDs and addresses. Check for survey gaps",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "Monthly average retail prices, Brazil and states, from 2013. The publisher states GNV for August 2014 twice in six states; those months hold no value."
+    }
   },
   {
     "position": 21,
@@ -483,7 +583,12 @@
     "difficulty": "Medium",
     "deps": "Spreadsheet reader",
     "checks": "Classes sum to total. Regions sum to Brazil. The * maps to PROVISIONAL",
-    "captureEarly": true
+    "captureEarly": true,
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "Consumption by class, region, subsystem, state and market; consumers by region."
+    }
   },
   {
     "position": 22,
@@ -507,7 +612,12 @@
     "difficulty": "Low",
     "deps": "Spreadsheet reader. A non-Brazil geography rule",
     "checks": "Skip the hidden \"Mismatch Details\" sheet. \"…\" is missing. Units are in their own row",
-    "captureEarly": true
+    "captureEarly": true,
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "87 monthly series from 1960."
+    }
   },
   {
     "position": 23,
@@ -530,7 +640,12 @@
     "browser": "None",
     "difficulty": "Medium",
     "deps": "Field dictionary. National and state sums",
-    "checks": "Zero may mean \"not applicable that month\". Programme changes break series"
+    "checks": "Zero may mean \"not applicable that month\". Programme changes break series",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "Bolsa Família and Cadastro Único, Brazil and states, through the VIS DATA tool (not a documented API; owner to accept)."
+    }
   },
   {
     "position": 24,
@@ -553,7 +668,12 @@
     "browser": "None",
     "difficulty": "Medium",
     "deps": "Aggregation by function",
-    "checks": "Function totals against RTN, which uses other concepts. Committed, settled and paid kept apart"
+    "checks": "Function totals against RTN, which uses other concepts. Committed, settled and paid kept apart",
+    "implemented": {
+      "status": "Discovered",
+      "asOf": "2026-12-30",
+      "note": "Not started: the API needs a registered key."
+    }
   },
   {
     "position": 25,
@@ -576,7 +696,12 @@
     "browser": "Yes: open one table page and record the real link",
     "difficulty": "Medium",
     "deps": "Spreadsheet reader",
-    "checks": "Receita and Tesouro figures kept as separate indicators. Levels sum to total"
+    "checks": "Receita and Tesouro figures kept as separate indicators. Levels sum to total",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "Yearly, by level of government, 2010–2025."
+    }
   },
   {
     "position": 26,
@@ -599,7 +724,12 @@
     "browser": "Yes: confirm the tables workbook in Drive",
     "difficulty": "High",
     "deps": "FTP and 7z are unsupported. File exceeds the 32 MiB cap",
-    "checks": "Net equals admissions less dismissals. Adjusted and unadjusted kept apart"
+    "checks": "Net equals admissions less dismissals. Adjusted and unadjusted kept apart",
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "The tables workbook is 45 MB on Google Drive, whose robots.txt disallows fetching. Formal-job stocks come from SGS instead (package 01)."
+    }
   },
   {
     "position": 27,
@@ -622,7 +752,12 @@
     "browser": "None",
     "difficulty": "Medium",
     "deps": "Spreadsheet reader",
-    "checks": "Compare annual GDP with SIDRA 5938. Not independent evidence of IBGE accounts"
+    "checks": "Compare annual GDP with SIDRA 5938. Not independent evidence of IBGE accounts",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "São Paulo monthly and quarterly GDP. No licence declared."
+    }
   },
   {
     "position": 28,
@@ -645,7 +780,12 @@
     "browser": "None",
     "difficulty": "Medium",
     "deps": "Aggregation rule",
-    "checks": "Domestic and international apart. Blank is not zero"
+    "checks": "Domestic and international apart. Blank is not zero",
+    "implemented": {
+      "status": "Connector implemented",
+      "asOf": "2026-12-30",
+      "note": "Not merged (branch pending/anac-sums): every figure would be our own sum of airline rows. Owner decision."
+    }
   },
   {
     "position": 29,
@@ -668,7 +808,12 @@
     "browser": "None",
     "difficulty": "Medium",
     "deps": "Distributor list. Tariffs hold for irregular ranges",
-    "checks": "Tariff validity ranges must not overlap"
+    "checks": "Tariff validity ranges must not overlap",
+    "implemented": {
+      "status": "Partial coverage",
+      "asOf": "2026-12-30",
+      "note": "Installed capacity by state and by source, and the tariff flag charge. Tariffs and SAMP too large as CSV."
+    }
   },
   {
     "position": 30,
@@ -691,7 +836,12 @@
     "browser": "Watch the request BCB's own page makes",
     "difficulty": "Medium",
     "deps": "A working request",
-    "checks": "Adoption is not activity"
+    "checks": "Adoption is not activity",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "Monthly Pix count and value, and registered users."
+    }
   },
   {
     "position": 31,
@@ -714,7 +864,12 @@
     "browser": "As 27",
     "difficulty": "Medium",
     "deps": "A working request",
-    "checks": "Nominal values. Quarterly total against monthly"
+    "checks": "Nominal values. Quarterly total against monthly",
+    "implemented": {
+      "status": "Partial coverage",
+      "asOf": "2026-12-30",
+      "note": "TED, boleto, cheque monthly; cards and withdrawals quarterly."
+    }
   },
   {
     "position": 32,

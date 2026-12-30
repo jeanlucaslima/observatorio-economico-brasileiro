@@ -64,12 +64,32 @@ class Observatory(
             store.register(
                 CatalogEntries(portfolio.sources, portfolio.datasets, portfolio.distributions, portfolio.indicators, series = portfolio.series),
             )
-            Ingestion(store, artifacts, BoundedFetcher(fetcher, limits, clock, events), clock, events).run(tasks, trigger)
+            Ingestion(store, artifacts, BoundedFetcher(fetcher, limits, clock, events), clock, events).run(askedOnce(tasks), trigger)
         } catch (e: Exception) {
             events.record("run-aborted", mapOf("failure" to e))
             throw e
         }
     }
+
+    /**
+     * Needs of one distribution whose plans ask for exactly the same addresses become one need, from the earliest start.
+     *
+     * A service that reads a whole file asks for the same file whatever the window, and reads every series in it each
+     * time. Its series start in different months, so without this the file would be fetched, read and compared once
+     * for each distinct start: the World Bank's workbook fifteen times a night.
+     */
+    private fun askedOnce(tasks: List<IngestionTask>): List<IngestionTask> =
+        tasks.groupBy { (service, need) ->
+            val asked = try {
+                service.plan(need).map { group -> group.requests.map { it.uri } }
+            } catch (e: IllegalArgumentException) {
+                null // The run reports it.
+            }
+            if (asked == null) need else Triple(service, need.distributionId, asked)
+        }.values.map { same ->
+            val first = same.first()
+            if (same.size == 1) first else IngestionTask(first.service, first.need.copy(seriesIds = same.flatMap { it.need.seriesIds }, from = same.minOf { it.need.from }))
+        }
 
     /**
      * Keeps files of [distributionId] as they are, read by nobody: see [Capture]. Each address is an `https` download or a
