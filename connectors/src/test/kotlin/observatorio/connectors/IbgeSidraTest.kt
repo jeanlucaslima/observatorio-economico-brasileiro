@@ -17,7 +17,7 @@ private const val SIDRA = "https://apisidra.ibge.gov.br/values"
 private fun sample(name: String): ByteArray = checkNotNull(object {}.javaClass.getResource("/recorded/$name")) { name }.readBytes()
 
 private val QUARTERLY_TABLES = setOf(4099, 4093, 5436, 4097, 5606, 1846, 1621, 1620, 5932, 2072, 6612, 6613)
-private val MONTHLY_TABLES = setOf(8888, 8880, 8881, 8882, 8883, 5906, 8688, 3065, 6903, 1737, 7060, 1736, 2296, 7063, 8887)
+private val MONTHLY_TABLES = setOf(8888, 8880, 8881, 8882, 8883, 5906, 8688, 3065, 6903, 1737, 7060, 1736, 2296, 7063, 8887, 1419, 1100)
 private val YEARLY_TABLES = setOf(6579, 5938, 6784, 9509, 9514, 7533, 7435, 5603, 10455, 2715, 1407, 10762, 10653)
 
 /** The configured tables. Samples were recorded on 2026-12-30 from the requests that the tests expect. */
@@ -249,5 +249,36 @@ class IbgeSidraTest {
         )
         assertEquals(14, values.size)
         assertEquals("ibge-sidra-7435-10681 2012-01-01 0.540", values.first())
+    }
+
+    private val cities = "1200401,2111300,2800308,5002704,5208707,5300108"
+
+    @Test
+    fun `reads the general index of the surveyed municipalities`() {
+        val values = read(
+            "ibge-sidra-7060-63-mun5300108", "2026-11-01", "2026-11-30",
+            "/t/7060/n6/$cities/v/63,2265,69/p/202611-202611/c315/7169", "sidra-7060-monthly-n6-general.json",
+            "ibge-sidra-7060-2265-mun5300108", "ibge-sidra-7060-69-mun5300108",
+        )
+        assertEquals(18, values.size)
+        assertEquals(true, "ibge-sidra-7060-63-mun5300108 2026-11-01 0.14" in values)
+    }
+
+    @Test
+    fun `asks a table that has ended for nothing later, and reads a municipality from before it was surveyed as missing`() {
+        val values = read(
+            "ibge-sidra-1419-63-mun2800308", "2018-04-01", "2018-05-31",
+            "/t/1419/n6/$cities/v/63/p/201804-201805/c315/7169,7170", "sidra-1419-monthly-n6-entry.json",
+            "ibge-sidra-1419-63-c315-7170-mun2800308",
+        )
+        assertEquals(true, "ibge-sidra-1419-63-mun2800308 2018-04-01 null" in values)
+        assertEquals(24, values.size)
+        val general = descriptors.single { it.seriesId == "ibge-sidra-1419-63-mun5300108" }
+        val need = SyncNeed(
+            "ibge-sidra-1419", general.distributionId, listOf(general.seriesId), general.coverage.from,
+            LocalDate.parse("2026-12-31"), setOf(NeedReason.REQUESTED),
+        )
+        assertEquals("$SIDRA/t/1419/n6/$cities/v/63/p/201201-201912/c315/7169", service.plan(need).single().requests.single().uri.toString())
+        assertEquals(true, general.seriesId in portfolio.onRequest)
     }
 }

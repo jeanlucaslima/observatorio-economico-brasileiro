@@ -28,6 +28,8 @@ internal fun ibgeSidra(url: String): PortfolioPart {
         distributions = tables.map { it.distribution },
         indicators = tables.flatMap { it.indicators }.distinct(),
         series = tables.flatMap { it.series },
+        // The municipal price tables that have ended never change, and a run has few requests to spare.
+        seriesOnRequest = tables.filter { it.through != null }.flatMap { table -> table.series.map { it.id } }.toSet(),
         services = listOf(SidraService(tables.map { it.sidra() })),
     )
 }
@@ -120,6 +122,8 @@ private class Table(
     val from: LocalDate,
     byState: Boolean,
     capitals: Boolean = false,
+    /** The last day of a table that has ended. Its series are ingested by name only. */
+    val through: LocalDate? = null,
 ) {
     val distribution = Distribution(
         "${dataset.id}-api${if (byState) "-uf" else if (capitals) "-mun" else ""}", dataset.id,
@@ -153,14 +157,14 @@ private class Table(
             place + classified + listOfNotNull(measure.adjustment),
         )
         descriptors += SeriesDescriptor(
-            id, distribution.id, calendar, publication, HistoricalCoverage(measure.from ?: from, measure.through), measure.revisions, Duration.ofHours(6),
+            id, distribution.id, calendar, publication, HistoricalCoverage(measure.from ?: from, measure.through ?: through), measure.revisions, Duration.ofHours(6),
         )
         variables[id] = SidraVariable(
             measure.code, measure.sidraUnit, ordered.associate { it.classification to it.id }, state?.first, capital?.first,
         )
     }
 
-    fun sidra() = SidraTable(number, dataset, distribution, descriptors, variables, period)
+    fun sidra() = SidraTable(number, dataset, distribution, descriptors, variables, period, through)
 }
 
 private fun dataset(number: Int, title: String) =
@@ -719,7 +723,71 @@ private fun prices(url: String): List<Table> {
     val costChange = change(1196, construction, "Construction cost per square metre, monthly change", Transformation.CHANGE_ON_PREVIOUS_PERIOD)
     val constructionData = dataset(2296, "Custo médio m² em moeda corrente e variações percentuais no mês, no ano e em doze meses")
 
-    return listOf(
+    val currentIpca = dataset(
+        7060,
+        "IPCA - Variação mensal, acumulada no ano, acumulada em 12 meses e peso mensal, para o índice geral, grupos, " +
+            "subgrupos, itens e subitens de produtos e serviços (a partir de janeiro/2020)",
+    )
+    val currentInpc = dataset(
+        7063,
+        "INPC - Variação mensal, acumulada no ano, acumulada em 12 meses e peso mensal, para o índice geral, grupos, " +
+            "subgrupos, itens e subitens de produtos e serviços (a partir de janeiro/2020)",
+    )
+
+    // The six surveyed municipalities, and the month each entered the index. IBGE's ten metropolitan regions are its
+    // territorial level 7, which we have no geography for, so they are not read.
+    val surveyed = mapOf(
+        "5208707" to LocalDate.of(2012, 1, 1), "5300108" to LocalDate.of(2012, 1, 1), "5002704" to LocalDate.of(2014, 1, 1),
+        "1200401" to LocalDate.of(2018, 5, 1), "2111300" to LocalDate.of(2018, 5, 1), "2800308" to LocalDate.of(2018, 5, 1),
+    )
+    val cities = CAPITALS.filter { it.first in surveyed }
+
+    /** The general index and the monthly change of each group, of one index in each surveyed municipality. */
+    fun municipal(data: Dataset, number: Int, indicator: Indicator, name: String, codes: List<Int>, through: LocalDate? = null): Table {
+        val (monthlyCode, yearToDateCode, yearlyCode) = codes
+        val start = LocalDate.of(if (through == null) 2020 else 2012, 1, 1)
+        return Table(number, data, url, SidraPeriod.MONTH, PRICES_OUT, start, byState = false, capitals = true, through = through).apply {
+            val general = listOf(
+                change(monthlyCode, indicator, "$name, monthly change", Transformation.CHANGE_ON_PREVIOUS_PERIOD),
+                // The first eleven months of the current tables are served as "...".
+                change(yearlyCode, indicator, "$name, 12-month change", Transformation.CHANGE_OVER_12_MONTHS),
+                change(yearToDateCode, indicator, "$name, year-to-date change", Transformation.CHANGE_YEAR_TO_DATE),
+            )
+            val byGroup = change(monthlyCode, indicator, "$name by group, monthly change", Transformation.CHANGE_ON_PREVIOUS_PERIOD)
+            cities.forEach { city ->
+                val from = maxOf(start, surveyed.getValue(city.first))
+                general.forEach { add(it.copy(from = from), groups.first(), capital = city) }
+                groups.drop(1).forEach { add(byGroup.copy(from = from), it, capital = city) }
+            }
+        }
+    }
+
+    val oldEnd = LocalDate.of(2019, 12, 31)
+    val ipcaCodes = listOf(63, 69, 2265)
+    val inpcCodes = listOf(44, 68, 2292)
+    // As with the national groups, the tables of 2012 to 2019 are datasets of their own and are not spliced.
+    val municipalPrices = listOf(
+        municipal(currentIpca, 7060, IPCA, "IPCA", ipcaCodes),
+        municipal(currentInpc, 7063, inpc, "INPC", inpcCodes),
+        municipal(
+            dataset(
+                1419,
+                "IPCA - Variação mensal, acumulada no ano, acumulada em 12 meses e peso mensal, para o índice geral, grupos, " +
+                    "subgrupos, itens e subitens de produtos e serviços (de janeiro/2012 até dezembro/2019)",
+            ),
+            1419, IPCA, "IPCA", ipcaCodes, oldEnd,
+        ),
+        municipal(
+            dataset(
+                1100,
+                "INPC - Variação mensal, acumulada no ano, acumulada em 12 meses e peso mensal, para o índice geral, grupos, " +
+                    "subgrupos, itens e subitens de produtos e serviços (de janeiro/2012 até dezembro/2019)",
+            ),
+            1100, inpc, "INPC", inpcCodes, oldEnd,
+        ),
+    )
+
+    return municipalPrices + listOf(
         monthly(
             dataset(
                 3065,
@@ -757,14 +825,7 @@ private fun prices(url: String): List<Table> {
             add(level(2266, IPCA, "IPCA, index level", "Número-índice", SidraUnits.index1993))
         },
         // Weights and groups since 2020. A dataset of its own, not to be spliced with table 1737.
-        monthly(
-            dataset(
-                7060,
-                "IPCA - Variação mensal, acumulada no ano, acumulada em 12 meses e peso mensal, para o índice geral, grupos, " +
-                    "subgrupos, itens e subitens de produtos e serviços (a partir de janeiro/2020)",
-            ),
-            7060, LocalDate.of(2020, 1, 1),
-        ) {
+        monthly(currentIpca, 7060, LocalDate.of(2020, 1, 1)) {
             val measures = listOf(
                 change(63, IPCA, "IPCA by group, monthly change", Transformation.CHANGE_ON_PREVIOUS_PERIOD),
                 change(2265, IPCA, "IPCA by group, 12-month change", Transformation.CHANGE_OVER_12_MONTHS),
@@ -787,14 +848,7 @@ private fun prices(url: String): List<Table> {
             add(level(2289, inpc, "INPC, index level", "Número-índice", SidraUnits.index1993))
         },
         // The same groups for the INPC, also since 2020.
-        monthly(
-            dataset(
-                7063,
-                "INPC - Variação mensal, acumulada no ano, acumulada em 12 meses e peso mensal, para o índice geral, grupos, " +
-                    "subgrupos, itens e subitens de produtos e serviços (a partir de janeiro/2020)",
-            ),
-            7063, LocalDate.of(2020, 1, 1),
-        ) {
+        monthly(currentInpc, 7063, LocalDate.of(2020, 1, 1)) {
             val measures = listOf(
                 change(44, inpc, "INPC by group, monthly change", Transformation.CHANGE_ON_PREVIOUS_PERIOD),
                 // The first eleven months of the table are served as "...".

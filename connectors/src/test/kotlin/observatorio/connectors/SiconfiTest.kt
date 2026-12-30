@@ -191,7 +191,10 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(252, portfolio.onRequest.count { it.startsWith("senatran-") })
         // And the social security yearbooks, which come out once a year.
         assertEquals(156, portfolio.onRequest.count { it.startsWith("mps-benefits-") })
-        assertEquals(567 + 270 + capitals.size + 81 + 47 + 131 + 32 + 22 + 252 + 156, portfolio.onRequest.size)
+        // And the municipal price tables of 2012 to 2019, which have ended.
+        val ended = portfolio.onRequest.count { it.startsWith("ibge-sidra-") }
+        assertEquals(144, ended)
+        assertEquals(567 + 270 + capitals.size + 81 + 47 + 131 + 32 + 22 + 252 + 156 + ended, portfolio.onRequest.size)
         // As the run plans it: needs of one distribution that ask for the same addresses are asked for once.
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->

@@ -86,6 +86,8 @@ data class SidraTable(
     val series: List<SeriesDescriptor>,
     val variables: Map<String, SidraVariable>,
     val period: SidraPeriod = SidraPeriod.MONTH,
+    /** The last day of a table that has ended. Nothing later is asked for. */
+    val through: LocalDate? = null,
 ) {
     /** 1 for Brazil, 3 for states and 6 for municipalities. */
     internal val level = variables.values.maxOfOrNull { it.level } ?: 1
@@ -144,7 +146,7 @@ class SidraService(private val tables: List<SidraTable>) : SourceService {
         require(perPeriod <= MAX_VALUES) { "One period of table ${table.number} already has $perPeriod values" }
         val months = MAX_VALUES / perPeriod * table.period.months
 
-        val last = table.period.containing(need.to)
+        val last = table.period.containing(minOf(need.to, table.through ?: need.to))
         return generateSequence(table.period.containing(need.from)) { it.plusMonths(months) }.takeWhile { it <= last }.map { from ->
             val to = minOf(last, from.plusMonths(months - table.period.months))
             val uri = "${table.distribution.url}/values/t/${table.number}/n${table.level}/$places/v/${selection.variables.joinToString(",")}" +

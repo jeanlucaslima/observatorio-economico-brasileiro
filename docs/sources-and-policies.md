@@ -146,10 +146,10 @@ Three things here are not as the engine would have them, and each is deliberate:
 
 - **Some series are ingested on request.** A run that names no series, such as the nightly one, leaves out
   what the portfolio marks `onRequest` (a whole part) or `seriesOnRequest` (some of a part's series), because a
-  run may make 500 requests in all and the nightly one already plans 422 first requests. These are the states' accounts and
+  run may make 500 requests in all and the nightly one already plans 424 first requests. These are the states' accounts and
   fiscal reports from SICONFI (one request per state and year), the SGS series of credit by state and by
   modality (one request per series), the ONS's inflow energy and marginal cost (a file per year), the capitals' accounts and reports likewise, the social security yearbooks (published once a year), the SENATRAN's
-  fleet (a workbook per month) and the ANP's available gas (held back until its meaning is known). Ingest them by
+  fleet (a workbook per month), SIDRA's municipal price tables of 2012 to 2019 (1419 and 1100, which have ended) and the ANP's available gas (held back until its meaning is known). Ingest them by
   naming their series, and for SICONFI a span of years at a time:
   `ops/observatorio.sh ingest <series ids> --from 2020-01-01 --to 2025-12-31`. Nothing refreshes them otherwise.
   `SiconfiDcaServiceTest` fails if a run that names nothing would plan more than 430 first requests, counted as
