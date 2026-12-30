@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Starts PostgreSQL at boot, before anyone logs in. Do not also use `brew services` for it. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>org.observatorio.postgresql</string>
+    <key>UserName</key><string>@USER@</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@PG_BIN@/postgres</string>
+        <string>-D</string>
+        <string>@PG_DATA@</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict><key>LC_ALL</key><string>en_US.UTF-8</string></dict>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>ExitTimeOut</key><integer>60</integer>
+    <key>StandardOutPath</key><string>@ROOT@/runs/postgresql.log</string>
+    <key>StandardErrorPath</key><string>@ROOT@/runs/postgresql.log</string>
+</dict>
+</plist>

@@ -1,0 +1,7 @@
+# The whole pg_hba.conf for a PostgreSQL that serves only this project, on this machine.
+# Homebrew's default trusts every local connection, which would make the passwords and the two roles pointless.
+# The operating system user administers the server through the socket. Everyone else needs a password, and
+# anything not listed is refused.
+local   all   all                   peer
+host    all   all   127.0.0.1/32    scram-sha-256
+host    all   all   ::1/128         scram-sha-256
