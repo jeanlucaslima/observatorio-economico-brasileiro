@@ -267,6 +267,27 @@ class HttpServiceTest {
     }
 
     @Test
+    fun `does not use a variable's default when the variable is given as null`() {
+        // The null applies, so `last` is absent and `limit` rules.
+        val query = "query(\$n: Int = 1) { catalog { series(limit: 100) { observations(last: \$n, limit: 10000) { count } } } }"
+        costly(query, mapOf("n" to null))
+        QueryLimits.check(query)
+        QueryLimits.check(query, mapOf("n" to 1))
+        // The same for a list of IDs: absent takes the default, null does not.
+        val ids = "query(\$i: [ID!] = [\"a\"]) { nodes(ids: \$i) { ... on Series { observations(limit: 10000) { count } } } }"
+        QueryLimits.check(ids, mapOf("i" to null))
+        costly(ids, mapOf("i" to List(100) { "a" }))
+    }
+
+    @Test
+    fun `says so when null is given where the engine needs a value`() {
+        val response = serve().ask("query(\$n: Int) { catalog { series(limit: \$n) { title } } }", mapOf("n" to null))
+        assertEquals(200, response.status)
+        assertContains(response.message, "coerced Null value")
+        assertEquals("ValidationError", response.errors.single().at("extensions", "classification"))
+    }
+
+    @Test
     fun `keeps helpful messages and hides what is inside`() {
         val service = serve()
         mapOf(

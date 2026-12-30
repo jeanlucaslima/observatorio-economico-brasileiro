@@ -6,6 +6,7 @@ import graphql.language.FragmentDefinition
 import graphql.language.FragmentSpread
 import graphql.language.InlineFragment
 import graphql.language.IntValue
+import graphql.language.NullValue
 import graphql.language.ArrayValue
 import graphql.language.OperationDefinition
 import graphql.language.SelectionSet
@@ -217,12 +218,16 @@ object QueryLimits {
             )
         }
 
-        /** The argument's value as a number, from the text, the variables or the variable's default. */
+        /**
+         * The argument's value as a number, from the text, the variables or the variable's default. Null if the
+         * argument is absent, as it is when a variable is given as null: a default applies only to a variable
+         * that is not given at all.
+         */
         private fun number(field: Field, argument: String): Long? {
             val value = field.arguments.firstOrNull { it.name == argument }?.value ?: return null
             if (value !is VariableReference) return literal(value)
-            val given = variables[value.name]
-            return if (given != null) numeric(given) else defaults[value.name]?.let(::literal)
+            if (value.name in variables) return variables[value.name]?.let(::numeric)
+            return defaults[value.name]?.let(::literal)
         }
 
         /**
@@ -239,14 +244,22 @@ object QueryLimits {
         private fun bounded(number: BigDecimal) =
             number.max((-SATURATED).toBigDecimal()).min(SATURATED.toBigDecimal()).toLong()
 
-        private fun literal(value: Value<*>) =
-            (value as? IntValue)?.value?.toBigDecimal()?.let(::bounded)
+        /** A literal that is neither a number nor null is charged as the maximum; the engine refuses it anyway. */
+        private fun literal(value: Value<*>): Long? = when (value) {
+            is IntValue -> bounded(value.value.toBigDecimal())
+            is NullValue -> null
+            else -> SATURATED
+        }
 
         private fun count(value: Value<*>): Long {
             val size = when (value) {
                 is ArrayValue -> value.values.sumOf { if (it is VariableReference) count(it) else 1L }
-                is VariableReference -> (variables[value.name] as? List<*>)?.size?.toLong()
-                    ?: return defaults[value.name]?.let { if (it is VariableReference) 1L else count(it) } ?: 1
+                // A single ID stands for a list of one; null and an absent variable without a default give none.
+                is VariableReference -> if (value.name in variables) {
+                    (variables[value.name] as? List<*>)?.size?.toLong() ?: 1
+                } else {
+                    return defaults[value.name]?.takeUnless { it is VariableReference }?.let(::count) ?: 1
+                }
                 else -> 1L
             }
             return size.coerceAtLeast(1)

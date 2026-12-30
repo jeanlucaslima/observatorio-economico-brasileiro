@@ -1,5 +1,6 @@
 package observatorio
 
+import graphql.execution.NonNullableValueCoercedAsNullException
 import java.util.UUID
 
 /**
@@ -35,6 +36,11 @@ class SafeErrors(private val log: (String) -> Unit) {
 
     /** One error for a failure that gave no response at all. */
     fun unexpected(failure: Throwable): Map<String, Any?> {
+        // The engine throws this one, instead of answering, for a variable given as null where a value is needed.
+        if (failure is NonNullableValueCoercedAsNullException) {
+            return mapOf("message" to failure.message, "extensions" to mapOf("classification" to "ValidationError"))
+        }
+
         val id = newId()
         log("error $id: ${failure.stackTraceToString()}")
         return mapOf("message" to "Internal error (error $id)", "extensions" to mapOf("code" to "INTERNAL", "errorId" to id))
