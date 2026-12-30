@@ -167,6 +167,7 @@ private val YEARLY_EDITION = PublicationPolicy { period ->
 internal fun receitaFederal(
     history: String = "${RFB_COLLECTION.url}/arrecadacao-das-receitas-federais-1994-a-2025.xlsx/@@download/file",
     reports: String = RFB_MONTHLY.url!!,
+    states: String = RFB_STATES_FILE,
 ): PortfolioPart {
     val descriptors = RFB_LINES.map {
         SeriesDescriptor(
@@ -181,16 +182,17 @@ internal fun receitaFederal(
             HistoricalCoverage(LocalDate.of(2021, 1, 1)), RevisionPolicy(RevisionScope.Everything, Duration.ofDays(30)), Duration.ofHours(12),
         )
     }
+    val byState = receitaFederalStates(states)
     return PortfolioPart(
         sources = listOf(RFB),
-        datasets = listOf(RFB_COLLECTION),
-        distributions = listOf(RFB_HISTORY, RFB_MONTHLY),
+        datasets = listOf(RFB_COLLECTION) + byState.datasets,
+        distributions = listOf(RFB_HISTORY, RFB_MONTHLY) + byState.distributions,
         indicators = RFB_LINES.map {
             Indicator(
                 "federal-collection-${it.key}", "RFB_${it.key.uppercase().replace('-', '_')}", listOfNotNull(it.parent, it.label).joinToString(": "), RFB.id,
                 listOfNotNull("${it.title}. Federal collection at current prices, as compiled by the RFB", it.note).joinToString(". "),
             )
-        },
+        } + byState.indicators,
         series = RFB_LINES.map {
             Series(
                 it.seriesId, it.key, "Federal collection: ${it.title}", "federal-collection-${it.key}", RFB_COLLECTION.id, Frequency.MONTHLY,
@@ -201,11 +203,11 @@ internal fun receitaFederal(
                 column.seriesId, "monthly-${column.key}", "Federal collection: ${RFB_LINES.single { it.key == column.key }.title} (from the monthly report, 2021 onwards)",
                 "federal-collection-${column.key}", RFB_COLLECTION.id, Frequency.MONTHLY, Transformation.NONE, Units.brlMillion, BRAZIL,
             )
-        },
+        } + byState.series,
         services = listOf(
             RfbHistoryService(RFB_COLLECTION, RFB_HISTORY, descriptors, RFB_LINES, URI(history)),
             RfbMonthlyService(RFB_COLLECTION, RFB_MONTHLY, monthly, RFB_MONTHLY_COLUMNS, reports),
-        ),
+        ) + byState.services,
     )
 }
 
