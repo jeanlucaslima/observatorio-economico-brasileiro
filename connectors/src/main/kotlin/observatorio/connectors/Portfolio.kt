@@ -31,7 +31,7 @@ class PortfolioPart(
  * add a line there. Economy refers to series by these IDs.
  */
 class Portfolio(sgsUrl: String = "https://api.bcb.gov.br/dados/serie", sidraUrl: String = "https://apisidra.ibge.gov.br") {
-    private val parts = listOf(bcbSgs(sgsUrl), ibgeSidra(sidraUrl), treasury(), treasuryDebt(), treasuryTaxBurden(), archives())
+    private val parts = listOf(bcbSgs(sgsUrl), ibgeSidra(sidraUrl), treasury(), treasuryDebt(), treasuryTaxBurden(), epe(), archives())
 
     val sources = parts.flatMap { it.sources }.distinct()
     val datasets = parts.flatMap { it.datasets }

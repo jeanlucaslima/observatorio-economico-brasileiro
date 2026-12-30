@@ -14,27 +14,21 @@ internal val STN = Source("stn", "STN", "Secretaria do Tesouro Nacional", "https
  */
 internal fun archives(): PortfolioPart {
     val memp = Source("memp", "MEMP", "Ministério do Empreendedorismo, da Microempresa e da Empresa de Pequeno Porte", "https://www.gov.br/memp")
-    val epe = Source("epe", "EPE", "Empresa de Pesquisa Energética", "https://www.epe.gov.br")
     val worldBank = Source("world-bank", "WB", "World Bank", "https://www.worldbank.org")
 
     val mapa = Dataset(
         "memp-mapa-de-empresas", "MAPA_EMPRESAS", "Mapa de Empresas: arquivos mensais de dados", memp.id,
         "https://www.gov.br/memp/pt-br/acesso-a-informacao/dados-abertos/repositorio-de-dados-abertos",
     )
-    val consumption = Dataset(
-        "epe-electricity-consumption", "EPE_CONSUMO", "Consumo mensal de energia elétrica por classe", epe.id,
-        "https://www.epe.gov.br/pt/publicacoes-dados-abertos/publicacoes/consumo-de-energia-eletrica",
-    )
     val pinkSheet = Dataset(
         "world-bank-pink-sheet", "PINK_SHEET", "Commodity Price Data (The Pink Sheet)", worldBank.id,
         "https://www.worldbank.org/en/research/commodity-markets", "CC BY 4.0",
     )
     return PortfolioPart(
-        sources = listOf(memp, epe, worldBank),
-        datasets = listOf(mapa, consumption, pinkSheet),
+        sources = listOf(memp, worldBank),
+        datasets = listOf(mapa, pinkSheet),
         distributions = listOf(
             Distribution("memp-mapa-de-empresas-files", mapa.id, "Monthly workbooks linked from the open data page", mapa.url),
-            Distribution("epe-electricity-consumption-files", consumption.id, "Workbooks overwritten each month", consumption.url),
             Distribution("world-bank-pink-sheet-files", pinkSheet.id, "Monthly and annual historical workbooks, replaced each month", pinkSheet.url),
         ),
     )
