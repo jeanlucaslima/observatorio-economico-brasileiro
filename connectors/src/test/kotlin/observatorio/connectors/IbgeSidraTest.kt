@@ -52,6 +52,9 @@ class IbgeSidraTest {
                 "ibge-sidra-4099-4099", "ibge-sidra-4093-12466", "ibge-sidra-5436-5933", "ibge-sidra-8880-7170-c11046-56734",
                 "ibge-sidra-5906-7168-c11046-56726", "ibge-sidra-6579-9324", "ibge-sidra-5938-37", "ibge-sidra-2296-48",
                 "ibge-sidra-2296-1196", "ibge-sidra-9514-93", "ibge-sidra-8888-12606", "ibge-sidra-8888-12607",
+                "ibge-sidra-4099-4118", "ibge-sidra-4093-4096", "ibge-sidra-4093-4097", "ibge-sidra-4093-4088", "ibge-sidra-4093-4090",
+                "ibge-sidra-4093-4092", "ibge-sidra-4093-4723", "ibge-sidra-5436-5935", "ibge-sidra-8880-7169-c11046-56734",
+                "ibge-sidra-8881-7169-c11046-56736", "ibge-sidra-8881-7170-c11046-56736", "ibge-sidra-5906-7167-c11046-56726",
             ),
             families.keys,
         )
@@ -77,11 +80,11 @@ class IbgeSidraTest {
         }
     }
 
-    /** Plans [id] from [from] to [to], expects [path] and reads [file] as its answer. */
-    private fun read(id: String, from: String, to: String, path: String, file: String): List<String> {
+    /** Plans [id] and [others] from [from] to [to], expects [path] and reads [file] as its answer. */
+    private fun read(id: String, from: String, to: String, path: String, file: String, vararg others: String): List<String> {
         val descriptor = descriptors.single { it.seriesId == id }
         val dataset = series.single { it.id == id }.datasetId
-        val need = SyncNeed(dataset, descriptor.distributionId, listOf(id), LocalDate.parse(from), LocalDate.parse(to), setOf(NeedReason.REQUESTED))
+        val need = SyncNeed(dataset, descriptor.distributionId, listOf(id) + others, LocalDate.parse(from), LocalDate.parse(to), setOf(NeedReason.REQUESTED))
         val url = service.plan(need).single().requests.single().uri.toString()
         assertEquals("$SIDRA$path", url)
         val retrieval = Retrieval("r", dataset, descriptor.distributionId, Instant.parse("2026-12-30T12:00:00Z"), url, "h", httpStatus = 200)
@@ -168,5 +171,28 @@ class IbgeSidraTest {
         )
         assertEquals(27, values.size)
         assertEquals(true, "ibge-sidra-4093-12466-uf11 2026-07-01 42.8" in values)
+    }
+
+    @Test
+    fun `reads two rates of the states from one request`() {
+        val values = read(
+            "ibge-sidra-4099-4099-uf35", "2026-07-01", "2026-09-30",
+            "/t/4099/n3/all/v/4099,4118/p/202603-202603", "sidra-4099-quarterly-n3-two-variables.json",
+            "ibge-sidra-4099-4118-uf35",
+        )
+        assertEquals(54, values.size)
+        assertEquals(true, "ibge-sidra-4099-4099-uf35 2026-07-01 5.4" in values)
+        assertEquals(true, "ibge-sidra-4099-4118-uf35 2026-07-01 11.0" in values)
+    }
+
+    @Test
+    fun `reads the extended retail volume of the states`() {
+        val values = read(
+            "ibge-sidra-8881-7169-c11046-56736-uf35", "2004-01-01", "2004-01-31",
+            "/t/8881/n3/all/v/7169,7170/p/200401-200401/c11046/56736", "sidra-8881-monthly-n3-volume.json",
+            "ibge-sidra-8881-7170-c11046-56736-uf35",
+        )
+        assertEquals(54, values.size)
+        assertEquals(true, "ibge-sidra-8881-7169-c11046-56736-uf35 2004-01-01 52.53519" in values)
     }
 }

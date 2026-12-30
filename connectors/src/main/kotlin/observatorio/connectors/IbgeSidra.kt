@@ -169,6 +169,8 @@ private fun labour(url: String): List<Table> {
         "Composite labour underutilisation rate",
     )
     // Informality is only published from the fourth quarter of 2015. Earlier quarters are served as "...".
+    // Table 4093, which is by sex, serves "..." from the second quarter of 2020 to the first of 2022 for the states,
+    // for every variable. Table 4099 has the states' rates for those quarters.
     val informalFrom = LocalDate.of(2015, 10, 1)
     val informality = rate(
         12466,
@@ -213,6 +215,8 @@ private fun labour(url: String): List<Table> {
     )
     val usualIncome = income(5933, "real-usual-labour-income", "Rendimento médio real habitualmente recebido", "usually")
     val effectiveIncome = income(5935, "real-effective-labour-income", "Rendimento médio real efetivamente recebido", "effectively")
+
+    val statuses = listOf(participation, employmentLevel, informality, labourForce, employed, unemployed, informalWorkers)
 
     val rates = dataset(
         4099,
@@ -274,16 +278,18 @@ private fun labour(url: String): List<Table> {
             add(unemployment)
             add(underutilisation)
         },
-        quarterly(rates, 4099, byState = true) { STATES.forEach { add(unemployment, state = it) } },
-        quarterly(status, 4093) {
-            listOf(participation, employmentLevel, informality, labourForce, employed, unemployed, informalWorkers).forEach { add(it, bothSexes) }
+        quarterly(rates, 4099, byState = true) {
+            listOf(unemployment, underutilisation).forEach { measure -> STATES.forEach { add(measure, state = it) } }
         },
-        quarterly(status, 4093, byState = true) { STATES.forEach { add(informality, bothSexes, state = it) } },
+        quarterly(status, 4093) { statuses.forEach { add(it, bothSexes) } },
+        quarterly(status, 4093, byState = true) { statuses.forEach { measure -> STATES.forEach { add(measure, bothSexes, state = it) } } },
         quarterly(incomes, 5436) {
             add(usualIncome, bothSexes)
             add(effectiveIncome, bothSexes)
         },
-        quarterly(incomes, 5436, byState = true) { STATES.forEach { add(usualIncome, bothSexes, state = it) } },
+        quarterly(incomes, 5436, byState = true) {
+            listOf(usualIncome, effectiveIncome).forEach { measure -> STATES.forEach { add(measure, bothSexes, state = it) } }
+        },
         quarterly(byPosition, 4097) { positions.forEach { add(employed, it) } },
         quarterly(wageBills, 5606) {
             add(wageBill(6293, "real-usual-labour-income-mass", "Massa de rendimento real habitualmente recebido", "usually"))
@@ -469,9 +475,11 @@ private fun activity(url: String): List<Table> {
         add(adjusted(adjustedCode, it.indicator, it.title), it.category)
     }
 
-    /** States get the seasonally adjusted volume only. */
-    fun Table.states(flow: Flow, adjustedCode: Int) =
-        STATES.forEach { add(adjusted(adjustedCode, flow.indicator, flow.title), flow.category, state = it) }
+    /** States get the volume only, unadjusted and adjusted. */
+    fun Table.states(flow: Flow, unadjustedCode: Int, adjustedCode: Int) = STATES.forEach {
+        add(unadjusted(unadjustedCode, flow.indicator, flow.title), flow.category, state = it)
+        add(adjusted(adjustedCode, flow.indicator, flow.title), flow.category, state = it)
+    }
 
     val production = dataset(8888, "Produção Física Industrial, por seções e atividades industriais")
     val retailData = dataset(8880, "Índice e variação da receita nominal e do volume de vendas no comércio varejista (2022 = 100)")
@@ -545,10 +553,12 @@ private fun activity(url: String): List<Table> {
             activities(services.first(), serviceActivities.map { it to null }, 7167, 7168)
         },
         monthly(retailData, 8880, retailFrom) { national(retail, 7169, 7170) },
-        monthly(retailData, 8880, retailFrom, byState = true) { states(retail.first(), 7170) },
+        monthly(retailData, 8880, retailFrom, byState = true) { states(retail.first(), 7169, 7170) },
         monthly(extendedData, 8881, LocalDate.of(2003, 1, 1)) { national(extended, 7169, 7170) },
+        // The states are served as "..." throughout 2003.
+        monthly(extendedData, 8881, LocalDate.of(2004, 1, 1), byState = true) { states(extended.first(), 7169, 7170) },
         monthly(servicesData, 5906, servicesFrom) { national(services, 7167, 7168) },
-        monthly(servicesData, 5906, servicesFrom, byState = true) { states(services.first(), 7168) },
+        monthly(servicesData, 5906, servicesFrom, byState = true) { states(services.first(), 7167, 7168) },
     )
 }
 
