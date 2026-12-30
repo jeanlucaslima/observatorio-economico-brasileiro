@@ -1,6 +1,7 @@
 plugins {
     kotlin("jvm")
     `java-library`
+    `java-test-fixtures`
 }
 
 // Everything that needs a running PostgreSQL. Not part of `build` or `check`: see `fullTest`.
@@ -13,6 +14,7 @@ dependencies {
 
     "integrationTestImplementation"(project(":postgres-store"))
     "integrationTestImplementation"(testFixtures(project(":ingestion")))
+    "integrationTestImplementation"(testFixtures(project(":postgres-store")))
     "integrationTestImplementation"("org.postgresql:postgresql:42.7.15")
 }
 
