@@ -3,6 +3,125 @@
 State as of 2026-12-29. The project is leaving the development machine for a dedicated Mac mini. This file and what
 it links to are all there is to know: nothing depends on earlier conversations.
 
+> **See [the 2026-12-30 session update](#session-update-2026-12-30--data-coverage-expanded) first.** It records
+> the deployment onto this machine and the first real expansion of data coverage, and supersedes the rows below
+> where they disagree.
+
+## Session update, 2026-12-30 — data coverage expanded
+
+An autonomous session deployed the project on this machine (mise, not Homebrew) and expanded coverage from two
+series to twelve, all read by the existing SGS and SIDRA services. No pushes. No sudo. No data deleted.
+
+### Current state
+- **Commit:** `725a621` (`Add credit and government-debt monthly series`). Working tree clean. Not pushed.
+- **Three new commits** on `main` after `b899224`: `b9b025d` (FX + IPCA monthly/YTD), `19aa4c2` (monthly-SGS
+  engine support + household debt), `725a621` (credit + government debt).
+- **Database `observatorio`:** 12 series, 21,740 observations and revisions, 168 artifacts (all intact, 0 lost),
+  0 quarantined. Revision fingerprint `21740 | bc1eacb0011014a577c7d5e6533e3524`.
+- **Tests:** `fullTest` green, including the 20 restricted-role tests. **Idempotency:** a re-run reports only
+  `unchanged`, 0 findings. **Provenance:** `verify` reports every artifact intact.
+
+### Implemented series and historical coverage (all BCB SGS daily/monthly and IBGE SIDRA monthly, national)
+| Series | What | Period kind | Coverage | Values |
+|---|---|---|---|---|
+| `bcb-sgs-11` | Effective Selic | business-daily | 1986-06-04 → 2026-12-29 | 10,170 (+314 UNKNOWN pre-2017) |
+| `bcb-sgs-1` | BRL/USD selling rate | business-daily | 1994-07-01 → 2026-12-29 | 8,155 |
+| `bcb-sgs-29037` | Household debt / income | monthly | 2005-01 → 2026-10 | 262 |
+| `bcb-sgs-29034` | Household debt service ratio | monthly | 2005-03 → 2026-10 | 260 |
+| `bcb-sgs-20539` | Credit balance (R$ mn) | monthly | 2007-03 → 2026-11 | 237 |
+| `bcb-sgs-20622` | Credit / GDP (%) | monthly | 2007-03 → 2026-11 | 237 |
+| `bcb-sgs-20714` | Non-earmarked credit rate (% a.a.) | monthly | 2011-03 → 2026-11 | 189 |
+| `bcb-sgs-13762` | General govt gross debt / GDP (%) | monthly | 2006-12 → 2026-10 | 239 |
+| `bcb-sgs-4513` | Public-sector net debt / GDP (%) | monthly | 2001-12 → 2026-10 | 299 |
+| `ibge-sidra-1737-2265` | IPCA, 12-month (%) | monthly | 1980-12 → 2026-11 | 552 |
+| `ibge-sidra-1737-63` | IPCA, monthly (%) | monthly | 1980-01 → 2026-11 | 563 |
+| `ibge-sidra-1737-69` | IPCA, year-to-date (%) | monthly | 1980-01 → 2026-11 | 563 |
+
+Every endpoint was verified live on 2026-12-30 and values spot-checked against the source. Covers P0 interest
+rates, exchange rate, inflation, household debt, credit, and government debt. Revenue and expenditure remain open.
+
+### Architectural change this session
+- **SgsService now reads monthly series** (first-of-month dated) as whole months, not single days; a value dated
+  any other day is refused (`bcb-sgs.monthly`). This removed the landmine that blocked every monthly SGS series.
+  A series is marked monthly via the new `monthly` set on `SgsService`; the Portfolio uses one `monthlySgs()`
+  descriptor helper. See `connectors/.../SgsService.kt` and `Portfolio.kt`.
+- **`KilledProcessTest` decoupled from the live catalog:** it now pins the two canonical series, so adding series
+  no longer changes its request/group counts. Do this for any future engine test that drives the real Portfolio.
+
+### Investigated but NOT implemented (with blockers)
+- **SGS 13982 — international reserves (daily, US$ mn):** verified, but 404 before its (≈2000s) start; deferred
+  only to pin the start date. Trivial to add (daily, existing service).
+- **SGS 432 — Selic target (daily):** publishes *future* calendar days (to 2027-01-27). Needs a `SCHEDULED`
+  release stage first, or future days would be stored as `RECORDED`. Do not add before that.
+- **Government revenue & expenditure (P0):** central-government primary revenue/expenditure are published in the
+  Treasury RTN as **XLSX**; needs the spreadsheet reader (JDK ZIP+XML, no new library). Check whether any usable
+  aggregates exist in SGS monthly first.
+- **BCB SGS transient HTML-200 under burst load:** rapid back-to-back requests occasionally get a 200 with an
+  HTML error page; the engine correctly sets the group aside and the next run repairs it (observed and recovered
+  this session). Not a bug. Pace requests (the campaign's 1 req/s, one host at a time).
+
+### Deployment and scheduled ingestion on this machine
+- **PostgreSQL 18.7 via mise** (not Homebrew). Running cluster, data dir `~/.local/share/postgres/18`, listens on
+  `localhost` only. pg_hba already requires scram over TCP — **not changed**.
+- **Config:** `~/.config/observatorio/config.env` (no secrets). `PG_BIN=~/.local/share/mise/installs/postgres/18/.mise-bins`,
+  `JAVA_HOME=~/.local/share/mise/installs/java/temurin-21`. Passwords in `~/.pgpass` (0600).
+- **Roles/DBs:** owner `observatorio`, runtime `observatorio_app`; databases `observatorio`, `observatorio_test`.
+  Drill DBs `observatorio_drill`, `observatorio_recovery_drill` and one backup under `~/observatorio/backups/` are
+  kept on purpose.
+- **Scheduled ingestion:** user **LaunchAgent** `~/Library/LaunchAgents/org.observatorio.ingest.plist`, nightly
+  **22:30**, loaded in `gui/$(id -u)` (no sudo, no system daemon). **It only fires while the user is logged in and
+  the Mac is awake (caffeinate).** The `render-launchd.sh`/`brew services`/`/Library/LaunchDaemons` path in
+  `docs/deployment.md` does NOT apply here. To pause: `launchctl bootout gui/$(id -u)/org.observatorio.ingest`.
+- A running progress log and morning report for this session are in `~/observatorio/overnight/` (outside the repo).
+
+### Exact commands
+```shell
+# Ingest (bounded; writes a run log, report and verify; appends runs/history.tsv)
+ops/ingest.sh                       # or: ops/ingest.sh --detach   (survives logout)
+ops/observatorio.sh ingest          # the raw command (no wrapper)
+
+# Tests (the env var runs the 20 restricted-role tests too; without it they are skipped)
+OBSERVATORIO_TEST_RUNTIME_DATABASE_URL='jdbc:postgresql://localhost:5432/observatorio_test?user=observatorio_app' \
+    ./gradlew --parallel fullTest
+
+# Verification and reports
+ops/observatorio.sh verify          # artifact integrity
+ops/observatorio.sh report          # per-series state and coverage
+column -t ~/observatorio/runs/history.tsv
+
+# After changing connector code: rebuild the release and re-point current
+ops/install.sh && ops/observatorio.sh migrate && ops/doctor.sh
+
+# One-off query against the graph
+ops/observatorio.sh query '{ economy { exPostRealInterestRate(month: "2026-11-01") { realPercent } } }'
+```
+
+### Remaining P0 / P1, by relevance and feasibility
+1. **Money & more credit (trivial now, monthly SGS):** M1/M2/M4 (27791/27810/27815), corporate credit
+   (20540/20632/20718/21083/21086/20787), whole-market spreads (20783/20786). Config-only; backfill + verify.
+2. **Reserves 13982** (pin start) and **Selic target 432** (after a `SCHEDULED` stage). External sector + policy.
+3. **Government revenue & expenditure (P0):** build the spreadsheet reader, then Treasury RTN. Also unlocks SINAPI
+   and EPE later.
+4. **Raw-capture command** (store a file as an artifact without a parser): unblocks wave 0's overwrite-prone files
+   (Mapa de Empresas, May–Oct 2026 only) and any AI-acquired `file:` request.
+5. **SIDRA classifications** → GDP by sector, IPCA groups, retail/industry; then states/municipalities, then
+   quarterly/yearly. These open most of wave 1–2.
+
+### Decisions
+- **Approved this session:** use mise for PostgreSQL; a user LaunchAgent (no sudo); keep the drill DBs and backup;
+  expand P0 coverage now; an agent may *acquire* hard sources (as `file:` bytes) but must never *author*
+  observations. See [[ai-assisted-acquisition]] in the agent's memory.
+- **Still needed from the owner:** the five in [the owner's open decisions](#the-owners-open-decisions) below
+  (DataJud terms, the private publishers, FRED key, the Focus convention, the campaign limits); and whether to
+  raise the per-run limits (500 req / 2 h) for a longer backfill.
+
+### Recommended next steps for a multi-hour autonomous session
+Work in small commits, each with `fullTest` passing; pace requests to BCB. Order: (1) money + corporate/market
+credit monthly series — fast, high value; (2) reserves 13982 and the `SCHEDULED` stage then Selic target 432;
+(3) the spreadsheet reader → Treasury RTN for revenue/expenditure; (4) the raw-capture command for wave-0
+overwrite-prone files; (5) SIDRA classifications. Backfill and verify (provenance, idempotency, value spot-checks)
+after each. For browser-only / discovery sources, acquire as `file:` artifacts — never transcribe numbers.
+
 ## What this is
 
 An executable knowledge graph of the Brazilian economy: Kotlin, Viaduct 3.0.0, PostgreSQL, and raw artifacts kept by
@@ -26,8 +145,8 @@ is missing from the data itself, so the next run repairs what the last one left.
 | Model, time and evidence rules, PostgreSQL and artifact stores | Done |
 | Source contract, publication policies, assessment | Done. `assess()` only reports, it does not decide what to fetch |
 | Engine: capture, classify, quarantine, commit, resume | Done |
-| Connectors | SGS, daily series only. SIDRA, monthly national tables without classifications only |
-| Series ingested | Two: SGS 11 (daily Selic) and SIDRA 1737/2265 (12-month IPCA) |
+| Connectors | SGS daily **and monthly** series (monthly added 2026-12-30). SIDRA monthly national tables without classifications |
+| Series ingested | **Twelve** as of 2026-12-30 (was two). See the [session update](#session-update-2026-12-30--data-coverage-expanded) |
 | Commands | `migrate`, `ingest`, `report`, `verify`, `query`, `sample` |
 | Restricted runtime role, deployment scripts, backup and restore | Done and rehearsed, not yet used on the Mac mini |
 | Source inventory of 50 packages | Done. No package beyond the two series has been started |
@@ -86,8 +205,9 @@ expected result.
 1. **Certificate errors are retried as if temporary.** They should be permanent failures. Small, in `HttpFetcher`.
 2. **Raw capture of files that publishers overwrite** (wave 0). Mapa de Empresas links only May to October 2026,
    and each month of delay may lose history for good. There is no command yet that captures without a parser.
-3. **SGS monthly periods**, and future days of series 432 as `SCHEDULED`. Do not configure a monthly SGS series before
-   this: each value would be stored as a single day, and the log cannot be edited.
+3. ~~**SGS monthly periods**~~ — **done 2026-12-30** (monthly series are stored as whole months; off-first-day
+   values are refused). Still open: **future days of series 432 as `SCHEDULED`**. Do not add series 432 before
+   that, or its future target-rate days would be stored as `RECORDED`.
 4. **SIDRA classifications, then states and municipalities, then quarters and years.** With the item above, these four
    open the 8 packages of wave 1.
 5. **Alerts, and scheduled backups to another disk.**

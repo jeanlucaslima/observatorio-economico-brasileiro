@@ -11,6 +11,20 @@ kept as written, so "I" is that session. Its published page no longer exists: th
   `COMPUTER_ASSISTED`, `BLOCKED`, `DEFERRED`.
 - The rules for running it are in [the campaign](campaign.md).
 
+## Implementation status as of 2026-12-30
+
+The research narrative below is kept as written. This section records what has actually been built and ingested
+since, and supersedes the states below where they differ. Full detail in [HANDOFF.md](../../HANDOFF.md).
+
+**Done (ingested into the `observatorio` database, verified live on 2026-12-30):**
+- **Engine:** SGS monthly-period support — the first of the "four extensions" below. Monthly SGS series are now
+  stored as whole months. (Still open: SGS 432 future days as `SCHEDULED`; SIDRA classifications, regions, quarters.)
+- **Package 01 (BCB SGS):** `11` effective Selic, `1` BRL/USD, and six monthly series — household debt `29037`
+  and `29034`, credit `20539`/`20622`/`20714`, government debt `13762` (DBGG) and `4513` (DLSP).
+- **Package 02 (IBGE SIDRA national):** table 1737 variables `2265` (12-month), `63` (monthly), `69` (year-to-date).
+
+**Verified live but not implemented:** SGS `13982` reserves (daily; start date to pin), SGS `432` Selic target
+(needs the `SCHEDULED` stage). **Still needs a new reader:** government revenue/expenditure (Treasury RTN, XLSX).
 
 Checked against the live sources on 29 December 2026, using small samples. Nothing was ingested and I did not change the repository. The SGS and SIDRA connectors were committed during this work (27ec7ad). As written they read only daily SGS series and national, monthly SIDRA tables, so three packages can start now, and only in part.
 
