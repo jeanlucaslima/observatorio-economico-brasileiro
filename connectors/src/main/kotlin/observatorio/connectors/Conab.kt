@@ -189,7 +189,8 @@ internal fun conab(url: String = PAGES): PortfolioPart {
  * - A column marked `Previsão` is a forecast, one marked `Estimativa` an estimate, both provisional. An unmarked year
  *   that has not ended when the file is retrieved is an estimate too.
  * - A year of the wheat workbook in which every cell of every sheet is zero is left out: its first column, 1976,
- *   comes before the series and is filled so. All other zeros are read as written.
+ *   comes before the series and is filled so. A yield of zero beside an area of zero has no value: nothing was planted.
+ *   All other zeros are read as written.
  * - A workbook that differs from this anywhere gives nothing, and says so.
  */
 internal class ConabService(
@@ -198,7 +199,7 @@ internal class ConabService(
     series: List<SeriesDescriptor>,
     private val url: String,
 ) : SourceService {
-    override val interpreter = Interpreter("conab-grain-series", "1")
+    override val interpreter = Interpreter("conab-grain-series", "2")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
 
     private fun ids(file: ConabFile) = ConabMeasure.entries.flatMap { measure -> CONAB_PLACES.map { conabSeriesId(file, measure, it) } }
@@ -244,11 +245,14 @@ internal class ConabService(
                 for (column in years) {
                     val cell = row[column.year] ?: continue
                     val ended = LocalDate.of(column.year, 12, 31) < retrieved
-                    val kind = column.mark ?: if (ended) ValueKind.OBSERVED else ValueKind.ESTIMATED
+                    // A yield of zero where the file states no area is no measurement: nothing was planted to yield.
+                    val unplanted = measure == ConabMeasure.YIELD && cell.value.signum() == 0 &&
+                        sheets.getValue(ConabMeasure.AREA).values[place]?.get(column.year)?.value?.signum().let { it == null || it == 0 }
+                    val kind = if (unplanted) ValueKind.MISSING else column.mark ?: if (ended) ValueKind.OBSERVED else ValueKind.ESTIMATED
                     candidates += ObservationCandidate(
-                        id, period(column.year), cell.value, kind,
+                        id, period(column.year), cell.value.takeUnless { unplanted }, kind,
                         listOf(Evidence(artifact.retrieval.id, EvidenceClaim.OBSERVATION_VALUE, cell.locator)),
-                        if (kind == ValueKind.OBSERVED) ReleaseStage.UNSPECIFIED else ReleaseStage.PROVISIONAL,
+                        if (kind == ValueKind.OBSERVED || kind == ValueKind.MISSING) ReleaseStage.UNSPECIFIED else ReleaseStage.PROVISIONAL,
                     )
                 }
                 if (years.isNotEmpty()) covers += StatedCoverage(id, LocalDate.of(years.first().year, 1, 1), LocalDate.of(years.last().year, 1, 1))

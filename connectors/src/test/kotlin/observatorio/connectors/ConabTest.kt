@@ -63,8 +63,9 @@ class ConabServiceTest : SourceServiceContract() {
         assertEquals("180406.6", result.of("conab-soja-production", 2026).value!!.toPlainString())
         assertEquals("88.40000000000001", result.of("conab-soja-area-uf53", 2025).value!!.toPlainString())
         assertEquals("310", result.of("conab-soja-area-uf51", 1977).value!!.toPlainString())
-        // A state without the crop has zeros, as written.
-        assertEquals("0", result.of("conab-soja-yield-uf32", 2027).value!!.toPlainString())
+        // A state without the crop has zeros, as written. But its yield is of nothing planted: no value.
+        assertEquals("0", result.of("conab-soja-area-uf32", 2027).value!!.toPlainString())
+        assertEquals(ValueKind.MISSING to null, result.of("conab-soja-yield-uf32", 2027).let { it.kind to it.value })
         assertEquals(99, result.covers.size)
         assertEquals(99 * 51, result.candidates.size)
     }
