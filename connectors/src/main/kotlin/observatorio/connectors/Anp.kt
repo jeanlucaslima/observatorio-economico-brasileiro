@@ -77,7 +77,7 @@ internal val ANP_STATES = mapOf(
     "MATO GROSSO" to "51", "GOIÁS" to "52", "DISTRITO FEDERAL" to "53",
 )
 
-private val ANP_MONTHS = mapOf(
+internal val ANP_MONTHS = mapOf(
     "JAN" to 1, "FEV" to 2, "MAR" to 3, "ABR" to 4, "MAI" to 5, "JUN" to 6,
     "JUL" to 7, "AGO" to 8, "SET" to 9, "OUT" to 10, "NOV" to 11, "DEZ" to 12,
 )
