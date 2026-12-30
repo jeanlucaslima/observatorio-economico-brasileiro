@@ -16,7 +16,7 @@ the running log is `~/observatorio/overnight/progress.md`; research notes and sa
 
 ### Current state
 - **Commit:** the one that adds this section, on top of `dc678a6` (the last change to code; the final full run
-  was made on it). 90 local commits after `5eb6a7c`. Working tree clean. Not pushed.
+  was made on it). 91 local commits after `5eb6a7c`. Working tree clean. Not pushed.
 - **Installed release:** `~/observatorio/app/current`, built from that commit by `ops/install.sh`.
 - **Database `observatorio`:** 14,229 series in 96 datasets, 14,206 with data; 1,745,402 revisions,
   5,169 retrievals (artifacts), 832 findings, 519 quarantine rows. Migrated to V003 (backup taken
@@ -124,6 +124,8 @@ by years or by dataset when a group is larger.
 - CONAB: a crop year stays an estimate while the year after it is a forecast, so wheat of 2025 reads ESTIMATED
   until CONAB stops calling 2026 a forecast.
 - An `OutOfMemoryError` while concluding a resumed group would stop every run until someone looks.
+- `ops/observatorio.sh report` assesses every series, one at a time: about 11 minutes with 14,229 series, and a very
+  long text. The nightly job runs it after each ingestion (`ops/ingest.sh`), so a night is about 25 minutes.
 - Titles repeat between old and new IBGE survey tables (5603/10455, 1407/10653, 2715/10762, 1419/7060,
   1100/7063); the dataset tells them apart.
 - Units of `bcb-payments`, `rfb-collection-by-state`, `anp-trade`, `bndes-disbursements` and `mds-*` come from the
