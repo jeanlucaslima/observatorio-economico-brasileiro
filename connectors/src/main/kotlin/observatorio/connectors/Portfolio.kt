@@ -45,7 +45,7 @@ class Portfolio(
     private val parts = listOf(
         bcbSgs(sgsUrl), ibgeSidra(sidraUrl), treasury(), treasuryDebt(), treasuryDebtReport(), treasuryTaxBurden(), receitaFederal(), epe(), ons(), worldBank(),
         bcbRealEstate(), comexStat(readFrom = comexUrl), anp(), anpProduction(), mapaDeEmpresas(), archives(), siconfi(), siconfiCapitals(), bcbPayments(), aneel(), mds(), seade(),
-        conab(), senatran(), bndes(), treasuryGeneralGovernment(),
+        conab(), senatran(), bndes(), treasuryGeneralGovernment(), previdencia(),
     )
 
     val sources = parts.flatMap { it.sources }.distinct()
