@@ -1,0 +1,202 @@
+# Source inventory and ingestion queue
+
+A separate research session investigated the 50 candidate packages on 2026-12-29 and wrote this report. It is
+kept as written, so "I" is that session. Its published page no longer exists: this file and
+[`queue.json`](queue.json) replace it.
+
+- **`queue.json` is the queue.** One object per package, in the order to work through. `position` is that order,
+  `n` the package's fixed number, `wave` its group. `captureEarly` marks files the publisher overwrites: keep a raw
+  copy during wave 0, before their own turn. Endpoints, coverage, units, terms, dependencies and checks are there.
+- **States:** `READY` (at least in part, with today's connectors), `NEEDS_CONNECTOR`, `NEEDS_DISCOVERY`,
+  `COMPUTER_ASSISTED`, `BLOCKED`, `DEFERRED`.
+- The rules for running it are in [the campaign](campaign.md).
+
+
+Checked against the live sources on 29 December 2026, using small samples. Nothing was ingested and I did not change the repository. The SGS and SIDRA connectors were committed during this work (27ec7ad). As written they read only daily SGS series and national, monthly SIDRA tables, so three packages can start now, and only in part.
+
+## Five decisions are yours
+
+- **DataJud terms.** Using the API means accepting them. They bar commercial use, redistribution and modification. I did not call it. If UrbanMesh may become commercial, leave it out.
+- **Private publishers.** Serasa, FGV and FipeZAP: I found no permission to store or redistribute. FipeZAP has a public file, so it can be captured privately once you accept that risk.
+- **FRED key.** It needs your account and a review of the API terms.
+- **Rolling quarters.** Four national labour tables need a new calendar type. Without it, use the quarterly tables 4099 and 5436.
+- **Focus convention.** I propose that the period is the survey date and the target year is a dimension. A survey median is then an observed fact about that day, and the model does not change.
+
+## Overnight queue
+
+**Before it starts:** the supervised experiment passes, the SGS and SIDRA extensions below are done, and the PostgreSQL role is split as HANDOFF.md requires before any real source.
+
+| Wave | Packages, in order | Needs |
+|---|---|---|
+| 0. Capture first | 06 Mapa de Empresas: only May to October 2026 are still linked. Then keep a raw copy of 03, 17, 34 and 46, whose publishers overwrite or replace the file each month | Raw capture only. Parsing can wait |
+| 1. Extend, then configure | 01, 02, 19, 22, 23, 16, 50, 43 | The four extensions listed under “Easy additions” |
+| 2. High value, one new reader each | 03, 08, 04 (fiscal), 09 (Focus), 20 (mortgages), 14 (states), 11 (energy), 12 (trade), 17 (housing), 35, 36, 34, 46 | Spreadsheet reader, OData, CSV with CKAN discovery, two JSON connectors |
+| 3. Second value, or one open question | 49, 32, 05, 10, 24, 40, 37, 27, 28 | Wave 2 readers. 05, 10, 27 and 28 first need the access question solved |
+| 4. Harder or waiting on you | 47, 29, 18, 07, 21, 25, 30, 39, 41, 42 | Permission, a person at a browser, or a new format |
+| 5. After this campaign | 44, 13, 26, 31, 33, 45, 48, 38, 15 | See “Not in the first run” |
+
+### Proposed limits
+
+- Two queues. Ingestion runs whatever connector works. Discovery and connector work never blocks it.
+- Stop at 8 hours or when no eligible item is left. Start no new group in the last 15 minutes, so commits can finish.
+- One request at a time per host, at least 1 second apart, at most four hosts at once. Retry-After always wins.
+- Three attempts for timeouts, 429 and 5xx. None for 401, 403, unexpected 404 or certificate errors.
+- 45 minutes per connector problem, then record the blocker and move on.
+- 32 MiB per answer, as the fetcher already enforces. 5 GB of disk in total.
+- A package is complete only when each planned period is recorded or has a stated reason. Otherwise it is partial.
+
+## Easy additions to SGS and SIDRA
+
+**Works now, by configuration:** SGS 1 and 13982, the other variables of SIDRA 1737, and national SIDRA 2296.
+
+**Four extensions open the rest:**
+
+- SGS monthly periods. Today every value becomes a one-day period, so a monthly series would be stored wrongly. Mark future days of 432 as scheduled.
+- SIDRA classifications, for GDP sectors, IPCA groups, retail and industry.
+- SIDRA states and municipalities, split to stay under 100,000 values.
+- SIDRA quarterly and yearly periods. Rolling quarters also need a calendar.
+
+| Subject | Codes |
+|---|---|
+| Corporate credit (SGS) | 20540 balance, 20632 lending, 20718 interest rate, 21083 and 21086 delinquency, 20787 spread |
+| Whole credit market (SGS) | 20539 balance, 20622 share of GDP, 20714 interest rate, 20783 and 20786 spreads |
+| Money (SGS) | 27791 M1, 27810 M2, 27815 M4 |
+| Housing | SGS 21340 collateral values, 21151 mortgage delinquency. SIDRA 2296 building cost, 7060/7447 rent |
+| Regions | SGS IBCR codes. SIDRA 5938, 4099, 5436, 5434, 8880, 5906, 8888 |
+| GDP detail (SIDRA) | 1620, 1621 and 1846, split by classification 11255: sectors, consumption, investment |
+| Denominators (SIDRA) | 6579 population, 9509 and 9582 companies, 9514, 9923 and 9929 census |
+| Farming (SIDRA) | 5457 crops, 3939 herds |
+
+The extra SGS codes are confirmed in the BCB catalog, but I did not fetch their values. SGS 433 is only a cross-check of IBGE’s IPCA, not a second witness.
+
+## Sources that need a person at a browser
+
+| Source | Task | Afterwards |
+|---|---|---|
+| 10 Novo CAGED | Open the Google Drive folder and find the tables workbook | Automated, if its address is stable |
+| 21 São Paulo ITBI | Download by hand. The site refuses scripts, and that should not be worked around | Repeatable, by a person |
+| 25 CONFAZ | Check the dados.gov.br entry for files behind the Power BI panel | Automated if files exist. SICONFI until then |
+| 39 ANTAQ | Find where the download moved | Automated |
+| 07 Serasa, 18 IVAR | Look for official series files and read the terms | Depends on permission |
+| 04, 05 | Copy the real link for 2026 revenue and for the tax burden tables | Automated |
+| 27, 28, 30 | Watch the request made by BCB’s own query page | Automated |
+
+For anything acquired by hand, record the page, file name, time, person and SHA-256, and register it as a `file:` request so it follows the normal path. No screenshot becomes an observation.
+
+## Not in the first run
+
+| Source | Why |
+|---|---|
+| 13 SCR.data | 151 to 414 MB per yearly file, against a 32 MiB cap. SGS already has the national totals |
+| 44 INMET | 90 MB for one year, and hourly periods have no calendar yet |
+| 31 RAIS | Large microdata on FTP. CEMPRE covers structure |
+| 33 PNCP | Contract records, not series. Growth mostly reflects more bodies joining (my inference) |
+| 15 DataJud, 47 FRED | Your decisions above |
+| 38 ANTT | The data portal resets every connection |
+| 45 ANA | The service I found uses plain http, which the engine refuses |
+| 48 Ipeadata, 26 state portals | Use only to fill a gap that primary sources leave |
+
+## Expected coverage
+
+| Level | Packages | What you can study |
+|---|---|---|
+| Minimum: 8 | Wave 1, plus raw capture of wave 0 | Rates, inflation, credit, GDP, jobs, activity, fiscal ratios, building costs, states, population |
+| Target: 22 | Waves 0 to 2 | Adds spending and taxes in detail, debt structure, business openings and closures, forecasts, housing prices, state finances, energy, fuel, trade |
+| Stretch: 31 | Waves 0 to 3 | Adds social programmes, formal hiring, tax burden, air traffic, tariffs, payments |
+
+The minimum needs the four extensions. The target also needs the new readers built and reviewed. If the run starts with today’s connectors, expect only rates, the exchange rate, reserves, IPCA and national building costs.
+
+## Architecture gaps
+
+Compared with the code at commits 4a67f20 and 27ec7ad.
+
+- **Overlapping periods.** `ReferencePeriod` can hold a rolling quarter, but `EveryMonths` cannot list them. Affects 6381, 6379, 6390 and 6392.
+- **No spreadsheet reader.** Nine connector packages depend on XLSX: 03, 04, 06, 17, 24, 34, 36, 41, 46. I read six of these workbooks with only a ZIP and XML parser, so no new library is needed. CONAB’s older .xls is a separate problem.
+- **Certificate failures are retried.** The fetcher treats them as temporary because they arrive as `IOException`. They should be permanent. Comex bulk files, CONAB’s old portal and FGV fail this way in Java. Never turn verification off.
+- **Totals built from rows.** Debt, ITBI, flights and contracts are published as records. We need a rule for a value that we summed, because no single locator proves it.
+- **Places.** Only country, state and municipality exist. Missing: macro-regions (IBCR, SIDRA), electric subsystems (ONS) and foreign or world scope (trade, commodities).
+- **Transformations.** There is no year-on-year, four-quarter or 3- and 6-month change, and no seasonal adjustment. Ingest levels, and make adjustment a dimension.
+- **Restated prices.** RTN’s constant-price tables change completely every month. Store current prices and deflate ourselves.
+- **Overwritten files.** Most spreadsheets keep no old editions. Our own raw captures will be the only record of revisions, so late capture loses history for good.
+- **Fetching.** No credentials, no FTP, no 7z, and whole answers in memory. This rules out FRED, CAGED microdata, SCR.data and INMET.
+
+## Corrections to the backlog
+
+- SGS `ultimos/N` is not always in date order. Series 29034, 13762 and 4513 came newest first.
+- SGS 29034 is the seasonally adjusted debt burden. SGS 1 starts in 1984, so cut it at July 1994.
+- 5932 is the GDP growth table. Use level tables 1621 and 1846 as the base.
+- 5938 has state and municipal GDP, but not per person, and ends in 2023.
+- 7060 starts in 2020. Earlier IPCA components sit in other tables with other weights. Do not splice them.
+- The Novo CAGED, CONAB and Comex Stat addresses have moved. ANTAQ’s old download host is gone.
+- Focus reaches back to 1999, so 2020 is a choice, not a limit.
+
+## Which questions the target can answer
+
+| Question | Packages | Limit |
+|---|---|---|
+| Household debt against income | 01, 02 | Well covered |
+| Insolvencies against active companies | 06, 16 | Not answered: no usable insolvency source yet (07, 15) |
+| Spending and tax pressure | 03, 04, 08 | Shows size and timing, not cause. Total burden needs 05 |
+| Growth, inflation or policy behind revenue | 03, 04, 02 | Policy changes need a dated list of tax measures, which no package supplies |
+| Housing costs against labour income | 17, 19, 22 | Asking rents only, until 18 |
+| National or regional decline | 22, 23, 14 | Industry covers only some states |
+| Physical signals against official data | 11, 12, 34, 35 | Ports, roads and rail missing |
+| Forecast bias | 09 against 01 and 02 | Good from 1999. Compare with first releases where we hold them |
+| Cyclical, structural or sectoral | 02, 22, 16 | Method changes in 2012, 2020 and 2022 limit long comparisons |
+
+## All 50 packages
+
+“Verified” means I got a real answer or file from the main access route. “Partial” means a key part is unproven. Items marked “assumption” were not checked.
+
+| # | Package | State | Evidence | Wave | Difficulty | Terms |
+|---|---|---|---|---|---|---|
+| 1 | 06 Mapa de Empresas | `NEEDS_CONNECTOR` | Verified | 0 | Low | No login. Licence not checked |
+| 2 | 01 BCB SGS | `READY` | Verified | 1 | Low | No login. ODbL |
+| 3 | 02 IBGE SIDRA, national | `READY` | Verified | 1 | Low | No login. Licence not checked |
+| 4 | 19 SINAPI and housing prices | `READY` | Verified | 1 | Low | As 02 |
+| 5 | 22 Regional accounts, labour and activity | `NEEDS_CONNECTOR` | Verified | 1 | Low | As 02 |
+| 6 | 23 BCB regional activity (IBCR) | `NEEDS_CONNECTOR` | Verified | 1 | Low | No login. ODbL |
+| 7 | 16 IBGE CEMPRE | `NEEDS_CONNECTOR` | Verified | 1 | Low | As 02 |
+| 8 | 50 Census and population | `NEEDS_CONNECTOR` | Verified | 1 | Low | As 02 |
+| 9 | 43 IBGE crops and livestock (PAM, PPM) | `NEEDS_CONNECTOR` | Verified | 1 | Low | As 02 |
+| 10 | 03 Treasury: RTN | `NEEDS_CONNECTOR` | Verified | 2 | Medium | No login. ODbL |
+| 11 | 08 Federal public debt | `NEEDS_CONNECTOR` | Verified | 2 | Medium | No login. ODbL |
+| 12 | 04 Receita Federal: collection | `NEEDS_CONNECTOR` | Verified | 2 | Medium | No login. Licence not checked |
+| 13 | 09 BCB Focus | `NEEDS_CONNECTOR` | Verified | 2 | Medium | No login. ODbL |
+| 14 | 20 BCB real estate market | `NEEDS_CONNECTOR` | Verified | 2 | Medium | No login. ODbL |
+| 15 | 14 SICONFI | `NEEDS_CONNECTOR` | Verified | 2 | Medium | No login. ODbL on the API catalog entries is likely, not checked |
+| 16 | 11 ONS | `NEEDS_CONNECTOR` | Verified | 2 | Low | No login. CC BY |
+| 17 | 12 Comex Stat | `NEEDS_CONNECTOR` | Verified | 2 | Low | No login. Licence not checked |
+| 18 | 17 FipeZAP | `NEEDS_CONNECTOR` | Verified | 2 | Medium | No login. Reuse terms unverified |
+| 19 | 35 ANP fuel sales | `NEEDS_CONNECTOR` | Verified | 2 | Low | No login. Licence not checked |
+| 20 | 36 ANP fuel prices | `NEEDS_CONNECTOR` | Partial | 2 | Low | No login. Licence not checked |
+| 21 | 34 EPE electricity consumption | `NEEDS_CONNECTOR` | Verified | 2 | Medium | No login. Licence not checked |
+| 22 | 46 World Bank Pink Sheet | `NEEDS_CONNECTOR` | Verified | 2 | Low | No login. Licence not checked |
+| 23 | 49 MDS CadÚnico and Bolsa Família | `NEEDS_CONNECTOR` | Verified | 3 | Medium | No login. Licence not checked |
+| 24 | 32 Portal da Transparência | `NEEDS_CONNECTOR` | Verified | 3 | Medium | Bulk: no login. Licence not checked |
+| 25 | 05 Gross tax burden (CTB) | `NEEDS_DISCOVERY` | Partial | 3 | Medium | Not checked |
+| 26 | 10 Novo CAGED | `COMPUTER_ASSISTED` | Verified | 3 | High | No login. Licence not checked |
+| 27 | 24 Fundação SEADE | `NEEDS_CONNECTOR` | Verified | 3 | Medium | No login. No licence declared |
+| 28 | 40 ANAC | `NEEDS_CONNECTOR` | Verified | 3 | Medium | No login. Licence not checked |
+| 29 | 37 ANEEL | `NEEDS_CONNECTOR` | Partial | 3 | Medium | No login. ODbL |
+| 30 | 27 BCB Pix | `NEEDS_DISCOVERY` | Partial | 3 | Medium | No login. ODbL likely, not checked |
+| 31 | 28 BCB payment statistics | `NEEDS_DISCOVERY` | Partial | 3 | Medium | As 27 |
+| 32 | 47 FRED / ALFRED | `BLOCKED` | Verified | 4 | Low | Key and API terms. Some series belong to third parties |
+| 33 | 29 CVM filings | `NEEDS_CONNECTOR` | Verified | 4 | High | No login. Licence not checked |
+| 34 | 18 FGV IVAR | `COMPUTER_ASSISTED` | Partial | 4 | Medium | Permission unverified |
+| 35 | 07 Serasa Experian | `COMPUTER_ASSISTED` | Partial | 4 | High | Permission to store or redistribute is unverified |
+| 36 | 21 São Paulo ITBI | `COMPUTER_ASSISTED` | Partial | 4 | High | Licence not checked |
+| 37 | 25 CONFAZ state taxes | `COMPUTER_ASSISTED` | Partial | 4 | Medium | Not checked |
+| 38 | 30 BCB IF.data | `NEEDS_DISCOVERY` | Partial | 4 | Medium | ODbL likely, not checked |
+| 39 | 39 ANTAQ | `COMPUTER_ASSISTED` | Partial | 4 | Medium | Unknown |
+| 40 | 41 SENATRAN fleet | `NEEDS_CONNECTOR` | Partial | 4 | Medium | No login. Licence not checked |
+| 41 | 42 CONAB | `NEEDS_CONNECTOR` | Partial | 4 | High | No login. Licence not checked |
+| 42 | 44 INMET | `DEFERRED` | Verified | 5 | Medium | No login. Licence not checked |
+| 43 | 13 BCB SCR.data | `DEFERRED` | Verified | 5 | High | No login. ODbL |
+| 44 | 26 State open data portals | `NEEDS_DISCOVERY` | Partial | 5 | Medium | CC BY 4.0 on the dataset checked |
+| 45 | 31 RAIS | `DEFERRED` | Partial | 5 | High | Not checked |
+| 46 | 33 PNCP | `DEFERRED` | Verified | 5 | High | No login. Licence not checked |
+| 47 | 45 ANA HidroWeb | `NEEDS_DISCOVERY` | Partial | 5 | High | Not checked |
+| 48 | 48 Ipeadata | `DEFERRED` | Verified | 5 | Low | No login. Licence not checked |
+| 49 | 38 ANTT | `BLOCKED` | Partial | 5 | Medium | Unknown |
+| 50 | 15 CNJ DataJud | `BLOCKED` | Partial | 5 | High | Terms: use means acceptance, no commercial use, no redistribution or modification, tell CNJ about published studies |
