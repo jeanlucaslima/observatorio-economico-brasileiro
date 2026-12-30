@@ -24,22 +24,28 @@ import observatorio.ingestion.RetrievalGroup
 import observatorio.ingestion.nextRecordedAt
 import observatorio.ingestion.requireSameSeries
 import observatorio.ingestion.validate
+import observatorio.knowledge.ArtifactAcquisition
 import observatorio.knowledge.Check
 import observatorio.knowledge.CheckEntry
 import observatorio.knowledge.Commit
 import observatorio.knowledge.Dataset
 import observatorio.knowledge.DatasetInterpretationEntry
+import observatorio.knowledge.DimensionFacet
+import observatorio.knowledge.DimensionValue
 import observatorio.knowledge.Distribution
 import observatorio.knowledge.EvidenceEntry
 import observatorio.knowledge.Indicator
 import observatorio.knowledge.Interpreter
 import observatorio.knowledge.Methodology
+import observatorio.knowledge.Noted
 import observatorio.knowledge.Observation
 import observatorio.knowledge.ObservationLog
 import observatorio.knowledge.ObservationPage
 import observatorio.knowledge.ObservationQuery
+import observatorio.knowledge.Page
 import observatorio.knowledge.PublicationNotice
 import observatorio.knowledge.RecordedRevision
+import observatorio.knowledge.RecordingSpan
 import observatorio.knowledge.ReferencePeriod
 import observatorio.knowledge.Retrieval
 import observatorio.knowledge.RetractionEntry
@@ -47,8 +53,12 @@ import observatorio.knowledge.RevisionEntry
 import observatorio.knowledge.Series
 import observatorio.knowledge.SeriesFilter
 import observatorio.knowledge.Source
+import observatorio.knowledge.coverageOf
+import observatorio.knowledge.folded
 import observatorio.knowledge.observation
+import observatorio.knowledge.rank
 import observatorio.knowledge.revisionId
+import observatorio.knowledge.searchWords
 
 /** Fixed data to start a store with. */
 data class KnowledgeData(
@@ -163,29 +173,69 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
     override suspend fun datasets(publisherId: String?) =
         lock.withLock { datasets.values.filter { publisherId == null || it.publisherId == publisherId } }
 
-    override suspend fun indicators(search: String?, limit: Int) = lock.withLock {
+    override suspend fun indicators(search: String?, limit: Int, offset: Int) = lock.withLock {
         indicators.values
             .filter { indicator ->
                 search == null || listOfNotNull(indicator.code, indicator.name, indicator.description)
                     .any { it.contains(search, ignoreCase = true) }
             }
+            .drop(offset)
             .take(limit)
     }
 
-    override suspend fun series(filter: SeriesFilter, limit: Int) = lock.withLock {
-        series.values
-            .filter { series ->
-                (filter.indicatorId == null || series.indicatorId == filter.indicatorId) &&
-                    (filter.datasetId == null || series.datasetId == filter.datasetId) &&
-                    (filter.frequency == null || series.frequency == filter.frequency) &&
-                    filter.dimensions.all { wanted ->
-                        series.dimensions.any {
-                            it.dimension == wanted.dimension && it.code == wanted.code &&
-                                (wanted.scheme == null || it.scheme == wanted.scheme)
-                        }
-                    }
+    override suspend fun series(filter: SeriesFilter, limit: Int, offset: Int) =
+        lock.withLock { matching(filter).drop(offset).take(limit) }
+
+    private fun matching(filter: SeriesFilter) = series.values.filter { series ->
+        (filter.indicatorId == null || series.indicatorId == filter.indicatorId) &&
+            (filter.datasetId == null || series.datasetId == filter.datasetId) &&
+            (filter.frequency == null || series.frequency == filter.frequency) &&
+            filter.dimensions.all { wanted ->
+                series.dimensions.any {
+                    it.dimension == wanted.dimension && it.code == wanted.code && (wanted.scheme == null || it.scheme == wanted.scheme)
+                }
             }
-            .take(limit)
+    }
+
+    override suspend fun searchSeries(text: String, filter: SeriesFilter, limit: Int, offset: Int) = lock.withLock {
+        val words = searchWords(text)
+        val found = matching(filter)
+        if (words.isEmpty()) return@withLock found.map { it.id }.page(limit, offset)
+        found.mapNotNull {
+            val indicator = indicators.getValue(it.indicatorId)
+            val dataset = datasets.getValue(it.datasetId)
+            rank(words, it, indicator, sources.getValue(indicator.producerId), dataset, sources.getValue(dataset.publisherId))
+        }.sorted().map { it.id }.page(limit, offset)
+    }
+
+    override suspend fun searchIndicators(text: String?, limit: Int, offset: Int) = lock.withLock {
+        val words = searchWords(text)
+        if (words.isEmpty()) return@withLock indicators.keys.toList().page(limit, offset)
+        indicators.values.mapNotNull { rank(words, it, sources.getValue(it.producerId)) }.sorted().map { it.id }.page(limit, offset)
+    }
+
+    override suspend fun dimensions(filter: SeriesFilter) = lock.withLock {
+        matching(filter).flatMap { series -> series.dimensions.map { it to series.id } }
+            .groupBy { (it, _) -> it.dimension to it.scheme }
+            .map { (key, uses) ->
+                DimensionFacet(key.first, key.second, uses.distinctBy { it.first.code }.size, uses.distinctBy { it.second }.size)
+            }
+            .sortedWith(compareBy({ -it.seriesCount }, { it.dimension }, { it.scheme }))
+    }
+
+    override suspend fun dimensionValues(dimension: String, scheme: String?, filter: SeriesFilter, search: String?, limit: Int, offset: Int) = lock.withLock {
+        val words = searchWords(search)
+        matching(filter).flatMap { series -> series.dimensions.map { it to series.id } }
+            .filter { (it, _) -> it.dimension == dimension && (scheme == null || it.scheme == scheme) }
+            .groupBy { (it, _) -> it.scheme to it.code }
+            .map { (key, uses) ->
+                val labels = uses.groupingBy { it.first.label }.eachCount()
+                val label = labels.keys.minWith(compareBy({ -labels.getValue(it) }, { it }))
+                DimensionValue(dimension, key.first, key.second, label, uses.distinctBy { it.second }.size)
+            }
+            .filter { value -> words.all { it in folded(value.label) || it in folded(value.code) } }
+            .sortedWith(compareBy({ -it.seriesCount }, { it.scheme }, { it.code }))
+            .page(limit, offset)
     }
 
     override suspend fun sourcesById(ids: Set<String>) = lock.withLock { sources.filterKeys(ids::contains) }
@@ -202,6 +252,12 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
 
     override suspend fun retrievalsById(ids: Set<String>) =
         lock.withLock { retrievals.filterKeys(ids::contains).mapValues { it.value.first } }
+
+    override suspend fun acquisitionsOf(retrievalIds: Set<String>) = lock.withLock {
+        acquisitions.filterKeys(retrievalIds::contains).mapValues { (_, it) ->
+            ArtifactAcquisition(it.actor, it.acquiredAt, it.sourcePage, it.originUrl, it.fileName, it.note)
+        }
+    }
 
     // Log
 
@@ -272,12 +328,11 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
     }
 
     override suspend fun observations(query: ObservationQuery): ObservationPage = lock.withLock {
-        val matches = logsNow(query.seriesId, query.from, query.to).values.asSequence()
-            .mapNotNull { it.observation(query.asOf, query.recordedBy, ::retrieval) }
-            .take(query.limit + 1)
-            .toList()
+        val logs = logsNow(query.seriesId, query.from, query.to).values.let { if (query.latest) it.reversed() else it }
+        val matches = logs.asSequence().mapNotNull { it.observation(query.asOf, query.recordedBy, ::retrieval) }.take(query.limit + 1).toList()
+        val kept = matches.take(query.limit).let { if (query.latest) it.reversed() else it }
         val snapshot = commits.map { it.first.recordedAt }.lastOrNull { query.recordedBy == null || it <= query.recordedBy!! }
-        ObservationPage(matches.take(query.limit), truncated = matches.size > query.limit, snapshot)
+        ObservationPage(kept, truncated = matches.size > query.limit, snapshot)
     }
 
     override suspend fun observation(
@@ -290,6 +345,33 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
         logsNow(seriesId, periodStart, periodStart).entries.find { it.key.startAt == startAt }
             ?.value?.observation(asOf, recordedBy, ::retrieval)
     }
+
+    override suspend fun latest(seriesIds: Set<String>, asOf: LocalDate?, recordedBy: Instant?) = lock.withLock {
+        seriesIds.mapNotNull { id ->
+            logsNow(id, null, null).values.reversed().asSequence()
+                .mapNotNull { it.observation(asOf, recordedBy, ::retrieval) }.firstOrNull { it.holdsValue }?.let { id to it }
+        }.toMap()
+    }
+
+    override suspend fun coverage(seriesIds: Set<String>) = lock.withLock {
+        seriesIds.filter(series::containsKey).associateWith { id ->
+            val observations = logsNow(id, null, null).values.mapNotNull { it.observation(retrieval = ::retrieval) }
+            coverageOf(observations, commits.flatMap { it.second.checks }.filter { it.seriesId == id })
+        }
+    }
+
+    override suspend fun findingsAbout(seriesId: String, periodStart: LocalDate?, limit: Int) = lock.withLock {
+        commits.flatMap { (commit, batch) -> batch.findings.map { Noted(it, commit) } }
+            .filter { (it, _) -> it.seriesId == seriesId && (periodStart == null || it.periodStart == periodStart) }.reversed().take(limit)
+    }
+
+    override suspend fun quarantinedOf(seriesId: String, periodStart: LocalDate?, limit: Int) = lock.withLock {
+        commits.flatMap { (commit, batch) -> batch.quarantine.map { Noted(it, commit) } }
+            .filter { (it, _) -> it.seriesId == seriesId && (periodStart == null || it.periodStart == periodStart) }.reversed().take(limit)
+    }
+
+    override suspend fun recordingSpan() =
+        lock.withLock { if (commits.isEmpty()) null else RecordingSpan(commits.first().first.recordedAt, commits.last().first.recordedAt) }
 
     private fun retrieval(id: String) = retrievals.require("retrieval", id).first
 
@@ -370,6 +452,8 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
         commits.flatMap { (commit, batch) -> batch.quarantine.filter { it.datasetId == datasetId }.map { Recorded(it, commit) } }
     }
 }
+
+private fun <T> List<T>.page(limit: Int, offset: Int) = Page(size, drop(offset).take(limit))
 
 private fun <T> Map<String, T>.require(kind: String, id: String): T =
     requireNotNull(this[id]) { "Unknown $kind '$id'" }

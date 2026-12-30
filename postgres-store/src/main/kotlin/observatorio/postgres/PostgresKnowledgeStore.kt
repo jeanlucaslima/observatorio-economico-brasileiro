@@ -32,6 +32,7 @@ import observatorio.ingestion.citedRevisions
 import observatorio.ingestion.nextRecordedAt
 import observatorio.ingestion.requireSameSeries
 import observatorio.ingestion.validate
+import observatorio.knowledge.ArtifactAcquisition
 import observatorio.knowledge.ArtifactPointer
 import observatorio.knowledge.Check
 import observatorio.knowledge.CheckEntry
@@ -47,10 +48,12 @@ import observatorio.knowledge.Finding
 import observatorio.knowledge.Frequency
 import observatorio.knowledge.Indicator
 import observatorio.knowledge.Interpreter
+import observatorio.knowledge.KNOWLEDGE_ZONE
 import observatorio.knowledge.MeasurementUnit
 import observatorio.knowledge.Methodology
 import observatorio.knowledge.MissingReason
 import observatorio.knowledge.ModificationDateMeaning
+import observatorio.knowledge.Noted
 import observatorio.knowledge.Observation
 import observatorio.knowledge.ObservationLog
 import observatorio.knowledge.ObservationPage
@@ -59,12 +62,14 @@ import observatorio.knowledge.PublicationNotice
 import observatorio.knowledge.QualityDimension
 import observatorio.knowledge.QuarantinedRecord
 import observatorio.knowledge.RecordedRevision
+import observatorio.knowledge.RecordingSpan
 import observatorio.knowledge.ReferencePeriod
 import observatorio.knowledge.ReleaseStage
 import observatorio.knowledge.Retrieval
 import observatorio.knowledge.RetractionEntry
 import observatorio.knowledge.RevisionEntry
 import observatorio.knowledge.Series
+import observatorio.knowledge.SeriesCoverage
 import observatorio.knowledge.SeriesFilter
 import observatorio.knowledge.Severity
 import observatorio.knowledge.Source
@@ -225,30 +230,28 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
         query("SELECT * FROM datasets WHERE ?::text IS NULL OR publisher_id = ? ORDER BY id COLLATE \"C\"", publisherId, publisherId, read = ::dataset)
     }
 
-    override suspend fun indicators(search: String?, limit: Int) = read {
+    override suspend fun indicators(search: String?, limit: Int, offset: Int) = read {
         val pattern = search?.replace("\\", "\\\\")?.replace("%", "\\%")?.replace("_", "\\_")?.let { "%$it%" }
-        findIndicators("?::text IS NULL OR i.code ILIKE ? OR i.name ILIKE ? OR i.description ILIKE ?", limit, pattern, pattern, pattern, pattern)
+        findIndicators(
+            "?::text IS NULL OR i.code ILIKE ? OR i.name ILIKE ? OR i.description ILIKE ?", pattern, pattern, pattern, pattern,
+            limit = limit, offset = offset,
+        )
     }
 
-    override suspend fun series(filter: SeriesFilter, limit: Int) = read {
-        val conditions = mutableListOf("true")
-        val parameters = mutableListOf<Any?>()
-        fun add(condition: String, vararg values: Any?) {
-            conditions += condition
-            parameters.addAll(values)
-        }
-        filter.indicatorId?.let { add("s.indicator_id = ?", it) }
-        filter.datasetId?.let { add("s.dataset_id = ?", it) }
-        filter.frequency?.let { add("s.frequency = ?", it) }
-        filter.dimensions.forEach {
-            add(
-                "EXISTS (SELECT 1 FROM series_dimensions d WHERE d.series_id = s.id AND d.dimension = ? AND d.code = ? " +
-                    "AND (?::text IS NULL OR d.scheme = ?))",
-                it.dimension, it.code, it.scheme, it.scheme,
-            )
-        }
-        findSeries(conditions.joinToString(" AND "), *parameters.toTypedArray(), limit = limit)
+    override suspend fun series(filter: SeriesFilter, limit: Int, offset: Int) = read {
+        val selected = matching(filter)
+        findSeries(selected.sql, *selected.parameters.toTypedArray(), limit = limit, offset = offset)
     }
+
+    override suspend fun searchSeries(text: String, filter: SeriesFilter, limit: Int, offset: Int) =
+        read { findSeriesByText(text, filter, limit, offset) }
+
+    override suspend fun searchIndicators(text: String?, limit: Int, offset: Int) = read { findIndicatorsByText(text, limit, offset) }
+
+    override suspend fun dimensions(filter: SeriesFilter) = read { findDimensions(filter) }
+
+    override suspend fun dimensionValues(dimension: String, scheme: String?, filter: SeriesFilter, search: String?, limit: Int, offset: Int) =
+        read { findDimensionValues(dimension, scheme, filter, search, limit, offset) }
 
     override suspend fun sourcesById(ids: Set<String>) =
         read { query("SELECT * FROM sources WHERE id = ANY (?)", texts(ids), read = ::source) }.associateBy { it.id }
@@ -263,7 +266,7 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
     }.associateBy { it.id }
 
     override suspend fun indicatorsById(ids: Set<String>) =
-        read { findIndicators("i.id = ANY (?)", Int.MAX_VALUE, texts(ids)) }.associateBy { it.id }
+        read { findIndicators("i.id = ANY (?)", texts(ids)) }.associateBy { it.id }
 
     override suspend fun methodologiesById(ids: Set<String>) = read {
         query("SELECT * FROM methodologies WHERE id = ANY (?)", texts(ids)) {
@@ -278,10 +281,21 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
 
     override suspend fun retrievalsById(ids: Set<String>) = read { findRetrievals(ids) }
 
-    private fun Connection.findIndicators(condition: String, limit: Int, vararg parameters: Any?): List<Indicator> = query(
+    override suspend fun acquisitionsOf(retrievalIds: Set<String>) = read {
+        query("SELECT * FROM acquisitions WHERE retrieval_id = ANY (?)", texts(retrievalIds)) {
+            it.text("retrieval_id") to ArtifactAcquisition(
+                it.text("actor"), it.instant("acquired_at"), it.textOrNull("source_page"), it.textOrNull("origin_url"),
+                it.textOrNull("file_name"), it.textOrNull("note"),
+            )
+        }
+    }.toMap()
+
+    private fun Connection.findIndicators(
+        condition: String, vararg parameters: Any?, limit: Int = Int.MAX_VALUE, offset: Int = 0,
+    ): List<Indicator> = query(
         "SELECT i.*, ARRAY(SELECT methodology_id FROM indicator_methodologies m WHERE m.indicator_id = i.id ORDER BY position) " +
-            "methodology_ids FROM indicators i WHERE $condition ORDER BY i.id COLLATE \"C\" LIMIT ?",
-        *parameters, limit,
+            "methodology_ids FROM indicators i WHERE $condition ORDER BY i.id COLLATE \"C\" LIMIT ? OFFSET ?",
+        *parameters, limit, offset,
     ) {
         Indicator(
             it.text("id"), it.text("code"), it.text("name"), it.text("producer_id"), it.textOrNull("description"),
@@ -289,8 +303,10 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
         )
     }
 
-    private fun Connection.findSeries(condition: String, vararg parameters: Any?, limit: Int = Int.MAX_VALUE): List<Series> {
-        val found = query("SELECT s.* FROM series s WHERE $condition ORDER BY s.id COLLATE \"C\" LIMIT ?", *parameters, limit) {
+    private fun Connection.findSeries(
+        condition: String, vararg parameters: Any?, limit: Int = Int.MAX_VALUE, offset: Int = 0,
+    ): List<Series> {
+        val found = query("SELECT s.* FROM series s WHERE $condition ORDER BY s.id COLLATE \"C\" LIMIT ? OFFSET ?", *parameters, limit, offset) {
             Series(
                 it.text("id"), it.text("external_code"), it.text("title"), it.text("indicator_id"), it.text("dataset_id"),
                 Frequency.valueOf(it.text("frequency")), Transformation.valueOf(it.text("transformation")),
@@ -489,12 +505,22 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
 
     override suspend fun logs(seriesId: String, from: LocalDate?, to: LocalDate?) = read { findLogs(seriesId, from, to) }
 
-    private fun Connection.findLogs(seriesId: String, from: LocalDate?, to: LocalDate?): Map<ReferencePeriod, ObservationLog> {
-        val revisions = findRevisions(
-            "r.series_id = ? AND r.period_start BETWEEN coalesce(?::date, '-infinity') AND coalesce(?::date, 'infinity')", seriesId, from, to,
-        )
+    private fun Connection.findLogs(seriesId: String, from: LocalDate?, to: LocalDate?): Map<ReferencePeriod, ObservationLog> = findLogs(
+        "r.series_id = ? AND r.period_start BETWEEN coalesce(?::date, '-infinity') AND coalesce(?::date, 'infinity')", seriesId, from, to,
+    )[seriesId].orEmpty()
+
+    /** The logs of every period starting on one of [days], each a series and a date. */
+    private fun Connection.findLogs(days: List<Pair<String, LocalDate>>): Map<String, Map<ReferencePeriod, ObservationLog>> = findLogs(
+        "(r.series_id, r.period_start) IN (SELECT * FROM unnest(?, ?))",
+        texts(days.map { it.first }), Items("date", days.map { Date.valueOf(it.second) }),
+    )
+
+    /** By series, then by period in order, for the revisions `r` that meet [condition]. It must not split a period's revisions. */
+    private fun Connection.findLogs(condition: String, vararg parameters: Any?): Map<String, Map<ReferencePeriod, ObservationLog>> {
+        val revisions = findRevisions(condition, *parameters)
         if (revisions.isEmpty()) return emptyMap()
         val ids = texts(revisions.map { it.id })
+        val series = texts(revisions.map { it.revision.seriesId }.distinct())
         val evidence = query(
             "SELECT e.*, $COMMIT_COLUMNS FROM evidence e JOIN commits c USING (sequence) JOIN revisions r ON r.id = e.revision_id " +
                 "WHERE e.revision_id = ANY (?) AND e.sequence > r.sequence ORDER BY e.sequence, e.position",
@@ -504,25 +530,27 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
             "SELECT t.*, $COMMIT_COLUMNS FROM retractions t JOIN commits c USING (sequence) WHERE revision_id = ANY (?)", ids,
         ) { RetractionEntry(it.text("revision_id"), it.text("reason"), commit(it)) }.associateBy { it.revisionId }
         val checks = query(
-            "SELECT k.*, $COMMIT_COLUMNS FROM checks k JOIN commits c USING (sequence) WHERE series_id = ? ORDER BY sequence, position", seriesId,
-        ) { CheckEntry(check(it), commit(it)) }
+            "SELECT k.*, $COMMIT_COLUMNS FROM checks k JOIN commits c USING (sequence) WHERE series_id = ANY (?) ORDER BY sequence, position", series,
+        ) { CheckEntry(check(it), commit(it)) }.groupBy { it.check.seriesId }
         val meanings = query(
-            "SELECT d.*, $COMMIT_COLUMNS FROM dataset_interpretations d JOIN commits c USING (sequence) " +
-                "WHERE d.dataset_id = (SELECT dataset_id FROM series WHERE id = ?) ORDER BY sequence",
-            seriesId,
+            "SELECT s.id series_id, d.*, $COMMIT_COLUMNS FROM dataset_interpretations d JOIN commits c USING (sequence) " +
+                "JOIN series s ON s.dataset_id = d.dataset_id WHERE s.id = ANY (?) ORDER BY sequence",
+            series,
         ) {
-            DatasetInterpretationEntry(
+            it.text("series_id") to DatasetInterpretationEntry(
                 it.text("dataset_id"), ModificationDateMeaning.valueOf(it.text("modification_date_meaning")), commit(it),
             )
-        }
-        return revisions.groupBy { it.revision.period }.mapValues { (period, entries) ->
-            ObservationLog(
-                entries,
-                entries.flatMap { evidence[it.id].orEmpty() },
-                entries.mapNotNull { retractions[it.id] },
-                checks.filter { it.check.covers(period) },
-                meanings,
-            )
+        }.groupBy({ it.first }, { it.second })
+        return revisions.groupBy { it.revision.seriesId }.mapValues { (id, ofSeries) ->
+            ofSeries.groupBy { it.revision.period }.mapValues { (period, entries) ->
+                ObservationLog(
+                    entries,
+                    entries.flatMap { evidence[it.id].orEmpty() },
+                    entries.mapNotNull { retractions[it.id] },
+                    checks[id].orEmpty().filter { it.check.covers(period) },
+                    meanings[id].orEmpty(),
+                )
+            }
         }
     }
 
@@ -538,21 +566,30 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
     override suspend fun observations(query: ObservationQuery): ObservationPage = read {
         val found = mutableListOf<Observation>()
         var from = query.from
+        var to = query.to
+        val direction = if (query.latest) "DESC" else "ASC"
         // Periods may turn out to be unknown at `asOf`, so keep reading until there are enough.
         while (found.size <= query.limit) {
+            // The last period of this part. All others that start on the same day belong to it too.
             val end = query(
-                "SELECT period_start FROM observations WHERE series_id = ? AND period_start " +
-                    "BETWEEN coalesce(?::date, '-infinity') AND coalesce(?::date, 'infinity') ORDER BY period_start, start_at LIMIT ?",
-                query.seriesId, from, query.to, query.limit + 1,
+                "SELECT period_start FROM observations WHERE series_id = ? AND period_start BETWEEN coalesce(?::date, '-infinity') " +
+                    "AND coalesce(?::date, 'infinity') ORDER BY period_start $direction, start_at $direction LIMIT ?",
+                query.seriesId, from, to, query.limit + 1,
             ) { it.date("period_start") }.lastOrNull() ?: break
-            found += answer(findLogs(query.seriesId, from, end).values, query.asOf, query.recordedBy)
-            from = end.plusDays(1)
+            if (query.latest) {
+                found.addAll(0, answer(findLogs(query.seriesId, end, to).values, query.asOf, query.recordedBy))
+                to = end.minusDays(1)
+            } else {
+                found += answer(findLogs(query.seriesId, from, end).values, query.asOf, query.recordedBy)
+                from = end.plusDays(1)
+            }
         }
         val snapshot = query(
             "SELECT recorded_at FROM commits WHERE ?::timestamptz IS NULL OR recorded_at <= ? ORDER BY sequence DESC LIMIT 1",
             query.recordedBy, query.recordedBy,
         ) { it.instant("recorded_at") }.singleOrNull()
-        ObservationPage(found.take(query.limit), truncated = found.size > query.limit, snapshot)
+        val kept = if (query.latest) found.takeLast(query.limit) else found.take(query.limit)
+        ObservationPage(kept, truncated = found.size > query.limit, snapshot)
     }
 
     override suspend fun observation(
@@ -564,6 +601,87 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
     ): Observation? = read {
         val log = findLogs(seriesId, periodStart, periodStart).entries.find { it.key.startAt == startAt }?.value
         answer(listOfNotNull(log), asOf, recordedBy).singleOrNull()
+    }
+
+    override suspend fun latest(seriesIds: Set<String>, asOf: LocalDate?, recordedBy: Instant?): Map<String, Observation> = read {
+        val found = mutableMapOf<String, Observation>()
+        // Where to go on looking, backwards. A null date is the end of the series.
+        var open: Map<String, LocalDate?> = seriesIds.associateWith { null }
+        var days = 1
+        while (open.isNotEmpty()) {
+            // Leaves out only days that cannot have a value the answer may see. The shared rules decide on the others.
+            val candidates = query(
+                "SELECT w.series_id, p.period_start FROM unnest(?, ?) w (series_id, before) CROSS JOIN LATERAL (" +
+                    "SELECT DISTINCT r.period_start FROM revisions r WHERE r.series_id = w.series_id " +
+                    "AND r.period_start < coalesce(w.before, 'infinity') AND r.kind <> 'MISSING' " +
+                    "AND (?::timestamptz IS NULL OR EXISTS (SELECT 1 FROM commits c WHERE c.sequence = r.sequence AND c.recorded_at <= ?)) " +
+                    "AND (?::date IS NULL OR EXISTS (SELECT 1 FROM evidence e JOIN retrievals t ON t.id = e.retrieval_id " +
+                    "WHERE e.revision_id = r.id AND (e.claim_date <= ? OR t.retrieved_at < ?))) " +
+                    "ORDER BY r.period_start DESC LIMIT ?) p",
+                texts(open.keys), Items("date", open.values.map { it?.let(Date::valueOf) }), recordedBy, recordedBy,
+                asOf, asOf, asOf?.plusDays(1)?.atStartOfDay(KNOWLEDGE_ZONE)?.toInstant(), days,
+            ) { it.text("series_id") to it.date("period_start") }
+            val logs = findLogs(candidates)
+            logs.forEach { (id, periods) ->
+                answer(periods.values, asOf, recordedBy).lastOrNull { it.holdsValue }?.let { found[id] = it }
+            }
+            open = candidates.groupBy({ it.first }, { it.second }).filter { (id, tried) -> id !in found && tried.size == days }
+                .mapValues { (_, tried) -> tried.min() }
+            days = minOf(days * 10, 1000)
+        }
+        found
+    }
+
+    override suspend fun coverage(seriesIds: Set<String>): Map<String, SeriesCoverage> = read {
+        val ids = texts(seriesIds)
+        // Whichever version of a period is current, it has a value if all versions have one, and none if none has.
+        val versions = "WITH versions AS (SELECT r.series_id, r.period_start, r.start_at, bool_or(r.kind = 'MISSING') some_missing, " +
+            "bool_and(r.kind = 'MISSING') all_missing, max(r.sequence) latest FROM revisions r WHERE r.series_id = ANY (?) " +
+            "AND NOT EXISTS (SELECT 1 FROM retractions t WHERE t.revision_id = r.id) GROUP BY r.series_id, r.period_start, r.start_at) "
+        val undecided = query(
+            versions + "SELECT DISTINCT series_id, period_start FROM versions WHERE some_missing AND NOT all_missing", ids,
+        ) { it.text("series_id") to it.date("period_start") }
+        // So only the others need the shared rules.
+        val decided = findLogs(undecided).mapValues { (_, periods) ->
+            answer(periods.filterValues { log -> log.revisions.map { it.revision.kind == ValueKind.MISSING }.distinct().size > 1 }.values, null, null)
+        }
+        query(
+            versions + "SELECT s.id, v.*, o.period_end, o.start_at last_start, o.end_at, c.recorded_at, " +
+                "(SELECT max(k.checked_at) FROM checks k WHERE k.series_id = s.id) checked_at FROM series s LEFT JOIN (" +
+                "SELECT series_id, count(*) periods, count(*) FILTER (WHERE all_missing) missing, min(period_start) first_period, " +
+                "max(period_start) last_period, max(period_start) FILTER (WHERE NOT some_missing) last_value, max(latest) latest " +
+                "FROM versions GROUP BY series_id) v ON v.series_id = s.id LEFT JOIN LATERAL (" +
+                "SELECT * FROM observations o WHERE o.series_id = s.id AND o.period_start = v.last_period ORDER BY o.start_at DESC LIMIT 1) o ON true " +
+                "LEFT JOIN commits c ON c.sequence = v.latest WHERE s.id = ANY (?)",
+            ids, ids,
+        ) {
+            val others = decided[it.text("id")].orEmpty()
+            val endAt = it.instantOrNull("end_at")
+            it.text("id") to SeriesCoverage(
+                it.dateOrNull("first_period"),
+                it.dateOrNull("last_period")?.let { start -> ReferencePeriod(start, it.date("period_end"), endAt?.let { _ -> it.instant("last_start") }, endAt) },
+                (others.filter(Observation::holdsValue).map { other -> other.period.start } + listOfNotNull(it.dateOrNull("last_value"))).maxOrNull(),
+                it.getInt("periods"),
+                it.getInt("missing") + others.count { other -> !other.holdsValue },
+                it.instantOrNull("recorded_at"),
+                it.instantOrNull("checked_at"),
+            )
+        }.toMap()
+    }
+
+    override suspend fun findingsAbout(seriesId: String, periodStart: LocalDate?, limit: Int) = read {
+        findFindings("f.series_id = ? AND (?::date IS NULL OR f.period_start = ?) ORDER BY sequence DESC, position DESC LIMIT ?", seriesId, periodStart, periodStart, limit)
+            .map { (it, commit) -> Noted(it, commit) }
+    }
+
+    override suspend fun quarantinedOf(seriesId: String, periodStart: LocalDate?, limit: Int) = read {
+        findQuarantine("q.series_id = ? AND (?::date IS NULL OR q.period_start = ?) ORDER BY sequence DESC, position DESC LIMIT ?", seriesId, periodStart, periodStart, limit)
+            .map { (it, commit) -> Noted(it, commit) }
+    }
+
+    override suspend fun recordingSpan(): RecordingSpan? = read {
+        query("SELECT min(recorded_at) first, max(recorded_at) last FROM commits HAVING count(*) > 0") { RecordingSpan(it.instant("first"), it.instant("last")) }
+            .singleOrNull()
     }
 
     // Retrieval and synchronization
@@ -723,28 +841,31 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
         }
     }
 
-    override suspend fun findings(datasetId: String) = read {
-        query("SELECT f.*, $COMMIT_COLUMNS FROM findings f JOIN commits c USING (sequence) WHERE f.dataset_id = ? ORDER BY sequence, position", datasetId) {
+    override suspend fun findings(datasetId: String) = read { findFindings("f.dataset_id = ? ORDER BY sequence, position", datasetId) }
+
+    private fun Connection.findFindings(conditionAndOrder: String, vararg parameters: Any?): List<Recorded<Finding>> =
+        query("SELECT f.*, $COMMIT_COLUMNS FROM findings f JOIN commits c USING (sequence) WHERE $conditionAndOrder", *parameters) {
             Recorded(
                 Finding(
                     it.text("rule_id"), QualityDimension.valueOf(it.text("dimension")), Severity.valueOf(it.text("severity")),
-                    datasetId, it.text("message"), it.textOrNull("series_id"), it.dateOrNull("period_start"), pointers(it),
+                    it.text("dataset_id"), it.text("message"), it.textOrNull("series_id"), it.dateOrNull("period_start"), pointers(it),
                 ),
                 commit(it),
             )
         }
-    }
 
-    override suspend fun quarantine(datasetId: String) = read {
-        query("SELECT q.*, $COMMIT_COLUMNS FROM quarantine q JOIN commits c USING (sequence) WHERE q.dataset_id = ? ORDER BY sequence, position", datasetId) {
+    override suspend fun quarantine(datasetId: String) = read { findQuarantine("q.dataset_id = ? ORDER BY sequence, position", datasetId) }
+
+    private fun Connection.findQuarantine(conditionAndOrder: String, vararg parameters: Any?): List<Recorded<QuarantinedRecord>> =
+        query("SELECT q.*, $COMMIT_COLUMNS FROM quarantine q JOIN commits c USING (sequence) WHERE $conditionAndOrder", *parameters) {
             Recorded(
                 QuarantinedRecord(
-                    datasetId, it.textOrNull("series_id"), it.dateOrNull("period_start"), it.text("content"), it.items("reasons"), pointers(it),
+                    it.text("dataset_id"), it.textOrNull("series_id"), it.dateOrNull("period_start"), it.text("content"), it.items("reasons"),
+                    pointers(it),
                 ),
                 commit(it),
             )
         }
-    }
 }
 
 private fun source(it: ResultSet) = Source(it.text("id"), it.text("code"), it.text("name"), it.textOrNull("url"))

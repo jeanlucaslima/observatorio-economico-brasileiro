@@ -12,15 +12,57 @@ data class SeriesFilter(
     val dimensions: List<DimensionFilter> = emptyList(),
 )
 
+/** Part of a longer list. [total] counts all of it. */
+data class Page<T>(val total: Int, val items: List<T>)
+
+/** One dimension with one code list, and how much a set of series uses it. */
+data class DimensionFacet(val dimension: String, val scheme: String, val valueCount: Int, val seriesCount: Int)
+
+/** One value of a dimension. [label] is the most used one, if series label the same code differently. */
+data class DimensionValue(val dimension: String, val scheme: String, val code: String, val label: String, val seriesCount: Int)
+
+/** How an artifact that no connector requested came to be here. */
+data class ArtifactAcquisition(
+    val actor: String,
+    val acquiredAt: Instant,
+    val sourcePage: String? = null,
+    val originUrl: String? = null,
+    val fileName: String? = null,
+    val note: String? = null,
+)
+
 /** Reads descriptive data. Lists are ordered by ID; `ById` results omit unknown IDs. */
 interface CatalogReader {
     suspend fun sources(): List<Source>
 
     suspend fun datasets(publisherId: String? = null): List<Dataset>
 
-    suspend fun indicators(search: String? = null, limit: Int): List<Indicator>
+    suspend fun indicators(search: String? = null, limit: Int, offset: Int = 0): List<Indicator>
 
-    suspend fun series(filter: SeriesFilter = SeriesFilter(), limit: Int): List<Series>
+    suspend fun series(filter: SeriesFilter = SeriesFilter(), limit: Int, offset: Int = 0): List<Series>
+
+    /** IDs of the series that [rank] accepts for the [searchWords] of [text], best first. By ID if there are no words. */
+    suspend fun searchSeries(text: String, filter: SeriesFilter = SeriesFilter(), limit: Int, offset: Int = 0): Page<String>
+
+    /** IDs of the indicators that [rank] accepts for the [searchWords] of [text], best first. By ID if there are no words. */
+    suspend fun searchIndicators(text: String?, limit: Int, offset: Int = 0): Page<String>
+
+    /** The dimensions of the series matching [filter], those of most series first, then by dimension and scheme. */
+    suspend fun dimensions(filter: SeriesFilter = SeriesFilter()): List<DimensionFacet>
+
+    /**
+     * The values of [dimension] among series matching [filter], those of most series first, then by scheme and code.
+     *
+     * Each has every one of the [searchWords] of [search] in its label or code.
+     */
+    suspend fun dimensionValues(
+        dimension: String,
+        scheme: String? = null,
+        filter: SeriesFilter = SeriesFilter(),
+        search: String? = null,
+        limit: Int,
+        offset: Int = 0,
+    ): Page<DimensionValue>
 
     suspend fun sourcesById(ids: Set<String>): Map<String, Source>
 
@@ -35,12 +77,16 @@ interface CatalogReader {
     suspend fun seriesById(ids: Set<String>): Map<String, Series>
 
     suspend fun retrievalsById(ids: Set<String>): Map<String, Retrieval>
+
+    /** By retrieval ID. Omits artifacts that a connector requested. */
+    suspend fun acquisitionsOf(retrievalIds: Set<String>): Map<String, ArtifactAcquisition>
 }
 
 /**
  * Selects periods that start within [from]..[to], both inclusive, as known at the close of [asOf].
  *
- * [recordedBy] additionally limits the answer to what this system had recorded by that instant.
+ * [recordedBy] additionally limits the answer to what this system had recorded by that instant. If more than
+ * [limit] match, the earliest are given, or the latest if [latest].
  */
 data class ObservationQuery(
     val seriesId: String,
@@ -49,6 +95,7 @@ data class ObservationQuery(
     val asOf: LocalDate? = null,
     val limit: Int,
     val recordedBy: Instant? = null,
+    val latest: Boolean = false,
 ) {
     init {
         require(limit > 0) { "limit must be positive" }
@@ -56,7 +103,7 @@ data class ObservationQuery(
 }
 
 /**
- * The earliest matching observations. [truncated] is true exactly when later matches were left out.
+ * The matching observations. [truncated] is true exactly when [ObservationQuery.limit] left some out.
  *
  * [recordedBy] is when the last commit this answer could see was made, or null if there was none.
  * Asking again with it gives the same answer for good.
@@ -73,6 +120,12 @@ data class ObservationPage(
     }
 }
 
+/** Something noticed about the data, with the commit that recorded it. */
+data class Noted<T>(val item: T, val commit: Commit)
+
+/** When the first and the last commit were made. */
+data class RecordingSpan(val first: Instant, val last: Instant)
+
 /** Reads values. Implementations must answer as [ObservationLog.observation] does. */
 interface ObservationReader {
     suspend fun observations(query: ObservationQuery): ObservationPage
@@ -84,4 +137,19 @@ interface ObservationReader {
         asOf: LocalDate? = null,
         recordedBy: Instant? = null,
     ): Observation?
+
+    /** By series, its latest observation that [holds a value][Observation.holdsValue]. Omits series without one. */
+    suspend fun latest(seriesIds: Set<String>, asOf: LocalDate? = null, recordedBy: Instant? = null): Map<String, Observation>
+
+    /** By series, what [coverageOf] says of everything recorded so far. Omits unknown series. */
+    suspend fun coverage(seriesIds: Set<String>): Map<String, SeriesCoverage>
+
+    /** Newest first. */
+    suspend fun findingsAbout(seriesId: String, periodStart: LocalDate? = null, limit: Int): List<Noted<Finding>>
+
+    /** Newest first. */
+    suspend fun quarantinedOf(seriesId: String, periodStart: LocalDate? = null, limit: Int): List<Noted<QuarantinedRecord>>
+
+    /** Null if nothing was recorded. */
+    suspend fun recordingSpan(): RecordingSpan?
 }

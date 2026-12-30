@@ -172,6 +172,9 @@ data class Observation(
     }
 
     val current: Revision? get() = candidates.singleOrNull()
+
+    /** False only if every version that may have been current is [ValueKind.MISSING]. */
+    val holdsValue: Boolean get() = candidates.any { it.recorded.kind != ValueKind.MISSING }
 }
 
 /**

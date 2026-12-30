@@ -10,12 +10,15 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import observatorio.knowledge.ArtifactAcquisition
 import observatorio.knowledge.ArtifactPointer
 import observatorio.knowledge.Check
 import observatorio.knowledge.CurrentBasis
 import observatorio.knowledge.Dataset
 import observatorio.knowledge.Dimension
+import observatorio.knowledge.DimensionFacet
 import observatorio.knowledge.DimensionFilter
+import observatorio.knowledge.DimensionValue
 import observatorio.knowledge.Distribution
 import observatorio.knowledge.Evidence
 import observatorio.knowledge.EvidenceClaim
@@ -28,19 +31,24 @@ import observatorio.knowledge.MeasurementUnit
 import observatorio.knowledge.Methodology
 import observatorio.knowledge.MissingReason
 import observatorio.knowledge.ModificationDateMeaning
+import observatorio.knowledge.Noted
 import observatorio.knowledge.ObservationQuery
+import observatorio.knowledge.Page
 import observatorio.knowledge.PublicationNotice
 import observatorio.knowledge.QualityDimension
 import observatorio.knowledge.QuarantinedRecord
 import observatorio.knowledge.RecordedRevision
+import observatorio.knowledge.RecordingSpan
 import observatorio.knowledge.ReferencePeriod
 import observatorio.knowledge.Retrieval
 import observatorio.knowledge.Series
+import observatorio.knowledge.SeriesCoverage
 import observatorio.knowledge.SeriesFilter
 import observatorio.knowledge.Severity
 import observatorio.knowledge.Source
 import observatorio.knowledge.Transformation
 import observatorio.knowledge.ValueKind
+import observatorio.knowledge.coverageOf
 
 /** What every [IngestionStore] must do. Each implementation runs all of it. */
 abstract class IngestionStoreContract {
@@ -147,6 +155,96 @@ abstract class IngestionStoreContract {
         val page = store.observations(ObservationQuery("s", january(2), january(3), limit = 2))
         assertEquals(listOf(january(2), january(3)) to false, page.observations.map { it.period.start } to page.truncated)
         assertTrue(store.observations(ObservationQuery("s", january(1), january(3), limit = 2)).truncated)
+    }
+
+    @Test
+    fun `a limit can keep the latest known periods`() = runBlocking {
+        val proof = Evidence("r1", EvidenceClaim.VERSION_AVAILABILITY, date = january(20))
+        store.publish(batch("b1", revision(1, "1", "r1", proof), revision(2, "2"), revision(3, "3", "r1", proof), revision(4, "4"), revision(5, "5")))
+        suspend fun last(limit: Int, asOf: LocalDate? = null, to: LocalDate? = null) =
+            store.observations(ObservationQuery("s", to = to, asOf = asOf, limit = limit, latest = true))
+                .let { page -> page.observations.map { it.period.start.dayOfMonth } to page.truncated }
+        assertEquals(listOf(4, 5) to true, last(2))
+        assertEquals(listOf(1, 2, 3, 4, 5) to false, last(5))
+        assertEquals(listOf(2, 3) to true, last(2, to = january(3)))
+        assertEquals(listOf(1, 3) to false, last(2, asOf = january(20)), "unknown periods do not use up the limit")
+        assertEquals(listOf(3) to true, last(1, asOf = january(20)))
+    }
+
+    @Test
+    fun `the latest value skips missing, unknown and retracted ones`() = runBlocking {
+        val proof = Evidence("r1", EvidenceClaim.VERSION_AVAILABILITY, date = january(20))
+        val first = store.publish(batch("b1", revision(1, "1", "r1", proof), revision(2, "2"), revision(3, null)))
+        store.publish(batch("b2", revision(4, "4")))
+        store.publish(batch("b3").copy(retractions = listOf(Retraction("b2-0", "misread"))))
+        suspend fun latest(asOf: LocalDate? = null, recordedBy: Instant? = null) =
+            store.latest(setOf("s", "t", "nope"), asOf, recordedBy).mapValues { it.value.period.start }
+        assertEquals(mapOf("s" to january(2)), latest())
+        assertEquals(mapOf("s" to january(1)), latest(asOf = january(20)))
+        assertEquals(emptyMap(), latest(asOf = january(19)))
+        assertEquals(mapOf("s" to january(2)), latest(recordedBy = first.recordedAt))
+        assertEquals(emptyMap(), latest(recordedBy = first.recordedAt.minusSeconds(1)))
+    }
+
+    @Test
+    fun `coverage sums up what is known now`() = runBlocking {
+        assertEquals(mapOf("s" to SeriesCoverage()), store.coverage(setOf("s", "nope")))
+        val check = Check("s", "api", january(1), january(9), Instant.parse("2026-03-06T12:00:00Z"), listOf("r6"))
+        store.publish(batch("b1", revision(1, null), revision(2, "2"), revision(3, "3"), revision(4, "4"), revision(5, "5")))
+        val second = store.publish(batch("b2", revision(1, "1", "r5"), revision(4, null, "r5")).copy(retractions = listOf(Retraction("b1-4", "misread"))))
+        store.publish(batch("b3").copy(checks = listOf(check)))
+        val coverage = store.coverage(setOf("s")).getValue("s")
+        assertEquals(
+            SeriesCoverage(january(1), ReferencePeriod.day(january(4)), january(3), 4, 1, second.recordedAt, check.checkedAt), coverage,
+        )
+        assertEquals(coverageOf(store.observations(ObservationQuery("s", limit = 100)).observations, store.checks("s")), coverage)
+    }
+
+    @Test
+    fun `coverage of versions served at the same moment follows the shared rules`() = runBlocking {
+        // One artifact read twice does not say which reading is current.
+        store.publish(batch("b1", revision(1, "1"), revision(2, "2")))
+        store.publish(batch("b2", revision(2, null)))
+        val coverage = store.coverage(setOf("s")).getValue("s")
+        assertEquals(CurrentBasis.AMBIGUOUS, store.observation("s", january(2))!!.currentBasis)
+        assertEquals(january(2) to 0, coverage.lastValuePeriodStart to coverage.missingCount, "it may have a value")
+        assertEquals(january(2), store.latest(setOf("s")).getValue("s").period.start)
+    }
+
+    @Test
+    fun `searches, ranks and pages series`() = runBlocking {
+        suspend fun find(text: String, filter: SeriesFilter = SeriesFilter(), limit: Int = 10, offset: Int = 0) = store.searchSeries(text, filter, limit, offset)
+        val saoPaulo = Dimension.geography(GeographyScheme.STATE, "35", "São Paulo")
+        fun series(id: String, title: String, vararg dimensions: Dimension) = catalog.series.first()
+            .copy(id = id, externalCode = "X_$id", title = title, dimensions = dimensions.toList())
+        store.register(CatalogEntries(series = listOf(series("u", "Crédito, São Paulo", saoPaulo), series("v", "Taxa de crédito"), series("w", "Crédito 100%"))))
+
+        assertEquals(Page(3, listOf("w", "v", "u")), find("CREDITO"))
+        assertEquals(Page(3, listOf("v")), find("credito", limit = 1, offset = 1))
+        assertEquals(Page(3, emptyList()), find("credito", offset = 3), "the total does not depend on the page")
+        assertEquals(listOf("u"), find("prices sao paulo credito").items, "each word in another place")
+        assertEquals(listOf("w"), find("100%").items, "wildcards are ordinary text")
+        assertEquals(listOf("w"), find("x_w").items)
+        assertEquals(0, find("credito nothing").total)
+        assertEquals(Page(6, listOf("o", "s")), find(" ", limit = 2), "no words list by ID")
+        assertEquals(listOf("s"), find("series", SeriesFilter(dimensions = listOf(DimensionFilter("geography", "BR")))).items)
+
+        assertEquals(Page(1, listOf("i")), store.searchIndicators("second PRICES", 10))
+        assertEquals(Page(1, listOf("i")), store.searchIndicators(null, 10))
+        assertEquals(0, store.searchIndicators("%", 10).total)
+        assertEquals(listOf("s"), store.series(limit = 1, offset = 1).map { it.id })
+        assertEquals(emptyList(), store.indicators(limit = 1, offset = 1))
+
+        assertEquals(
+            listOf(DimensionFacet("geography", "ibge-uf", 1, 1), DimensionFacet("geography", "iso-3166-1-alpha-2", 1, 1)), store.dimensions(),
+        )
+        val brazil = DimensionValue("geography", "iso-3166-1-alpha-2", "BR", "Brasil", 1)
+        val state = DimensionValue("geography", "ibge-uf", "35", "São Paulo", 1)
+        assertEquals(Page(2, listOf(state, brazil)), store.dimensionValues("geography", limit = 10))
+        assertEquals(Page(2, listOf(brazil)), store.dimensionValues("geography", limit = 10, offset = 1))
+        assertEquals(Page(1, listOf(state)), store.dimensionValues("geography", search = "sao", limit = 10))
+        assertEquals(Page(1, listOf(brazil)), store.dimensionValues("geography", "iso-3166-1-alpha-2", limit = 10))
+        assertEquals(Page(0, emptyList()), store.dimensionValues("geography", filter = SeriesFilter(datasetId = "nope"), limit = 10))
     }
 
     @Test
@@ -262,6 +360,14 @@ abstract class IngestionStoreContract {
         assertEquals(2, store.findings("d").size)
         assertEquals(listOf(Recorded(quarantined, commit)), store.quarantine("d"))
         assertEquals(listOf(check), store.logs("s").values.single().checks.map { it.check })
+
+        val later = store.publish(batch("b2").copy(findings = listOf(finding.copy(periodStart = january(5)))))
+        assertEquals(listOf(Noted(finding.copy(periodStart = january(5)), later), Noted(finding, commit)), store.findingsAbout("s", limit = 10))
+        assertEquals(listOf(Noted(finding, commit)), store.findingsAbout("s", january(4), 10))
+        assertEquals(1, store.findingsAbout("s", limit = 1).size)
+        assertEquals(listOf(Noted(quarantined, commit)), store.quarantinedOf("s", january(4), 10))
+        assertEquals(emptyList(), store.quarantinedOf("s", january(5), 10))
+        assertEquals(RecordingSpan(commit.recordedAt, later.recordedAt), store.recordingSpan())
     }
 
     @Test
@@ -289,6 +395,10 @@ abstract class IngestionStoreContract {
         assertEquals(listOf(Acquired(kept, how, claimed = false)), store.acquired("d"))
         assertEquals(emptyList(), store.acquired("other"))
         assertEquals(kept, store.retrievalsById(setOf("file1"))["file1"])
+        assertEquals(
+            mapOf("file1" to ArtifactAcquisition(how.actor, how.acquiredAt, how.sourcePage, how.originUrl, how.fileName, how.note)),
+            store.acquisitionsOf(setOf("file1", "r1")),
+        )
 
         store.close(RetrievalGroup("g-file", "d", "api", "svc", listOf("s"), january(1), january(9), NOW, listOf("file1")))
         assertEquals(listOf(true), store.acquired("d").map { it.claimed })

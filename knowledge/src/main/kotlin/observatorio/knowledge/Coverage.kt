@@ -1,6 +1,7 @@
 package observatorio.knowledge
 
 import java.time.Instant
+import java.time.LocalDate
 
 /** What we can say about one period of a series right now. */
 enum class PeriodStatus {
@@ -106,4 +107,52 @@ data class SeriesAssessment(
             !calendarIsComplete || with(PeriodStatus.UNKNOWN).isNotEmpty() -> null
             else -> true
         }
+}
+
+/** What we hold for one series, with no judgement of what we should hold. */
+data class SeriesCoverage(
+    val firstPeriodStart: LocalDate? = null,
+    val lastPeriod: ReferencePeriod? = null,
+    /** Start of the latest period that [holds a value][Observation.holdsValue]. */
+    val lastValuePeriodStart: LocalDate? = null,
+    val periodCount: Int = 0,
+    /** Periods we hold that have no value. */
+    val missingCount: Int = 0,
+    /** When a revision was last recorded. */
+    val lastRecordedAt: Instant? = null,
+    /** When we last compared the series with its source, whether or not anything had changed. */
+    val lastCheckedAt: Instant? = null,
+)
+
+/** Sums up [observations], which must be everything known about one series, in order of period. */
+fun coverageOf(observations: List<Observation>, checks: List<Check>) = SeriesCoverage(
+    firstPeriodStart = observations.firstOrNull()?.period?.start,
+    lastPeriod = observations.lastOrNull()?.period,
+    lastValuePeriodStart = observations.lastOrNull { it.holdsValue }?.period?.start,
+    periodCount = observations.size,
+    missingCount = observations.count { !it.holdsValue },
+    lastRecordedAt = observations.flatMap { it.revisions }.mapNotNull { it.recordedIn?.recordedAt }.maxOrNull(),
+    lastCheckedAt = checks.maxOfOrNull { it.checkedAt },
+)
+
+/** How current one series is at one moment, and what that rests on, in words. */
+data class FreshnessReport(
+    val freshness: Freshness,
+    val reason: String,
+    val assessedAt: Instant,
+    val nextExpectedAt: Instant? = null,
+)
+
+/** Judges how current a series is. It needs to know when sources publish, which the log does not say. */
+fun interface FreshnessReader {
+    /** A report for every one of [seriesIds]. What cannot be established is [Freshness.FRESHNESS_UNKNOWN], with the reason. */
+    suspend fun freshness(seriesIds: Set<String>): Map<String, FreshnessReport>
+
+    companion object {
+        /** For when nothing knows the publication calendars. */
+        val UNAVAILABLE = FreshnessReader { ids ->
+            val now = Instant.now()
+            ids.associateWith { FreshnessReport(Freshness.FRESHNESS_UNKNOWN, "No publication calendars are available here", now) }
+        }
+    }
 }
