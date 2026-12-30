@@ -718,6 +718,138 @@ private val ROUND_FOUR: List<SgsEntry> = SECTOR_CREDIT + SIZE_AND_CONTROL_CREDIT
  */
 private val ROUND_FOUR_NIGHTLY = setOf(21619, 3684, 3685, 24010, 11042, 27701, 27702, 2007, 25351, 28183, 29661, 22043, 22044)
 
+// The public sector's borrowing requirement and debt by level of government. The source states the state-owned
+// companies without the Petrobras and Eletrobras groups.
+private val FEDERAL_WITHOUT_INSS = sector("federal-government-without-social-security", "Governo Federal sem INSS")
+private val INSS = sector("social-security", "INSS")
+private val FEDERAL_COMPANIES = sector("federal-state-owned-companies", "Empresas estatais federais")
+private val STATE_LEVEL_COMPANIES = sector("state-governments-state-owned-companies", "Empresas estatais estaduais")
+private val MUNICIPAL_COMPANIES = sector("municipal-governments-state-owned-companies", "Empresas estatais municipais")
+
+private val INTERNAL_DEBT = debtBy("net-debt-origin", "internal", "Interna")
+private val EXTERNAL_DEBT_PART = debtBy("net-debt-origin", "external", "Externa")
+
+private val GENERAL_NET_DEBT_BALANCE = indicator("general-government-net-debt-balance", "Dívida líquida do governo geral - Saldos em R$", "General government net debt, balance in reais")
+private val GROSS_DEBT_UNTIL_2007 = indicator(
+    "gross-government-debt-until-2007-methodology-balance", "Dívida bruta do governo geral (metodologia até 2007) - Saldos em R$",
+    "General government gross debt, balance in reais, by the methodology the source labels as used until 2007",
+)
+private val GROSS_DEBT_UNTIL_2007_TO_GDP = indicator(
+    "gross-government-debt-until-2007-methodology", "Dívida bruta do governo geral/PIB (metodologia até 2007)",
+    "General government gross debt as a share of GDP, by the methodology the source labels as used until 2007",
+)
+
+private val PUBLIC_SECTOR_BY_LEVEL: List<SgsEntry> = listOf(
+    // Primary result: monthly flows, then 12 months to GDP.
+    of(4641, PRIMARY, "Primary result, Banco Central, monthly flow (positive = deficit)", Units.brlMillion, "1999-01-01", FISCAL, CENTRAL_BANK),
+    of(4643, PRIMARY, "Primary result, state governments, monthly flow (positive = deficit)", Units.brlMillion, "1998-01-01", FISCAL, STATE_GOVERNMENTS),
+    of(4644, PRIMARY, "Primary result, municipal governments, monthly flow (positive = deficit)", Units.brlMillion, "1998-01-01", FISCAL, MUNICIPAL_GOVERNMENTS),
+    of(4645, PRIMARY, "Primary result, state-owned companies (without Petrobras and Eletrobras), monthly flow (positive = deficit)", Units.brlMillion, "2001-12-01", FISCAL, STATE_OWNED_COMPANIES),
+    of(4646, PRIMARY, "Primary result, federal state-owned companies (without Petrobras and Eletrobras), monthly flow (positive = deficit)", Units.brlMillion, "2001-12-01", FISCAL, FEDERAL_COMPANIES),
+    of(4647, PRIMARY, "Primary result, state-owned companies of the states, monthly flow (positive = deficit)", Units.brlMillion, "1996-01-01", FISCAL, STATE_LEVEL_COMPANIES),
+    of(4648, PRIMARY, "Primary result, state-owned companies of the municipalities, monthly flow (positive = deficit)", Units.brlMillion, "1996-01-01", FISCAL, MUNICIPAL_COMPANIES),
+    of(7853, PRIMARY, "Primary result, Federal Government without the INSS, monthly flow (positive = deficit)", Units.brlMillion, "1999-01-01", FISCAL, FEDERAL_WITHOUT_INSS),
+    of(7854, PRIMARY, "Primary result, social security (INSS), monthly flow (positive = deficit)", Units.brlMillion, "1998-01-01", FISCAL, INSS),
+    of(5785, PRIMARY_TO_GDP, "Primary result, Banco Central, 12 months to GDP (positive = deficit)", Units.percent, "1999-12-01", FISCAL, CENTRAL_BANK),
+    of(5787, PRIMARY_TO_GDP, "Primary result, state governments, 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, STATE_GOVERNMENTS),
+    of(5788, PRIMARY_TO_GDP, "Primary result, municipal governments, 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, MUNICIPAL_GOVERNMENTS),
+    of(5789, PRIMARY_TO_GDP, "Primary result, state-owned companies (without Petrobras and Eletrobras), 12 months to GDP (positive = deficit)", Units.percent, "2002-11-01", FISCAL, STATE_OWNED_COMPANIES),
+    of(5790, PRIMARY_TO_GDP, "Primary result, federal state-owned companies (without Petrobras and Eletrobras), 12 months to GDP (positive = deficit)", Units.percent, "2002-11-01", FISCAL, FEDERAL_COMPANIES),
+    of(5791, PRIMARY_TO_GDP, "Primary result, state-owned companies of the states, 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, STATE_LEVEL_COMPANIES),
+    of(5792, PRIMARY_TO_GDP, "Primary result, state-owned companies of the municipalities, 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, MUNICIPAL_COMPANIES),
+    of(7869, PRIMARY_TO_GDP, "Primary result, Federal Government without the INSS, 12 months to GDP (positive = deficit)", Units.percent, "1999-12-01", FISCAL, FEDERAL_WITHOUT_INSS),
+    of(7870, PRIMARY_TO_GDP, "Primary result, social security (INSS), 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, INSS),
+    // Nominal interest: monthly flows, then 12 months to GDP.
+    of(4608, INTEREST, "Nominal interest, Banco Central, monthly flow (positive = deficit)", Units.brlMillion, "1999-01-01", FISCAL, CENTRAL_BANK),
+    of(4610, INTEREST, "Nominal interest, state governments, monthly flow (positive = deficit)", Units.brlMillion, "1998-01-01", FISCAL, STATE_GOVERNMENTS),
+    of(4611, INTEREST, "Nominal interest, municipal governments, monthly flow (positive = deficit)", Units.brlMillion, "1998-01-01", FISCAL, MUNICIPAL_GOVERNMENTS),
+    of(4612, INTEREST, "Nominal interest, state-owned companies (without Petrobras and Eletrobras), monthly flow (positive = deficit)", Units.brlMillion, "2001-12-01", FISCAL, STATE_OWNED_COMPANIES),
+    of(4613, INTEREST, "Nominal interest, federal state-owned companies (without Petrobras and Eletrobras), monthly flow (positive = deficit)", Units.brlMillion, "2001-12-01", FISCAL, FEDERAL_COMPANIES),
+    of(4614, INTEREST, "Nominal interest, state-owned companies of the states, monthly flow (positive = deficit)", Units.brlMillion, "1998-01-01", FISCAL, STATE_LEVEL_COMPANIES),
+    of(4615, INTEREST, "Nominal interest, state-owned companies of the municipalities, monthly flow (positive = deficit)", Units.brlMillion, "1998-01-01", FISCAL, MUNICIPAL_COMPANIES),
+    of(5752, INTEREST_TO_GDP, "Nominal interest, Banco Central, 12 months to GDP (positive = deficit)", Units.percent, "1999-12-01", FISCAL, CENTRAL_BANK),
+    of(5754, INTEREST_TO_GDP, "Nominal interest, state governments, 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, STATE_GOVERNMENTS),
+    of(5755, INTEREST_TO_GDP, "Nominal interest, municipal governments, 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, MUNICIPAL_GOVERNMENTS),
+    of(5756, INTEREST_TO_GDP, "Nominal interest, state-owned companies (without Petrobras and Eletrobras), 12 months to GDP (positive = deficit)", Units.percent, "2002-11-01", FISCAL, STATE_OWNED_COMPANIES),
+    of(5757, INTEREST_TO_GDP, "Nominal interest, federal state-owned companies (without Petrobras and Eletrobras), 12 months to GDP (positive = deficit)", Units.percent, "2002-11-01", FISCAL, FEDERAL_COMPANIES),
+    of(5758, INTEREST_TO_GDP, "Nominal interest, state-owned companies of the states, 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, STATE_LEVEL_COMPANIES),
+    of(5759, INTEREST_TO_GDP, "Nominal interest, state-owned companies of the municipalities, 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, MUNICIPAL_COMPANIES),
+    // Nominal result: monthly flows, then 12 months to GDP.
+    of(4575, NOMINAL, "Nominal result, Banco Central, monthly flow (positive = deficit)", Units.brlMillion, "1999-01-01", FISCAL, CENTRAL_BANK),
+    of(4577, NOMINAL, "Nominal result, state governments, monthly flow (positive = deficit)", Units.brlMillion, "1998-01-01", FISCAL, STATE_GOVERNMENTS),
+    of(4578, NOMINAL, "Nominal result, municipal governments, monthly flow (positive = deficit)", Units.brlMillion, "1998-01-01", FISCAL, MUNICIPAL_GOVERNMENTS),
+    of(4579, NOMINAL, "Nominal result, state-owned companies (without Petrobras and Eletrobras), monthly flow (positive = deficit)", Units.brlMillion, "2001-12-01", FISCAL, STATE_OWNED_COMPANIES),
+    of(4580, NOMINAL, "Nominal result, federal state-owned companies (without Petrobras and Eletrobras), monthly flow (positive = deficit)", Units.brlMillion, "2001-12-01", FISCAL, FEDERAL_COMPANIES),
+    of(4581, NOMINAL, "Nominal result, state-owned companies of the states, monthly flow (positive = deficit)", Units.brlMillion, "1998-01-01", FISCAL, STATE_LEVEL_COMPANIES),
+    of(4582, NOMINAL, "Nominal result, state-owned companies of the municipalities, monthly flow (positive = deficit)", Units.brlMillion, "1998-01-01", FISCAL, MUNICIPAL_COMPANIES),
+    of(5719, NOMINAL_TO_GDP, "Nominal result, Banco Central, 12 months to GDP (positive = deficit)", Units.percent, "1999-12-01", FISCAL, CENTRAL_BANK),
+    of(5721, NOMINAL_TO_GDP, "Nominal result, state governments, 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, STATE_GOVERNMENTS),
+    of(5722, NOMINAL_TO_GDP, "Nominal result, municipal governments, 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, MUNICIPAL_GOVERNMENTS),
+    of(5723, NOMINAL_TO_GDP, "Nominal result, state-owned companies (without Petrobras and Eletrobras), 12 months to GDP (positive = deficit)", Units.percent, "2002-11-01", FISCAL, STATE_OWNED_COMPANIES),
+    of(5724, NOMINAL_TO_GDP, "Nominal result, federal state-owned companies (without Petrobras and Eletrobras), 12 months to GDP (positive = deficit)", Units.percent, "2002-11-01", FISCAL, FEDERAL_COMPANIES),
+    of(5725, NOMINAL_TO_GDP, "Nominal result, state-owned companies of the states, 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, STATE_LEVEL_COMPANIES),
+    of(5726, NOMINAL_TO_GDP, "Nominal result, state-owned companies of the municipalities, 12 months to GDP (positive = deficit)", Units.percent, "1998-12-01", FISCAL, MUNICIPAL_COMPANIES),
+    // Net debt by level, in reais from the real onwards and as a share of GDP: the total, then its internal and external parts.
+    of(4468, NET_DEBT, "Net debt of the Federal Government and Banco Central, balance in reais", Units.brlMillion, "1994-07-01", FISCAL, FEDERAL_AND_CENTRAL_BANK),
+    of(4469, NET_DEBT, "Net debt of the Federal Government, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, FEDERAL),
+    of(4470, NET_DEBT, "Net debt of the Banco Central, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, CENTRAL_BANK),
+    of(4475, NET_DEBT, "Net debt of federal state-owned companies (without Petrobras and Eletrobras), balance in reais", Units.brlMillion, "2001-12-01", FISCAL, FEDERAL_COMPANIES),
+    of(4476, NET_DEBT, "Net debt of state-owned companies of the states, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, STATE_LEVEL_COMPANIES),
+    of(4477, NET_DEBT, "Net debt of state-owned companies of the municipalities, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, MUNICIPAL_COMPANIES),
+    of(4504, NET_DEBT_TO_GDP, "Net debt of the Federal Government to GDP", Units.percent, "2002-01-01", FISCAL, FEDERAL),
+    of(4510, NET_DEBT_TO_GDP, "Net debt of federal state-owned companies (without Petrobras and Eletrobras) to GDP", Units.percent, "2001-12-01", FISCAL, FEDERAL_COMPANIES),
+    of(4511, NET_DEBT_TO_GDP, "Net debt of state-owned companies of the states to GDP", Units.percent, "2002-01-01", FISCAL, STATE_LEVEL_COMPANIES),
+    of(4512, NET_DEBT_TO_GDP, "Net debt of state-owned companies of the municipalities to GDP", Units.percent, "2002-01-01", FISCAL, MUNICIPAL_COMPANIES),
+    of(4479, NET_DEBT, "Net internal debt of the Federal Government and Banco Central, balance in reais", Units.brlMillion, "1994-07-01", FISCAL, FEDERAL_AND_CENTRAL_BANK, INTERNAL_DEBT),
+    of(4480, NET_DEBT, "Net internal debt of the Federal Government, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, FEDERAL, INTERNAL_DEBT),
+    of(4481, NET_DEBT, "Net internal debt of the Banco Central, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, CENTRAL_BANK, INTERNAL_DEBT),
+    of(4482, NET_DEBT, "Net internal debt of state and municipal governments, balance in reais", Units.brlMillion, "1994-07-01", FISCAL, STATES_AND_MUNICIPALITIES, INTERNAL_DEBT),
+    of(4483, NET_DEBT, "Net internal debt of state governments, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, STATE_GOVERNMENTS, INTERNAL_DEBT),
+    of(4484, NET_DEBT, "Net internal debt of municipal governments, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, MUNICIPAL_GOVERNMENTS, INTERNAL_DEBT),
+    of(4485, NET_DEBT, "Net internal debt of state-owned companies (without Petrobras and Eletrobras), balance in reais", Units.brlMillion, "2001-12-01", FISCAL, STATE_OWNED_COMPANIES, INTERNAL_DEBT),
+    of(4486, NET_DEBT, "Net internal debt of federal state-owned companies (without Petrobras and Eletrobras), balance in reais", Units.brlMillion, "2001-12-01", FISCAL, FEDERAL_COMPANIES, INTERNAL_DEBT),
+    of(4487, NET_DEBT, "Net internal debt of state-owned companies of the states, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, STATE_LEVEL_COMPANIES, INTERNAL_DEBT),
+    of(4488, NET_DEBT, "Net internal debt of state-owned companies of the municipalities, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, MUNICIPAL_COMPANIES, INTERNAL_DEBT),
+    of(4489, NET_DEBT, "Net internal debt of the consolidated public sector, balance in reais", Units.brlMillion, "2001-12-01", FISCAL, PUBLIC_SECTOR, INTERNAL_DEBT),
+    of(4514, NET_DEBT_TO_GDP, "Net internal debt of the Federal Government and Banco Central to GDP", Units.percent, "2002-01-01", FISCAL, FEDERAL_AND_CENTRAL_BANK, INTERNAL_DEBT),
+    of(4515, NET_DEBT_TO_GDP, "Net internal debt of the Federal Government to GDP", Units.percent, "2001-12-01", FISCAL, FEDERAL, INTERNAL_DEBT),
+    of(4516, NET_DEBT_TO_GDP, "Net internal debt of the Banco Central to GDP", Units.percent, "2002-01-01", FISCAL, CENTRAL_BANK, INTERNAL_DEBT),
+    of(4517, NET_DEBT_TO_GDP, "Net internal debt of state and municipal governments to GDP", Units.percent, "2002-01-01", FISCAL, STATES_AND_MUNICIPALITIES, INTERNAL_DEBT),
+    of(4518, NET_DEBT_TO_GDP, "Net internal debt of state governments to GDP", Units.percent, "2002-01-01", FISCAL, STATE_GOVERNMENTS, INTERNAL_DEBT),
+    of(4519, NET_DEBT_TO_GDP, "Net internal debt of municipal governments to GDP", Units.percent, "2002-01-01", FISCAL, MUNICIPAL_GOVERNMENTS, INTERNAL_DEBT),
+    of(4520, NET_DEBT_TO_GDP, "Net internal debt of state-owned companies (without Petrobras and Eletrobras) to GDP", Units.percent, "2001-12-01", FISCAL, STATE_OWNED_COMPANIES, INTERNAL_DEBT),
+    of(4521, NET_DEBT_TO_GDP, "Net internal debt of federal state-owned companies (without Petrobras and Eletrobras) to GDP", Units.percent, "2001-12-01", FISCAL, FEDERAL_COMPANIES, INTERNAL_DEBT),
+    of(4522, NET_DEBT_TO_GDP, "Net internal debt of state-owned companies of the states to GDP", Units.percent, "2002-01-01", FISCAL, STATE_LEVEL_COMPANIES, INTERNAL_DEBT),
+    of(4523, NET_DEBT_TO_GDP, "Net internal debt of state-owned companies of the municipalities to GDP", Units.percent, "2002-01-01", FISCAL, MUNICIPAL_COMPANIES, INTERNAL_DEBT),
+    of(4524, NET_DEBT_TO_GDP, "Net internal debt of the consolidated public sector to GDP", Units.percent, "2001-12-01", FISCAL, PUBLIC_SECTOR, INTERNAL_DEBT),
+    of(4490, NET_DEBT, "Net external debt of the Federal Government and Banco Central, balance in reais", Units.brlMillion, "1994-07-01", FISCAL, FEDERAL_AND_CENTRAL_BANK, EXTERNAL_DEBT_PART),
+    of(4491, NET_DEBT, "Net external debt of the Federal Government, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, FEDERAL, EXTERNAL_DEBT_PART),
+    of(4492, NET_DEBT, "Net external debt of the Banco Central, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, CENTRAL_BANK, EXTERNAL_DEBT_PART),
+    of(4493, NET_DEBT, "Net external debt of state and municipal governments, balance in reais", Units.brlMillion, "1994-07-01", FISCAL, STATES_AND_MUNICIPALITIES, EXTERNAL_DEBT_PART),
+    of(4494, NET_DEBT, "Net external debt of state governments, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, STATE_GOVERNMENTS, EXTERNAL_DEBT_PART),
+    of(4495, NET_DEBT, "Net external debt of municipal governments, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, MUNICIPAL_GOVERNMENTS, EXTERNAL_DEBT_PART),
+    of(4496, NET_DEBT, "Net external debt of state-owned companies (without Petrobras and Eletrobras), balance in reais", Units.brlMillion, "2001-12-01", FISCAL, STATE_OWNED_COMPANIES, EXTERNAL_DEBT_PART),
+    of(4497, NET_DEBT, "Net external debt of federal state-owned companies (without Petrobras and Eletrobras), balance in reais", Units.brlMillion, "2001-12-01", FISCAL, FEDERAL_COMPANIES, EXTERNAL_DEBT_PART),
+    of(4498, NET_DEBT, "Net external debt of state-owned companies of the states, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, STATE_LEVEL_COMPANIES, EXTERNAL_DEBT_PART),
+    of(4499, NET_DEBT, "Net external debt of state-owned companies of the municipalities, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, MUNICIPAL_COMPANIES, EXTERNAL_DEBT_PART),
+    of(4500, NET_DEBT, "Net external debt of the consolidated public sector, balance in reais", Units.brlMillion, "2001-12-01", FISCAL, PUBLIC_SECTOR, EXTERNAL_DEBT_PART),
+    of(4525, NET_DEBT_TO_GDP, "Net external debt of the Federal Government and Banco Central to GDP", Units.percent, "2002-01-01", FISCAL, FEDERAL_AND_CENTRAL_BANK, EXTERNAL_DEBT_PART),
+    of(4526, NET_DEBT_TO_GDP, "Net external debt of the Federal Government to GDP", Units.percent, "2002-01-01", FISCAL, FEDERAL, EXTERNAL_DEBT_PART),
+    of(4527, NET_DEBT_TO_GDP, "Net external debt of the Banco Central to GDP", Units.percent, "2002-01-01", FISCAL, CENTRAL_BANK, EXTERNAL_DEBT_PART),
+    of(4528, NET_DEBT_TO_GDP, "Net external debt of state and municipal governments to GDP", Units.percent, "2002-01-01", FISCAL, STATES_AND_MUNICIPALITIES, EXTERNAL_DEBT_PART),
+    of(4529, NET_DEBT_TO_GDP, "Net external debt of state governments to GDP", Units.percent, "2002-01-01", FISCAL, STATE_GOVERNMENTS, EXTERNAL_DEBT_PART),
+    of(4530, NET_DEBT_TO_GDP, "Net external debt of municipal governments to GDP", Units.percent, "2002-01-01", FISCAL, MUNICIPAL_GOVERNMENTS, EXTERNAL_DEBT_PART),
+    of(4531, NET_DEBT_TO_GDP, "Net external debt of state-owned companies (without Petrobras and Eletrobras) to GDP", Units.percent, "2001-12-01", FISCAL, STATE_OWNED_COMPANIES, EXTERNAL_DEBT_PART),
+    of(4532, NET_DEBT_TO_GDP, "Net external debt of federal state-owned companies (without Petrobras and Eletrobras) to GDP", Units.percent, "2001-12-01", FISCAL, FEDERAL_COMPANIES, EXTERNAL_DEBT_PART),
+    of(4533, NET_DEBT_TO_GDP, "Net external debt of state-owned companies of the states to GDP", Units.percent, "2002-01-01", FISCAL, STATE_LEVEL_COMPANIES, EXTERNAL_DEBT_PART),
+    of(4534, NET_DEBT_TO_GDP, "Net external debt of state-owned companies of the municipalities to GDP", Units.percent, "2002-01-01", FISCAL, MUNICIPAL_COMPANIES, EXTERNAL_DEBT_PART),
+    of(4535, NET_DEBT_TO_GDP, "Net external debt of the consolidated public sector to GDP", Units.percent, "2001-12-01", FISCAL, PUBLIC_SECTOR, EXTERNAL_DEBT_PART),
+    // General government: net debt in reais, and gross debt by the methodology the source labels as used until 2007.
+    of(4501, GENERAL_NET_DEBT_BALANCE, "General government net debt, balance in reais", Units.brlMillion, "1998-02-01", FISCAL, GENERAL_GOVERNMENT),
+    of(4502, GROSS_DEBT_UNTIL_2007, "General government gross debt, balance in reais (methodology used until 2007)", Units.brlMillion, "1998-02-01", FISCAL, GENERAL_GOVERNMENT),
+    of(4537, GROSS_DEBT_UNTIL_2007_TO_GDP, "General government gross debt to GDP (methodology used until 2007)", Units.percent, "2002-01-01", FISCAL, GENERAL_GOVERNMENT),
+)
+
 internal val SGS_SERIES: List<SgsEntry> = listOf(
     daily(
         11, indicator("selic-effective", "Taxa Selic efetiva", "Effective overnight interest rate"), "Effective Selic", Units.percentPerDay, "1986-06-04",
@@ -927,7 +1059,8 @@ internal val SGS_SERIES: List<SgsEntry> = listOf(
     of(24363, IBC_BR, "Economic Activity Index (IBC-Br), not seasonally adjusted", Units.index, "2003-01-01", ACTIVITY, UNADJUSTED),
     of(24364, IBC_BR, "Economic Activity Index (IBC-Br), seasonally adjusted", Units.index, "2003-01-01", ACTIVITY, ADJUSTED),
 ) + STATE_ACTIVITY + REGION_ACTIVITY + CREDIT_MODALITIES + STATE_CREDIT + INFLATION +
-    RATES_AND_SAVINGS + BALANCE_OF_PAYMENTS + DEBT_BY_LEVEL + FORMAL_JOBS_SERIES + ROUND_FOUR
+    RATES_AND_SAVINGS + BALANCE_OF_PAYMENTS + DEBT_BY_LEVEL + FORMAL_JOBS_SERIES + ROUND_FOUR +
+    PUBLIC_SECTOR_BY_LEVEL
 
 /** The Banco Central's time series system: one dataset, one API, one line per series in [SGS_SERIES]. */
 internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): PortfolioPart {
@@ -952,9 +1085,9 @@ internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): Portfoli
         indicators = entries.map { it.indicator }.distinct(),
         series = entries.map { Series(it.id, it.code.toString(), it.title, it.indicator.id, sgs.id, it.frequency, it.transformation, it.unit, it.geography + it.dimensions) },
         // One request per series, and a run may make 500 for all sources together. Credit by state (81 monthly series)
-        // by modality (47) and most of the fourth round (131) are therefore ingested by name: `ops/observatorio.sh
-        // ingest` followed by the ids.
-        seriesOnRequest = (STATE_CREDIT + CREDIT_MODALITIES + ROUND_FOUR.filter { it.code !in ROUND_FOUR_NIGHTLY })
+        // by modality (47), most of the fourth round (131) and the public sector's borrowing and debt by level (103)
+        // are therefore ingested by name: `ops/observatorio.sh ingest` followed by the ids.
+        seriesOnRequest = (STATE_CREDIT + CREDIT_MODALITIES + ROUND_FOUR.filter { it.code !in ROUND_FOUR_NIGHTLY } + PUBLIC_SECTOR_BY_LEVEL)
             .filter { it in entries }.mapTo(mutableSetOf()) { it.id },
         services = listOf(
             SgsService(

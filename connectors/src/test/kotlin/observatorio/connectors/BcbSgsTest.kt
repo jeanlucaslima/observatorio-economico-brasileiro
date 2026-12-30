@@ -22,7 +22,7 @@ class BcbSgsTest {
     @Test
     fun `each code is listed once, and shared indicators tell their series apart`() {
         assertEquals(SGS_SERIES.size, entries.size)
-        assertEquals(476, SGS_SERIES.size)
+        assertEquals(579, SGS_SERIES.size)
         val identities = SGS_SERIES.map { entry -> Triple(entry.indicator.id, entry.frequency, (entry.geography + entry.dimensions).map { it.code }.toSet()) }
         assertEquals(identities.size, identities.toSet().size)
         assertEquals(SGS_SERIES.map { it.indicator }.distinct().size, SGS_SERIES.map { it.indicator.id }.distinct().size)
@@ -32,7 +32,7 @@ class BcbSgsTest {
     @Test
     fun `every fiscal series says which part of the public sector it measures`() {
         val fiscal = SGS_SERIES.filter { entry -> listOf("public-sector-", "public-net-debt", "general-government-", "gross-government-").any(entry.indicator.id::startsWith) }
-        assertEquals(40, fiscal.size)
+        assertEquals(143, fiscal.size)
         assertEquals(listOf(4513, 13762), fiscal.filter { entry -> entry.dimensions.none { it.dimension == "institutional-sector" } }.map { it.code }.sorted())
     }
 
@@ -87,6 +87,9 @@ class BcbSgsTest {
         assertEquals(listOf("BR", "legal-entities", "micro-small-medium"), dimensions(27701))
         assertEquals(listOf("BR", "individuals", "non-earmarked", "payroll-deducted-personal-inss"), dimensions(20578))
         assertEquals(listOf("BR", "foreign"), dimensions(12150))
+        assertEquals(listOf("BR", "social-security"), dimensions(7854))
+        assertEquals(listOf("BR", "state-governments-state-owned-companies"), dimensions(4614))
+        assertEquals(listOf("BR", "federal-government", "external"), dimensions(4491))
     }
 
     /** The source numbers the states by name, not by IBGE code. */
