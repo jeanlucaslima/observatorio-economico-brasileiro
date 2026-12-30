@@ -1,0 +1,101 @@
+package observatorio.connectors
+
+import java.math.BigDecimal
+import java.net.URI
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
+import observatorio.knowledge.Dataset
+import observatorio.knowledge.Distribution
+import observatorio.knowledge.Evidence
+import observatorio.knowledge.EvidenceClaim
+import observatorio.knowledge.Interpreter
+import observatorio.knowledge.ReferencePeriod
+import observatorio.knowledge.ValueKind
+import observatorio.source.Artifact
+import observatorio.source.DatasetDescriptor
+import observatorio.source.DistributionDescriptor
+import observatorio.source.Interpretation
+import observatorio.source.ObservationCandidate
+import observatorio.source.RequestGroup
+import observatorio.source.SeriesDescriptor
+import observatorio.source.SourceRequest
+import observatorio.source.SourceService
+import observatorio.source.StatedCoverage
+import observatorio.source.SyncNeed
+
+/**
+ * Daily series of the Banco Central's time series system (SGS).
+ *
+ * - One request gives one series and, for daily ones, at most 10 years.
+ * - A window without values gets status 404 with "Value(s) not found".
+ * - Nothing is said about units, publication or revision dates.
+ *
+ * [codes] gives the SGS code of each described series.
+ */
+class SgsService(
+    dataset: Dataset,
+    private val distribution: Distribution,
+    series: List<SeriesDescriptor>,
+    private val codes: Map<String, Int>,
+) : SourceService {
+    override val interpreter = Interpreter("bcb-sgs", "1")
+    override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
+    private val seriesByCode = codes.entries.associate { it.value to it.key }
+
+    init {
+        require(seriesByCode.size == codes.size && codes.keys == series.map { it.seriesId }.toSet()) { "Each series needs its own SGS code" }
+    }
+
+    override fun plan(need: SyncNeed): List<RequestGroup> = need.seriesIds.flatMap { series ->
+        val code = requireNotNull(codes[series]) { "Unknown series '$series'" }
+        generateSequence(need.from) { it.plusYears(MAX_YEARS) }.takeWhile { it <= need.to }.map { from ->
+            val to = minOf(need.to, from.plusYears(MAX_YEARS).minusDays(1))
+            val uri = "${distribution.url}/bcdata.sgs.$code/dados?formato=json&dataInicial=${from.format(DATE)}&dataFinal=${to.format(DATE)}"
+            RequestGroup(listOf(series), from, to, listOf(SourceRequest(distribution.id, URI(uri), answers = setOf(200, 404))))
+        }.toList()
+    }
+
+    override fun interpret(artifacts: List<Artifact>): Interpretation {
+        val artifact = artifacts.single()
+        val (code, first, last) = checkNotNull(ADDRESS.find(artifact.retrieval.requestUrl)) { "Not an SGS request" }.destructured
+        val series = seriesByCode.getValue(code.toInt())
+        val window = LocalDate.parse(first, DATE)..LocalDate.parse(last, DATE)
+        val covers = listOf(StatedCoverage(series, window.start, window.endInclusive))
+        val root = artifact.json()
+
+        if (artifact.retrieval.httpStatus == 404) {
+            val empty = root?.path("erro")?.path("detail")?.asText().orEmpty().endsWith("Value(s) not found")
+            return if (empty) Interpretation(emptyList(), covers) else unusable("bcb-sgs.not-found", artifact, "Not the usual answer for an empty window")
+        }
+        if (root == null || !root.isArray) return unusable("bcb-sgs.layout", artifact, "Not a list of values")
+
+        val problems = root.withIndex().mapNotNull { (i, row) ->
+            val date = runCatching { LocalDate.parse(row.path("data").asText(), DATE) }.getOrNull()
+            when {
+                date == null -> problem("bcb-sgs.date", artifact, "No readable date: ${row.toString().take(200)}", "/$i", series)
+                date !in window -> problem("bcb-sgs.window", artifact, "$date was not asked for", "/$i", series, date)
+                number(row.path("valor").asText()) == null ->
+                    problem("bcb-sgs.value", artifact, "No readable value: ${row.toString().take(200)}", "/$i/valor", series, date)
+                else -> null
+            }
+        }
+        val unreadable = problems.mapTo(mutableSetOf()) { it.evidence.single().locator!!.split("/")[1].toInt() }
+        val candidates = root.withIndex().filter { it.index !in unreadable }.map { (i, row) ->
+            ObservationCandidate(
+                series, ReferencePeriod.day(LocalDate.parse(row["data"].asText(), DATE)), number(row["valor"].asText()), ValueKind.OBSERVED,
+                listOf(Evidence(artifact.retrieval.id, EvidenceClaim.OBSERVATION_VALUE, "/$i/valor")),
+            )
+        }
+        return Interpretation(candidates, covers, problems)
+    }
+
+    private companion object {
+        const val MAX_YEARS = 10L
+        val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT)
+        val ADDRESS = Regex("""bcdata\.sgs\.(\d+)/dados\?formato=json&dataInicial=([\d/]+)&dataFinal=([\d/]+)$""")
+    }
+}
+
+/** Plain decimals only. Anything else, such as an exponent or a comma, would be a change of format. */
+internal fun number(text: String): BigDecimal? = text.takeIf { Regex("""-?\d{1,30}(\.\d{1,30})?""").matches(it) }?.let(::BigDecimal)
