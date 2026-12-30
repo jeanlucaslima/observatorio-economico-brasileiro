@@ -51,17 +51,19 @@ private fun workbook(
 }
 
 /** A workbook with one sheet, whose rows are given as XML. Style 1 is a date, style 2 a number format on an empty cell. */
-internal fun sheetWorkbook(sheet: String, rows: String): ByteArray {
+internal fun sheetWorkbook(sheet: String, rows: String) = sheetsWorkbook(mapOf(sheet to rows))
+
+/** The same with several sheets, by name. */
+internal fun sheetsWorkbook(sheets: Map<String, String>): ByteArray {
     fun relationships(vararg items: Pair<String, String>) = """$HEAD<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""" +
         items.mapIndexed { i, (type, target) -> """<Relationship Id="rId${i + 1}" Type="$OFFICE/$type" Target="$target"/>""" }.joinToString("") + "</Relationships>"
     val parts = mapOf(
         "[Content_Types].xml" to "$HEAD<Types/>",
         "_rels/.rels" to relationships("officeDocument" to "xl/workbook.xml"),
-        "xl/workbook.xml" to """$HEAD<workbook $MAIN xmlns:r="$OFFICE"><sheets><sheet name="$sheet" sheetId="1" r:id="rId1"/></sheets></workbook>""",
-        "xl/_rels/workbook.xml.rels" to relationships("worksheet" to "worksheets/sheet1.xml", "styles" to "styles.xml"),
-        "xl/worksheets/sheet1.xml" to "$HEAD<worksheet $MAIN><sheetData>$rows</sheetData></worksheet>",
+        "xl/workbook.xml" to """$HEAD<workbook $MAIN xmlns:r="$OFFICE"><sheets>${sheets.keys.mapIndexed { i, name -> """<sheet name="$name" sheetId="${i + 1}" r:id="rId${i + 1}"/>""" }.joinToString("")}</sheets></workbook>""",
+        "xl/_rels/workbook.xml.rels" to relationships(*sheets.keys.mapIndexed { i, _ -> "worksheet" to "worksheets/sheet${i + 1}.xml" }.toTypedArray(), "styles" to "styles.xml"),
         "xl/styles.xml" to """$HEAD<styleSheet $MAIN><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="17"/><xf numFmtId="4"/></cellXfs></styleSheet>""",
-    )
+    ) + sheets.values.mapIndexed { i, rows -> "xl/worksheets/sheet${i + 1}.xml" to "$HEAD<worksheet $MAIN><sheetData>$rows</sheetData></worksheet>" }
     return ByteArrayOutputStream().also { out ->
         ZipOutputStream(out).use { zip -> parts.forEach { (name, content) -> zip.putNextEntry(ZipEntry(name)); zip.write(content.toByteArray()) } }
     }.toByteArray()

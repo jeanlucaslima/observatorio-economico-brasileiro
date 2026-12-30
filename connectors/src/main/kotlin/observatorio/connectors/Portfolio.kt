@@ -37,7 +37,7 @@ class Portfolio(
     comexUrl: String = COMEX_PUBLISHED,
 ) {
     private val parts = listOf(
-        bcbSgs(sgsUrl), ibgeSidra(sidraUrl), treasury(), treasuryDebt(), treasuryTaxBurden(), receitaFederal(), epe(), ons(), worldBank(), bcbRealEstate(),
+        bcbSgs(sgsUrl), ibgeSidra(sidraUrl), treasury(), treasuryDebt(), treasuryDebtReport(), treasuryTaxBurden(), receitaFederal(), epe(), ons(), worldBank(), bcbRealEstate(),
         comexStat(readFrom = comexUrl), archives(),
     )
 
