@@ -145,7 +145,7 @@ private class Table(
             ?: capital?.let { listOf(Dimension.geography(GeographyScheme.MUNICIPALITY, it.first, it.second)) }
             ?: BRAZIL
         val classified = parts.map { Dimension("ibge-c${it.classification}", "ibge-sidra-c${it.classification}", "${it.id}", it.name) }
-        val title = (listOf(measure.title) + ordered.mapNotNull { it.title } + listOfNotNull(state?.second, capital?.second)).joinToString(", ")
+        val title = (listOf(measure.title) + ordered.mapNotNull { it.title } + listOfNotNull(state?.second, capital?.let { "municipality of ${it.second}" })).joinToString(", ")
         val (frequency, calendar) = when (period) {
             SidraPeriod.MONTH -> Frequency.MONTHLY to EveryMonths.MONTHLY
             SidraPeriod.QUARTER -> Frequency.QUARTERLY to EveryMonths.QUARTERLY
