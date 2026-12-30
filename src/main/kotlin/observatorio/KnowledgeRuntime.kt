@@ -29,8 +29,11 @@ class KnowledgeRuntime(
         ),
     )
 
-    suspend fun execute(query: String, variables: Map<String, Any?> = emptyMap()): Map<String, Any?> =
-        viaduct.execute(ExecutionInput.create(operationText = query, variables = variables)).toSpecification()
+    suspend fun execute(query: String, variables: Map<String, Any?> = emptyMap(), operationName: String? = null): Map<String, Any?> {
+        val input = ExecutionInput.builder().operationText(query).variables(variables)
+        operationName?.let(input::operationName)
+        return viaduct.execute(input.build()).toSpecification()
+    }
 }
 
 /** Creates resolvers by passing [bindings] to their only constructor. Enough until we need a DI framework. */
