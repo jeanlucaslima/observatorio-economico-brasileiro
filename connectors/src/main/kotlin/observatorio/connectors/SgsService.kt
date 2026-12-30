@@ -51,10 +51,15 @@ class SgsService(
         require(monthly.all { it in codes }) { "Monthly series not among the codes: ${monthly - codes.keys}" }
     }
 
+    /**
+     * One window per request. Daily series are refused above ten years (HTTP 406), so their history is asked in
+     * ten-year windows. Monthly series come whole, as tried on 2026-12-30 with windows from 1900.
+     */
     override fun plan(need: SyncNeed): List<RequestGroup> = need.seriesIds.flatMap { series ->
         val code = requireNotNull(codes[series]) { "Unknown series '$series'" }
-        generateSequence(need.from) { it.plusYears(MAX_YEARS) }.takeWhile { it <= need.to }.map { from ->
-            val to = minOf(need.to, from.plusYears(MAX_YEARS).minusDays(1))
+        val years = if (series in monthly) MONTHLY_MAX_YEARS else MAX_YEARS
+        generateSequence(need.from) { it.plusYears(years) }.takeWhile { it <= need.to }.map { from ->
+            val to = minOf(need.to, from.plusYears(years).minusDays(1))
             val uri = "${distribution.url}/bcdata.sgs.$code/dados?formato=json&dataInicial=${from.format(DATE)}&dataFinal=${to.format(DATE)}"
             RequestGroup(listOf(series), from, to, listOf(SourceRequest(distribution.id, URI(uri), answers = setOf(200, 404))))
         }.toList()
@@ -101,6 +106,7 @@ class SgsService(
 
     private companion object {
         const val MAX_YEARS = 10L
+        const val MONTHLY_MAX_YEARS = 200L
         val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT)
         val ADDRESS = Regex("""bcdata\.sgs\.(\d+)/dados\?formato=json&dataInicial=([\d/]+)&dataFinal=([\d/]+)$""")
     }

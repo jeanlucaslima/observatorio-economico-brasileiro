@@ -3,6 +3,7 @@ package observatorio.connectors
 import java.time.Duration
 import java.time.LocalDate
 import observatorio.knowledge.Dataset
+import observatorio.knowledge.Dimension
 import observatorio.knowledge.Distribution
 import observatorio.knowledge.Frequency
 import observatorio.knowledge.Indicator
@@ -33,6 +34,8 @@ internal class SgsEntry(
     val latest: Long = 60,
     val revisions: RevisionPolicy = RevisionPolicy(RevisionScope.Latest(6), Duration.ofDays(30)),
     val transformation: Transformation = Transformation.NONE,
+    /** What narrows the series besides the country, such as the part of the public sector it measures. */
+    val dimensions: List<Dimension> = emptyList(),
 ) {
     val id = "bcb-sgs-$code"
 }
@@ -42,8 +45,8 @@ private fun indicator(id: String, name: String, description: String) = Indicator
 /** A monthly series whose English [title] also describes its indicator. */
 private fun monthly(
     code: Int, indicator: String, name: String, title: String, unit: MeasurementUnit, from: String, earliest: Long = 25, latest: Long = 60,
-    description: String = title,
-) = SgsEntry(code, indicator(indicator, name, description), title, unit, LocalDate.parse(from), earliest = earliest, latest = latest)
+    description: String = title, transformation: Transformation = Transformation.NONE, dimensions: List<Dimension> = emptyList(),
+) = SgsEntry(code, indicator(indicator, name, description), title, unit, LocalDate.parse(from), earliest = earliest, latest = latest, transformation = transformation, dimensions = dimensions)
 
 /** A series with a value each business day, expected within two days and looked at again as [revisions] says. */
 private fun daily(code: Int, indicator: Indicator, title: String, unit: MeasurementUnit, from: String, revisions: RevisionPolicy) =
@@ -84,7 +87,7 @@ internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): Portfoli
         datasets = listOf(sgs),
         distributions = listOf(api),
         indicators = entries.map { it.indicator }.distinct(),
-        series = entries.map { Series(it.id, it.code.toString(), it.title, it.indicator.id, sgs.id, it.frequency, it.transformation, it.unit, BRAZIL) },
+        series = entries.map { Series(it.id, it.code.toString(), it.title, it.indicator.id, sgs.id, it.frequency, it.transformation, it.unit, BRAZIL + it.dimensions) },
         services = listOf(
             SgsService(sgs, api, descriptors, entries.associate { it.id to it.code }, entries.filter { it.frequency == Frequency.MONTHLY }.mapTo(mutableSetOf()) { it.id }),
         ),

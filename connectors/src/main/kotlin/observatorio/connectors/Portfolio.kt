@@ -58,4 +58,8 @@ internal object Units {
     val percentPerYear = MeasurementUnit("percent-per-year", "Percent per year", "% a.a.")
     val brlPerUsd = MeasurementUnit("brl-per-usd", "Brazilian reais per US dollar", "R$/US$")
     val brlMillion = MeasurementUnit("brl-million", "Millions of reais", "R$ mi")
+    val brlThousand = MeasurementUnit("brl-thousand", "Thousands of reais", "R$ mil")
+    val usdMillion = MeasurementUnit("usd-million", "Millions of US dollars", "US$ mi")
+    val percentPerMonth = MeasurementUnit("percent-per-month", "Percent per month", "% a.m.")
+    val percentagePoints = MeasurementUnit("percentage-points", "Percentage points", "p.p.")
 }
