@@ -364,5 +364,25 @@ concludes groups that earlier runs captured, without the network, then plans, ca
 
 A group set aside keeps its artifacts. Reading them again needs reprocessing (step 7).
 
+### Raw capture (added 2026-12-30)
+
+`capture DISTRIBUTION --actor WHO [--page URL] [--note TEXT] [--origin URL] [--acquired-at INSTANT] ADDRESS...` keeps
+files as they are, read by nobody (`Capture.kt`). It is for files a publisher overwrites before a parser exists, and
+for what a person or an agent downloaded.
+
+| Subject | Rule |
+|---|---|
+| Address | An `https` download, through the same bounded fetcher as ingestion, or a file under `$OBSERVATORIO_HOME/inbox`, recorded as a `file:` request. Nothing outside the inbox can be read |
+| What is stored | The bytes by SHA-256, a `Retrieval`, and an `Acquisition` (migration V003): actor, time acquired, source page, origin address, file name, note |
+| Time | `retrievedAt` is when this system first held the bytes. `acquiredAt` is the actor's claim, and may not be later |
+| Meaning | Nothing kept this way is an observation. It belongs to no retrieval group until a service interprets it, and `report` lists it as "kept as files, not interpreted" |
+| Same bytes again | Recorded again, as another sighting of that edition |
+| Checks | `verify` hashes these artifacts too. A capture takes the writer lock, so it never runs beside an ingestion |
+
+A distribution without a service is an archive (`Archives.kt`). Not built yet: the command that hands kept artifacts
+to a service once one can read them.
+
+Certificate failures are now lasting failures (`isCertificateFailure`), not retried. Verification is never turned off.
+
 Not implemented: past editions (counted in a finding, kept in the artifact), explicit replacements,
 withdrawals, needs derived from `assess()`, validation rules beyond the above, credentials, cross-source checks.

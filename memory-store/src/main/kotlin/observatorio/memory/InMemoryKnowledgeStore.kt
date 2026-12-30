@@ -8,7 +8,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import observatorio.ingestion.AnotherWriter
+import observatorio.ingestion.Acquired
+import observatorio.ingestion.Acquisition
 import observatorio.ingestion.Attempt
+import observatorio.ingestion.checkAcquisition
 import observatorio.ingestion.BatchContext
 import observatorio.ingestion.CatalogEntries
 import observatorio.ingestion.CommitResult
@@ -72,6 +75,7 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
     private val series = TreeMap<String, Series>()
 
     private val retrievals = LinkedHashMap<String, Pair<Retrieval, String>>()
+    private val acquisitions = LinkedHashMap<String, Acquisition>()
     private val groups = mutableListOf<RetrievalGroup>()
     private val attempts = mutableListOf<Attempt>()
     private val executions = LinkedHashMap<String, Execution>()
@@ -299,6 +303,18 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
         }
         require(retrieval.id !in retrievals) { "Duplicate retrieval ID '${retrieval.id}'" }
         retrievals[retrieval.id] = retrieval to requestKey
+    }
+
+    override suspend fun record(retrieval: Retrieval, requestKey: String, acquisition: Acquisition) = lock.withLock {
+        checkAcquisition(retrieval, acquisition)
+        recordNow(retrieval, requestKey)
+        acquisitions[retrieval.id] = acquisition
+    }
+
+    override suspend fun acquired(datasetId: String) = lock.withLock {
+        val claimed = groups.flatMapTo(mutableSetOf()) { it.retrievalIds }
+        acquisitions.values.map { Acquired(retrieval(it.retrievalId), it, it.retrievalId in claimed) }
+            .filter { it.retrieval.datasetId == datasetId }.sortedBy { it.retrieval.retrievedAt }
     }
 
     override suspend fun unclaimed(requestKeys: Set<String>, since: Instant) = lock.withLock {

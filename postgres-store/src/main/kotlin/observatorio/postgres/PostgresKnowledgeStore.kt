@@ -23,7 +23,10 @@ import observatorio.ingestion.ExecutionOutcome
 import observatorio.ingestion.IngestionStore
 import observatorio.ingestion.PublicationBatch
 import observatorio.ingestion.Recorded
+import observatorio.ingestion.Acquired
+import observatorio.ingestion.Acquisition
 import observatorio.ingestion.RetrievalGroup
+import observatorio.ingestion.checkAcquisition
 import observatorio.ingestion.citedRetrievals
 import observatorio.ingestion.citedRevisions
 import observatorio.ingestion.nextRecordedAt
@@ -565,7 +568,37 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
 
     // Retrieval and synchronization
 
-    override suspend fun record(retrieval: Retrieval, requestKey: String): Unit = write {
+    override suspend fun record(retrieval: Retrieval, requestKey: String): Unit = write { insertRetrieval(retrieval, requestKey) }
+
+    override suspend fun record(retrieval: Retrieval, requestKey: String, acquisition: Acquisition): Unit = write {
+        checkAcquisition(retrieval, acquisition)
+        insertRetrieval(retrieval, requestKey)
+        update(
+            "INSERT INTO acquisitions (retrieval_id, actor, acquired_at, source_page, origin_url, file_name, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            retrieval.id, acquisition.actor, acquisition.acquiredAt, acquisition.sourcePage, acquisition.originUrl, acquisition.fileName,
+            acquisition.note,
+        )
+    }
+
+    override suspend fun acquired(datasetId: String): List<Acquired> = read {
+        query(
+            "SELECT r.*, a.actor, a.acquired_at, a.source_page, a.origin_url, a.file_name, a.note, " +
+                "EXISTS (SELECT 1 FROM retrieval_group_members m WHERE m.retrieval_id = r.id) claimed " +
+                "FROM acquisitions a JOIN retrievals r ON r.id = a.retrieval_id WHERE r.dataset_id = ? ORDER BY r.retrieved_at, r.id",
+            datasetId,
+        ) {
+            Acquired(
+                retrieval(it),
+                Acquisition(
+                    it.text("id"), it.text("actor"), it.instant("acquired_at"), it.textOrNull("source_page"), it.textOrNull("origin_url"),
+                    it.textOrNull("file_name"), it.textOrNull("note"),
+                ),
+                it.getBoolean("claimed"),
+            )
+        }
+    }
+
+    private fun Connection.insertRetrieval(retrieval: Retrieval, requestKey: String) {
         val belongs = query("SELECT 1 FROM distributions WHERE id = ? AND dataset_id = ?", retrieval.distributionId, retrieval.datasetId) {}
         require(belongs.isNotEmpty()) { "Retrieval '${retrieval.id}' names a distribution of another dataset" }
         val inserted = update(

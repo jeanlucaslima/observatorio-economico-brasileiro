@@ -27,7 +27,7 @@ Observatory ──▶ Ingestion ─────────┘      (ingestion: 
 |---|---|---|
 | `knowledge` | Model, `asOf` and evidence rules, storage interfaces. Plain Kotlin. | Nothing |
 | `source-api` | Source service contract, publication policies, and the assessment of what is missing | `knowledge` |
-| `connectors` | `SgsService`, `SidraService`, and `Portfolio`: the series we ingest. No I/O | `source-api`, Jackson |
+| `connectors` | `SgsService`, `SidraService`, and `Portfolio`: the series we ingest, one file per publisher (`BcbSgs.kt`, `IbgeSidra.kt`, `Archives.kt`). No I/O | `source-api`, Jackson |
 | `ingestion` | The engine, the HTTP fetcher, storage interfaces for writing, the rules every store applies, and their contract tests | `source-api` |
 | `memory-store` | `InMemoryKnowledgeStore`, `SampleKnowledge` | `ingestion` |
 | `artifact-store` | `FileArtifactStore`: raw bytes by SHA-256 | `ingestion` |

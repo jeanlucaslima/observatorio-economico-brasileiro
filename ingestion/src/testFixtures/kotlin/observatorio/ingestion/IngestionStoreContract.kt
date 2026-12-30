@@ -279,6 +279,28 @@ abstract class IngestionStoreContract {
     }
 
     @Test
+    fun `keeps how an artifact was acquired, and whether anything has read it`() = runBlocking {
+        val kept = retrieval("file1", "2026-03-10T12:00:00Z").copy(requestUrl = "file:///inbox/report.xlsx", httpStatus = null, responseHeaders = emptyMap())
+        val how = Acquisition(
+            "file1", "agent:test", Instant.parse("2026-03-10T11:00:00Z"), "https://example.org/page", "https://example.org/report.xlsx",
+            "report.xlsx", "linked as the March edition",
+        )
+        store.record(kept, "file-key", how)
+        assertEquals(listOf(Acquired(kept, how, claimed = false)), store.acquired("d"))
+        assertEquals(emptyList(), store.acquired("other"))
+        assertEquals(kept, store.retrievalsById(setOf("file1"))["file1"])
+
+        store.close(RetrievalGroup("g-file", "d", "api", "svc", listOf("s"), january(1), january(9), NOW, listOf("file1")))
+        assertEquals(listOf(true), store.acquired("d").map { it.claimed })
+
+        // Together or not at all, and never dated after this system held the bytes.
+        val late = retrieval("file2", "2026-03-11T12:00:00Z")
+        assertFailsWith<IllegalArgumentException> { store.record(late, "k", how.copy(retrievalId = "file2", acquiredAt = Instant.parse("2026-03-12T00:00:00Z"))) }
+        assertFailsWith<IllegalArgumentException> { store.record(late, "k", how) }
+        assertEquals(emptyMap(), store.retrievalsById(setOf("file2")))
+    }
+
+    @Test
     fun `only one writer at a time`() = runBlocking {
         store.exclusively {
             assertFailsWith<AnotherWriter> { store.exclusively { } }

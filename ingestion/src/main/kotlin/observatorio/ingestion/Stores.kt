@@ -139,6 +139,40 @@ interface RetrievalLog {
     suspend fun uninterpretedGroups(datasetId: String): List<RetrievalGroup>
 }
 
+/**
+ * How an artifact came to be here when no connector planned its request: a file kept before anything can
+ * read it, or one that a person or an agent downloaded. The bytes, their hash and the moment this system first
+ * held them belong to the [Retrieval].
+ */
+data class Acquisition(
+    val retrievalId: String,
+    /** Who obtained the bytes: `engine` for our own fetcher, otherwise a person or an agent. */
+    val actor: String,
+    /** When the actor obtained them, as the actor says. Never after the retrieval. */
+    val acquiredAt: Instant,
+    /** The page that led to the file. */
+    val sourcePage: String? = null,
+    /** Where the bytes were downloaded from, when the retrieval's own address is a local file. */
+    val originUrl: String? = null,
+    val fileName: String? = null,
+    val note: String? = null,
+) {
+    init {
+        require(actor.isNotBlank()) { "An acquisition needs an actor" }
+    }
+}
+
+/** An acquired artifact. [claimed] is false while no retrieval group has taken it, so nothing has interpreted it. */
+data class Acquired(val retrieval: Retrieval, val acquisition: Acquisition, val claimed: Boolean)
+
+interface AcquisitionLog {
+    /** Records the artifact and how it was acquired, together or not at all. */
+    suspend fun record(retrieval: Retrieval, requestKey: String, acquisition: Acquisition)
+
+    /** Oldest first. */
+    suspend fun acquired(datasetId: String): List<Acquired>
+}
+
 enum class AttemptOutcome {
     SUCCEEDED,
 
@@ -234,5 +268,5 @@ interface WriterLock {
 
 /** Everything ingestion needs from one database. */
 interface IngestionStore :
-    CatalogReader, CatalogWriter, ObservationReader, KnowledgeWriter, LogReader, RetrievalLog, AttemptLog,
+    CatalogReader, CatalogWriter, ObservationReader, KnowledgeWriter, LogReader, RetrievalLog, AcquisitionLog, AttemptLog,
     SyncStateReader, ExecutionLog, QualityReader, WriterLock

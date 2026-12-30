@@ -1,11 +1,15 @@
 package observatorio
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import java.net.URI
 import java.nio.file.Path
+import java.time.Instant
 import java.time.LocalDate
 import kotlin.system.exitProcess
 import kotlinx.coroutines.runBlocking
 import observatorio.ingestion.AnotherWriter
+import observatorio.ingestion.CaptureRequest
+import observatorio.ingestion.CaptureResult
 import observatorio.ingestion.ExecutionOutcome
 import observatorio.memory.InMemoryKnowledgeStore
 import observatorio.memory.SampleKnowledge
@@ -14,6 +18,8 @@ import observatorio.postgres.PostgresKnowledgeStore
 private const val USAGE = """Commands:
   migrate [--runtime-role ROLE]                   create or update the schema, as its owner, and let ROLE use it
   ingest [series...] [--from DATE] [--to DATE]    fetch and publish; everything up to today by default
+  capture DISTRIBUTION --actor WHO [--page URL] [--note TEXT] [--origin URL] [--acquired-at INSTANT] ADDRESS...
+                                                  keep files as they are, unread: https downloads, or files in the inbox
   report                                          what the last run did and what is missing
   verify                                          check every stored artifact against its hash
   query GRAPHQL                                   ask the graph, on the database
@@ -62,6 +68,43 @@ private fun run(args: List<String>): Int = runBlocking {
                 ExecutionOutcome.SUCCEEDED -> 0
                 ExecutionOutcome.PARTIAL -> 3
                 else -> 1
+            }
+        }
+        "capture" -> {
+            val distribution = requireNotNull(rest.firstOrNull()?.takeUnless { it.startsWith("--") }) { "capture needs a distribution" }
+            val options = mutableMapOf<String, String>()
+            val addresses = mutableListOf<String>()
+            val words = ArrayDeque(rest.drop(1))
+            while (words.isNotEmpty()) {
+                val word = words.removeFirst()
+                if (!word.startsWith("--")) {
+                    addresses += word
+                    continue
+                }
+                require(word in setOf("--actor", "--page", "--note", "--origin", "--acquired-at")) { "Unknown option '$word'" }
+                options[word] = requireNotNull(words.removeFirstOrNull()) { "$word needs a value" }
+            }
+            require(addresses.isNotEmpty()) { "capture needs at least one address" }
+            val actor = requireNotNull(options["--actor"]) { "capture needs --actor: who is acquiring these files" }
+            val acquiredAt = options["--acquired-at"]?.let { runCatching { Instant.parse(it) }.getOrElse { _ -> throw IllegalArgumentException("Not an instant: '$it'") } }
+            val observatory = observatory()
+            val requests = addresses.map { address ->
+                val local = !address.startsWith("https://")
+                require(local || options["--origin"] == null && acquiredAt == null) { "--origin and --acquired-at describe files in the inbox, not downloads" }
+                val uri = if (local) observatory.inbox.resolve(address).normalize().toUri() else URI(address)
+                CaptureRequest(uri, options["--page"], null, options["--origin"], acquiredAt, options["--note"])
+            }
+            val results = observatory.capture(distribution, actor, requests)
+            results.forEach {
+                when (it) {
+                    is CaptureResult.Kept -> println("KEPT ${it.retrieval.contentSha256} ${it.retrieval.byteCount} bytes${if (it.seenBefore) " (same bytes as before)" else ""} ${it.uri}")
+                    is CaptureResult.NotKept -> println("NOT KEPT ${it.uri}: ${it.reason}")
+                }
+            }
+            when (results.count { it is CaptureResult.Kept }) {
+                results.size -> 0
+                0 -> 1
+                else -> 3
             }
         }
         "report" -> println(observatory().report()).let { 0 }

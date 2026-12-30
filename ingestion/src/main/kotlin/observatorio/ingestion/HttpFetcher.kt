@@ -45,7 +45,8 @@ class HttpFetcher(
         } catch (e: TooLarge) {
             FetchResult.Failure("The answer is larger than $maxBytes bytes", permanent = true)
         } catch (e: IOException) {
-            FetchResult.Failure("${e.javaClass.simpleName}: ${e.message ?: "no details"}")
+            // A certificate we cannot trust stays untrusted however often we ask. Checking is never turned off.
+            FetchResult.Failure("${e.javaClass.simpleName}: ${e.message ?: "no details"}", permanent = isCertificateFailure(e))
         }
     }
 
@@ -116,6 +117,10 @@ class HttpFetcher(
         val TRANSIENT = setOf(408, 425, 429)
     }
 }
+
+/** True if [failure] came from a certificate that could not be verified, and not from the connection. */
+internal fun isCertificateFailure(failure: Throwable): Boolean =
+    generateSequence(failure) { it.cause }.take(20).any { it is java.security.cert.CertificateException || it is java.security.cert.CertPathValidatorException }
 
 /** Reads a date as HTTP headers write it, or gives null. */
 internal fun parseHttpDate(value: String): Instant? =

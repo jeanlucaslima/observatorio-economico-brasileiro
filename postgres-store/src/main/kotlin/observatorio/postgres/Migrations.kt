@@ -11,7 +11,7 @@ import javax.sql.DataSource
  * checksum is compared whenever a store opens.
  */
 object Migrations {
-    private val scripts = listOf("V001__catalog_log_and_synchronization", "V002__http_metadata")
+    private val scripts = listOf("V001__catalog_log_and_synchronization", "V002__http_metadata", "V003__acquisitions")
 
     fun run(dataSource: DataSource, schema: String) {
         checkName(schema)

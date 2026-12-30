@@ -12,7 +12,7 @@ internal object RuntimeRole {
         put("log_head", "SELECT, UPDATE")
         listOf(
             "retrievals", "retrieval_groups", "retrieval_group_members", "commits", "observations", "revisions", "evidence",
-            "retractions", "checks", "dataset_interpretations", "notices", "findings", "quarantine", "cursors", "attempts",
+            "retractions", "checks", "dataset_interpretations", "notices", "findings", "quarantine", "cursors", "attempts", "acquisitions",
         ).forEach { put(it, "SELECT, INSERT") }
         listOf("sources", "datasets", "distributions", "methodologies", "indicators", "series", "executions")
             .forEach { put(it, "SELECT, INSERT, UPDATE") }

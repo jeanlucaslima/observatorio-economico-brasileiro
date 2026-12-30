@@ -110,3 +110,9 @@ fun requireSameSeries(old: Series, new: Series) {
     )
     require(old.identity() == new.identity()) { "Series '${old.id}' cannot change what it measures. Register a new series" }
 }
+
+/** What every store requires of an acquisition before keeping it. */
+fun checkAcquisition(retrieval: Retrieval, acquisition: Acquisition) {
+    require(acquisition.retrievalId == retrieval.id) { "The acquisition describes '${acquisition.retrievalId}', not '${retrieval.id}'" }
+    require(acquisition.acquiredAt <= retrieval.retrievedAt) { "'${retrieval.id}' cannot have been acquired after it was recorded" }
+}

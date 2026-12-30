@@ -6,15 +6,20 @@ import java.time.LocalDate
 import observatorio.artifacts.FileArtifactStore
 import observatorio.connectors.Portfolio
 import observatorio.ingestion.BoundedFetcher
+import observatorio.ingestion.Capture
+import observatorio.ingestion.CaptureRequest
+import observatorio.ingestion.CaptureResult
 import observatorio.ingestion.CatalogEntries
 import observatorio.ingestion.CorruptArtifact
 import observatorio.ingestion.Execution
 import observatorio.ingestion.FetchLimits
 import observatorio.ingestion.Fetcher
+import observatorio.ingestion.FileFetcher
 import observatorio.ingestion.HttpFetcher
 import observatorio.ingestion.Ingestion
 import observatorio.ingestion.IngestionStore
 import observatorio.ingestion.IngestionTask
+import observatorio.ingestion.RoutingFetcher
 import observatorio.ingestion.assess
 import observatorio.knowledge.KNOWLEDGE_ZONE
 import observatorio.knowledge.PeriodStatus
@@ -31,6 +36,10 @@ class Observatory(
     private val http: Fetcher = HttpFetcher(),
 ) {
     private val artifacts = FileArtifactStore(home.resolve("artifacts"))
+
+    /** Where a person or an agent puts files for [capture]. Nothing else on this machine can be read as a source. */
+    val inbox: Path = home.resolve("inbox")
+    private val fetcher = RoutingFetcher(http, FileFetcher(inbox))
     private val events = JsonLines(home.resolve("logs"), clock)
 
     /** Fetches periods starting within [from]..[to], or everything up to today, for [series] or for all. */
@@ -52,11 +61,23 @@ class Observatory(
             store.register(
                 CatalogEntries(portfolio.sources, portfolio.datasets, portfolio.distributions, portfolio.indicators, series = portfolio.series),
             )
-            Ingestion(store, artifacts, BoundedFetcher(http, limits, clock, events), clock, events).run(tasks, trigger)
+            Ingestion(store, artifacts, BoundedFetcher(fetcher, limits, clock, events), clock, events).run(tasks, trigger)
         } catch (e: Exception) {
             events.record("run-aborted", mapOf("failure" to e))
             throw e
         }
+    }
+
+    /**
+     * Keeps files of [distributionId] as they are, read by nobody: see [Capture]. Each address is an `https` download or a
+     * file under this home's `inbox`.
+     */
+    suspend fun capture(distributionId: String, actor: String, requests: List<CaptureRequest>): List<CaptureResult> {
+        val distribution = requireNotNull(portfolio.distributions.find { it.id == distributionId }) {
+            "Unknown distribution '$distributionId'. Known: ${portfolio.distributions.map { it.id }}"
+        }
+        store.register(CatalogEntries(portfolio.sources, portfolio.datasets, portfolio.distributions, portfolio.indicators, series = portfolio.series))
+        return Capture(store, artifacts, BoundedFetcher(fetcher, limits, clock, events), clock, events).run(distribution, actor, requests)
     }
 
     /** What the last run did, what is wrong, and how complete each series is. For people. */
@@ -70,6 +91,15 @@ class Observatory(
         last.counts.forEach { (name, count) -> appendLine("  %-24s %d".format(name, count)) }
         last.missing.forEach { appendLine("  MISSING    $it") }
         runs.drop(1).count { it.finishedAt == null }.takeIf { it > 0 }?.let { appendLine("$it of the ${runs.size - 1} runs before it were interrupted") }
+
+        val waiting = portfolio.datasets.flatMap { store.acquired(it.id) }.filter { !it.claimed }
+        if (waiting.isNotEmpty()) {
+            appendLine().appendLine("Kept as files, not interpreted: ${waiting.size} artifacts. None of this is an observation")
+            waiting.groupBy { it.retrieval.distributionId }.toSortedMap().forEach { (distribution, kept) ->
+                appendLine("  $distribution: ${kept.size} artifacts, ${kept.map { it.retrieval.contentSha256 }.distinct().size} distinct, ${kept.sumOf { it.retrieval.byteCount ?: 0 }} bytes, " +
+                    "kept ${kept.first().retrieval.retrievedAt} to ${kept.last().retrieval.retrievedAt}")
+            }
+        }
 
         for (dataset in portfolio.services.flatMap { it.datasets }) {
             val id = dataset.dataset.id
@@ -96,7 +126,8 @@ class Observatory(
 
     /** Hashes every captured artifact again. Gives the number intact, and the IDs of those lost or damaged. */
     suspend fun verify(): Pair<Int, List<String>> {
-        val retrievals = portfolio.datasets.flatMap { store.groups(it.id) }.flatMap { it.retrievalIds }.toSet().let { store.retrievalsById(it) }
+        val kept = portfolio.datasets.flatMap { store.acquired(it.id) }.map { it.retrieval.id }
+        val retrievals = (portfolio.datasets.flatMap { store.groups(it.id) }.flatMap { it.retrievalIds } + kept).toSet().let { store.retrievalsById(it) }
         val bad = retrievals.values.filter { retrieval ->
             try {
                 artifacts.get(retrieval.contentSha256) == null
