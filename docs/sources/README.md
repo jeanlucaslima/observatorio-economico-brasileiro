@@ -31,8 +31,8 @@ evidence reachable through the graph. It does not mean every series of the publi
 | 19 SINAPI and housing prices | Partial coverage | SINAPI national and by state from SIDRA; BCB collateral value index (IVG-R) from SGS. FipeZAP not touched (permission pending). |
 | 22 Regional accounts, labour and activity | Partial coverage | By state: GDP and value added by sector (5938), PNAD quarterly labour, income per capita and Gini, retail, services, industry, annual surveys. GDP and value added of the 27 capitals; unemployment, participation, employment and earnings by capital; IPCA and INPC of the six surveyed municipalities (the ten metropolitan regions wait for a geography of their own). Other municipalities not read. |
 | 23 BCB regional activity (IBCR) | Integration verified | IBCR for 13 states and 5 regions, adjusted and unadjusted. |
-| 16 IBGE CEMPRE | Partial coverage | Table 9509 only. |
-| 50 Census and population | Partial coverage | Population estimates (6579) and Census 2022 totals (9514), Brazil and states. |
+| 16 IBGE CEMPRE | Integration verified | Companies, local units, staff, pay and average pay for Brazil and the states, in total and by CNAE section (9509, 9510, 9418; 2022–2024), and the closed table of 2006–2021 (1685), not spliced. Municipalities, CNAE divisions and size bands not read. |
+| 50 Census and population | Partial coverage | Population estimates (6579) for Brazil, states and capitals; census residents 1970–2010 (202) and 2022 (9514, 9923) with urban and rural; households by tenure 2022 (9929). Other municipalities and the census themes not read. |
 | 43 IBGE crops and livestock (PAM, PPM) | Discovered | Not started: SIDRA writes a true zero as "-", which the reader records as missing. Decide that first. |
 | 03 Treasury: RTN | Integration verified | Tables 1.1–1.6 monthly and 2.1-A yearly from the bulletin workbook (223 series). 86 past editions kept raw, unread: reading them as vintages needs the VERSION_AVAILABILITY claim. |
 | 08 Federal public debt | Integration verified | Stock by security (annex 2.1) and the debt report annexes: composition by index, holders, maturities, average term and life, cost. |
@@ -66,6 +66,7 @@ evidence reachable through the graph. It does not mean every series of the publi
 | 41 SENATRAN fleet | Partial coverage | Fleet by type, Brazil and states, for the 51 months published as .xlsx (2014, scattered months to 2023, Feb 2024–Oct 2026). Other months are .xls or .rar: not read. Ingested on request. |
 | 42 CONAB | Integration verified | Area, yield and production of ten crops and the grain total by crop year 1976/77–2026/27, Brazil, regions and states. The files are XLSX named .xls. Crop year stored under its second year (our reading of the bulletins; CONAB does not state it in one sentence). |
 | 13 BCB SCR.data | Blocked | Only cross-classified rows (month × state × sector × size × modality…), no stated totals: series would be our own sums (owner decision). Yearly files of version 2 are 57 to 180 MB, over the 32 MiB limit, so they were not preserved either. Stated credit totals come from SGS. |
+| 48 Ipeadata | Partial coverage | 45 national series that Ipea itself computes (fixed capital formation indicator, apparent consumption, inflation by income bracket, real minimum wage, Gini and poverty, capital stock, monthly labour estimates). Series Ipeadata republishes from others are left to their producers. |
 | 38 ANTT | Blocked | Connection reset for every client tried. |
 | 15 CNJ DataJud | Blocked | Permission pending. Nothing fetched. |
 

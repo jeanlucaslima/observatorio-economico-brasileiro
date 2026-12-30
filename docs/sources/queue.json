@@ -190,9 +190,9 @@
     "deps": "SIDRA quarterly and yearly periods; SIDRA states and municipalities; SIDRA classifications for 9582",
     "checks": "States sum to Brazil for local units. Do not join to pre-2022 tables",
     "implemented": {
-      "status": "Partial coverage",
+      "status": "Integration verified",
       "asOf": "2026-12-30",
-      "note": "Table 9509 only."
+      "note": "Companies, local units, staff, pay and average pay for Brazil and the states, in total and by CNAE section (9509, 9510, 9418; 2022–2024), and the closed table of 2006–2021 (1685), not spliced. Municipalities, CNAE divisions and size bands not read."
     }
   },
   {
@@ -220,7 +220,7 @@
     "implemented": {
       "status": "Partial coverage",
       "asOf": "2026-12-30",
-      "note": "Population estimates (6579) and Census 2022 totals (9514), Brazil and states."
+      "note": "Population estimates (6579) for Brazil, states and capitals; census residents 1970–2010 (202) and 2022 (9514, 9923) with urban and rural; households by tenure 2022 (9929). Other municipalities and the census themes not read."
     }
   },
   {
@@ -1310,7 +1310,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "A named gap that primary sources leave",
-    "checks": "Record the original producer. Never count as independent evidence"
+    "checks": "Record the original producer. Never count as independent evidence",
+    "implemented": {
+      "status": "Partial coverage",
+      "asOf": "2026-12-30",
+      "note": "45 national series that Ipea itself computes (fixed capital formation indicator, apparent consumption, inflation by income bracket, real minimum wage, Gini and poverty, capital stock, monthly labour estimates). Series Ipeadata republishes from others are left to their producers."
+    }
   },
   {
     "position": 49,

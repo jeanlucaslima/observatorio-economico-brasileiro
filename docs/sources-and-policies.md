@@ -139,6 +139,7 @@ The other services, each in a file of its own in `connectors`:
 | `Senatran.kt` | SENATRAN, a page per year and a workbook per month | Registered vehicles by type, for Brazil and the states. Only the months published as `.xlsx`: 2014, scattered months to 2023, and from February 2024 | 13 per year: 65. On request only |
 | `Bndes.kt` | BNDES, three CSVs of its open data | Monthly disbursements by sector, by state and by company size, in R$ million. The files state no national total and none is summed | 3 |
 | `TreasuryGeneralGovernment.kt` | Treasury, two publication pages and their workbooks | Revenue, expense and net lending of the general government and of each level on the GFSM 2014 basis, yearly (also as fractions of GDP) and quarterly (general government, states, municipalities); general government expenditure by function (COFOG) | 6 |
+| `Ipeadata.kt` | Ipea, the Ipeadata OData service | 45 national series Ipea itself computes: fixed capital formation and apparent consumption indicators, inflation by income bracket, real minimum wage, Gini and poverty, capital stock, monthly labour estimates. Each answer is checked against the series' own metadata (source, unit, multiplier, periodicity, index base) | 90, two a series. On request only |
 | `Previdencia.kt` | Ministry of Social Security, the yearbook's zips of workbooks | Monthly benefits in payment and granted, count and value, by kind and (totals) by state, 2018 to 2025 | 9. On request only |
 | `SiconfiCapitals.kt` | Treasury, SICONFI API | The 26 state capitals' yearly accounts (with ISS, IPTU, ITBI, the ICMS share and FPM) and year-end fiscal report figures | 1 per capital and year: 676, in two runs. On request only |
 
@@ -149,7 +150,7 @@ Three things here are not as the engine would have them, and each is deliberate:
   run may make 500 requests in all and the nightly one already plans 424 first requests. These are the states' accounts and
   fiscal reports from SICONFI (one request per state and year), the SGS series of credit by state and by
   modality (one request per series), the ONS's inflow energy and marginal cost (a file per year), the capitals' accounts and reports likewise, the social security yearbooks (published once a year), the SENATRAN's
-  fleet (a workbook per month), the MDIC's trade by partner (a workbook per flow and partner), SIDRA's municipal price tables of 2012 to 2019 (1419 and 1100, which have ended) and the ANP's available gas (held back until its meaning is known). Ingest them by
+  fleet (a workbook per month), the MDIC's trade by partner (a workbook per flow and partner), Ipea's own series (two requests a series), SIDRA's yearly and census tables by state (company register, construction survey, census, capitals' labour and population), SIDRA's municipal price tables of 2012 to 2019 (1419 and 1100, which have ended) and the ANP's available gas (held back until its meaning is known). Ingest them by
   naming their series, and for SICONFI a span of years at a time:
   `ops/observatorio.sh ingest <series ids> --from 2020-01-01 --to 2025-12-31`. Nothing refreshes them otherwise.
   `SiconfiDcaServiceTest` fails if a run that names nothing would plan more than 430 first requests, counted as
