@@ -258,7 +258,7 @@ internal fun bcbRealEstate(url: String = "https://olinda.bcb.gov.br/olinda/servi
 }
 
 // The shared reader would round the long decimals the service writes, such as 41097931343.8300018310546875.
-private val exactJson = JsonMapper.builder()
+internal val exactJson = JsonMapper.builder()
     .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
     .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
     .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
