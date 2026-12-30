@@ -4,6 +4,7 @@ import java.math.BigDecimal
 import java.sql.Connection
 import java.sql.Date
 import java.sql.ResultSet
+import java.sql.SQLException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -304,7 +305,15 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
     private fun Connection.headOf(datasetId: String): Long =
         query("SELECT coalesce(max(sequence), 0) head FROM commits WHERE dataset_id = ?", datasetId) { it.getLong("head") }.single()
 
-    override suspend fun commit(batch: PublicationBatch, basedOn: Long, now: Instant): CommitResult = write {
+    override suspend fun commit(batch: PublicationBatch, basedOn: Long, now: Instant): CommitResult = try {
+        insertBatch(batch, basedOn, now)
+    } catch (e: SQLException) {
+        // Invalid data, a broken constraint or an exceeded limit: the batch is at fault, and will be next time.
+        if (e.sqlState?.take(2) in setOf("22", "23", "54")) throw IllegalArgumentException("The database refused the batch: ${e.message}", e)
+        throw e
+    }
+
+    private suspend fun insertBatch(batch: PublicationBatch, basedOn: Long, now: Instant): CommitResult = write {
         // Taken first and held to the end, so writers go one at a time and each sees all earlier commits.
         val (lastSequence, lastRecordedAt) = query("SELECT * FROM log_head FOR UPDATE") {
             it.getLong("sequence") to it.instantOrNull("recorded_at")

@@ -11,6 +11,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import observatorio.ingestion.CommitResult
 import observatorio.ingestion.IngestionStoreContract
+import observatorio.knowledge.QuarantinedRecord
 
 /** The shared contract, plus what only a real database can show. */
 class PostgresStoreTest : IngestionStoreContract() {
@@ -39,7 +40,9 @@ class PostgresStoreTest : IngestionStoreContract() {
         // Fails on the last table written, after revisions and evidence were inserted.
         database.sql { createStatement().execute("ALTER TABLE cursors ADD CONSTRAINT broken CHECK (cursor <> 'boom')") }
         val batch = batch("b2", revision(2, "2")).copy(cursors = mapOf("api" to "boom"))
-        assertFailsWith<SQLException> { store.commit(batch, 1, NOW) }
+        assertFailsWith<IllegalArgumentException> { store.commit(batch, 1, NOW) }
+        val unstorable = batch("b3", revision(2, "2")).copy(quarantine = listOf(QuarantinedRecord("d", "s", null, "\u0000", listOf("rule"))))
+        assertFailsWith<IllegalArgumentException> { store.commit(unstorable, 1, NOW) }
         assertEquals(listOf("1"), store.values())
         assertEquals(listOf(1, 1, 1), listOf("commits", "revisions", "evidence").map(::count))
         assertEquals(2, store.publish(batch.copy(cursors = emptyMap())).sequence, "the sequence has no gap")
