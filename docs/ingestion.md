@@ -1,0 +1,401 @@
+# Ingestion architecture (proposal)
+
+**Status: awaiting review. Nothing here is implemented** except the experiment in
+`LateEvidenceExperiment.kt`. Kotlin blocks are sketches and have not been compiled.
+
+> The system reasons about what data it is missing, not which jobs it failed to execute.
+
+Five ideas carry the design:
+
+1. **Source services do no I/O.** They describe requests and interpret bytes. The engine does the rest.
+2. **Synchronization state is derived.** We store facts (values, checks, attempts) and compute what is
+   missing from them. No stored status can disagree with the data.
+3. **One atomic commit is the publication boundary.** Values, findings and progress land together.
+4. **History is an append-only log with two time axes:** when a version was public, and when we
+   recorded it.
+5. **Reprocessing corrects our reading. It never creates source revisions.**
+
+## 1. Modules
+
+```
+future connectors ──▶ source-api ──▶ knowledge ◀── tenants/catalog ◀─GraphQL─ tenants/economy
+                          ▲              ▲
+                      ingestion ─────────┤
+                          ▲              │
+                      memory-store ──────┘        root wires everything
+```
+
+| Module | Owns | Never depends on |
+|---|---|---|
+| `knowledge` (extended) | Current model, plus distributions, commits, findings, coverage and freshness types | Anything |
+| `source-api` (new) | `SourceService`, requests, candidates, policies, validation rule contract | `ingestion`, Viaduct, stores |
+| `ingestion` (new) | Engine, reconciler, generic rules, storage interfaces for writing | Viaduct, any concrete source or store |
+| `memory-store` (extended) | In-memory implementation of the write interfaces, for tests | Viaduct |
+
+`source-api` is separate from `ingestion` so that Gradle prevents a connector from reaching storage or
+retries. Synthetic sources live in test code. The future ingestion command gets no module yet.
+
+| Term | In the model |
+|---|---|
+| Publisher | Existing `Source` |
+| Dataset | Existing `Dataset`, no longer tied to one access method |
+| Distribution | New: `Distribution(id, datasetId, title, url)` |
+| Source service | Code serving one or more distributions. Not catalog data |
+
+## 2. Source service contract
+
+```kotlin
+interface SourceService {
+    val id: String
+    val parserVersion: String
+    val datasets: List<DatasetProfile>              // distributions, series codes, policies, rules
+
+    fun plan(need: SyncNeed): List<RequestGroup>    // how to fetch what is missing
+    fun followUps(artifact: Artifact): List<SourceRequest> = emptyList()   // pagination, export jobs
+    fun interpret(artifacts: List<Artifact>): Interpretation
+}
+
+interface DiscoversDatasets {                       // optional capability
+    fun discoveryRequests(): List<SourceRequest>
+    fun discovered(artifacts: List<Artifact>): List<DatasetProposal>
+}
+
+data class SourceRequest(val distributionId: String, val uri: URI, val headers: Map<String, String>,
+                         val body: ByteString?, val credential: CredentialRef?, val required: Boolean = true)
+
+data class Interpretation(
+    val candidates: Sequence<ObservationCandidate>,
+    val problems: List<Finding>,                    // records that could not be read
+    val covers: List<Coverage>,                     // windows these artifacts state completely
+    val notices: List<PublicationNotice>,           // "period X is published", with evidence
+)
+```
+
+- `interpret` is a pure function of artifact bytes, retrieval facts and code. It has no clock:
+  `SCHEDULED` or `OBSERVED` depends on when the artifact was retrieved, not when it is parsed.
+- Parsing and normalization are one call. The engine has no use for a source's intermediate records,
+  and `Finding` says which of the two failed.
+- A `RequestGroup` is interpreted together, such as IBGE's values plus its modification index. If a
+  required request fails, the group publishes nothing.
+- `CredentialRef` names a secret. Only the fetcher resolves it, so requests can be stored as they are.
+  Secrets are absent by construction, not scrubbed. Services must not put them in `uri` or `headers`.
+- Discovery returns proposals. New catalog entries stay a reviewed step, because an indicator can
+  belong to several sources. A candidate for an unknown series is quarantined.
+
+## 3. Normalized candidates
+
+`ObservationCandidate` has the fields of `RecordedRevision` plus `edition`. It is a separate type for
+one reason: `RecordedRevision` cannot be constructed with contradictory facts, and quarantine has to
+hold exactly those. A valid candidate becomes a `RecordedRevision`, and existing rules decide validity.
+
+`edition` is `CURRENT` (what the source says now) or `HISTORICAL` (an old release or vintage). A
+historical edition needs proof of when it was public. Without it, today's rules would date it by
+retrieval and make an old value current. The experiment demonstrates this.
+
+### Classification
+
+Compare each candidate with the version in force **on the day the candidate is proven public**, or was
+retrieved if there is no proof, not with the latest version. Content means value (compared numerically, so 1.0 equals 1.00), kind, stage
+and methodology.
+
+| Situation | Result |
+|---|---|
+| Same period twice in one group, same content | Duplicate. Evidence is merged |
+| Same period twice in one group, different content | Invalid. Both quarantined |
+| No version for the period | New observation |
+| Same content as the version in force | Unchanged. The check records it, not a row per value |
+| Same content as the next version | Earlier proof of that version, if the guard in section 5 allows it |
+| Different content | Revision, including a return to an older value |
+| Same artifact, different content, new parser version | Correction (section 7) |
+| Same artifact, different content, same parser version | Invalid. The parser is not deterministic |
+| Methodology newly known, all else equal | Added evidence, not a revision |
+
+## 4. Artifacts and provenance
+
+`Retrieval` stays the artifact's identity. Adding a parallel `RawArtifact` would duplicate it.
+
+| Change to `Retrieval` | Why |
+|---|---|
+| Add `distributionId`, `contentType`, `byteCount` | Required metadata |
+| Add `retained: Boolean` | False for the sample data, whose bytes were never kept |
+| `requestUrl` becomes the sanitized request | Same guarantee for bodies and headers |
+| Remove `parserVersion` | One artifact can be read by many parser versions |
+
+- Bytes are stored by SHA-256, so the hash is the storage reference. Two identical responses are two
+  retrievals sharing one blob.
+- Order: write bytes, verify the hash, record the retrieval, then parse. A crash leaves at worst an
+  unreferenced blob.
+- Only allowlisted response headers are kept, such as `ETag` and `Last-Modified`.
+- **Parser version moves to the commit.** Every revision and evidence item belongs to one
+  `Commit(id, sequence, recordedAt, executionId, serviceId, parserVersion)`.
+
+## 5. Evidence over time
+
+Two questions, two parameters:
+
+| Question | `asOf` | `recordedBy` |
+|---|---|---|
+| What was public on day D, given all we know now? | D | omitted |
+| What did our system know at instant T? | omitted | T |
+| Repeat an analysis run at T about day D | D | T |
+
+`asOf` keeps its exact meaning. `recordedBy` is new. It first removes everything recorded after T,
+then existing rules run unchanged on the rest. Recording time is the **commit**, not the retrieval:
+an artifact fetched in January but parsed in February was not knowledge in January.
+
+The log holds four kinds of entry, never updated or deleted:
+
+| Entry | Effect |
+|---|---|
+| Revision, with a stable ID | A version of an observation |
+| Added evidence | More proof for an existing revision |
+| Retraction, with a reason | Our recording was wrong. Hidden from default reads, still visible to an earlier `recordedBy` |
+| Dataset interpretation | What a dataset's modification date means |
+
+The last one is easy to miss. Changing `modificationDateMeaning` today silently re-dates every past
+revision of the dataset, so it has to be a dated entry too.
+
+**Guard for added evidence.** It may move `knownFrom` earlier, never later, and never to or before a
+day on which we saw a different version. Refused evidence is kept as a finding. Without this, proof
+that version B was public before we last saw version A makes the stale A current. That can happen
+honestly when one distribution lags another. A new `CURRENT` revision passes the same guard: if its
+proof is refused, it is dated by retrieval.
+
+**Dates move onto evidence.** Today one `publishedOn` serves both a release date and proof of a
+version, which cannot hold two proofs with different days. Proposed: `Evidence` gains `date`, and
+`publishedOn` and `sourceModifiedOn` are derived from it. GraphQL fields keep their meaning.
+
+**Consequences**
+
+- `Revision.number` is a position in one answer. Late proof or an old edition can shift it. Cite the
+  revision ID instead.
+- A default `asOf` answer can improve over time. A reproducible one also passes `recordedBy`, so
+  derived values such as the real rate must accept and return it.
+- Commit times never go backwards, even if the laptop clock does. `sequence` is the real order.
+
+## 6. Policies, coverage and freshness
+
+Each dataset or series declares four independent things:
+
+| Policy | Answers | Variants |
+|---|---|---|
+| `ObservationCalendar` | Which periods exist? | Every day, business days, monthly and so on. Says *unknown* beyond the holidays it has |
+| `PublicationPolicy` | When is a period expected? | Explicit calendar, periodic, continuous, event-driven, unknown. Each with a delay tolerance |
+| `HistoricalCoverage` | From when, to when? | Start, and an end for discontinued series |
+| `RevisionPolicy` | What to revisit, and how often? | Last N periods, everything, or guided by the source's modification index |
+
+One pure function gives every period one status. Gap detection, freshness and planning all use it.
+
+| Period status | Meaning |
+|---|---|
+| `RECORDED` | We hold an observed or estimated value |
+| `ANTICIPATED` | We hold only a scheduled or forecast value |
+| `NOT_APPLICABLE` | Outside the calendar or coverage |
+| `NOT_YET_DUE` | Expected later |
+| `DUE` | Expected by now, and not checked since |
+| `DELAYED` | Checked since it was due. The source did not have it, within the delay tolerance |
+| `ABSENT` | The same, past the delay tolerance |
+| `UNAVAILABLE`, `SUPPRESSED` | The source says so explicitly |
+| `QUARANTINED` | Retrieved but rejected |
+| `UNKNOWN` | No basis for an expectation |
+
+`UNAVAILABLE` and `SUPPRESSED` need a `missingReason` on `MISSING` revisions, which the model lacks.
+
+**Freshness** summarizes the most recent due periods. **Completeness** covers the whole expected
+range. They are reported separately, so a series can be up to date and still have a gap in 2019.
+
+| Freshness condition | When |
+|---|---|
+| `UP_TO_DATE` | Every due period is held, and the last revision check is recent enough |
+| `NOT_YET_DUE` | Nothing is held, and nothing is due |
+| `SYNC_REQUIRED` | Something due has not been checked, or a revision check is overdue |
+| `UPSTREAM_DELAYED` | Checked since it was due, and the source did not have it |
+| `SYNC_FAILED` | The latest attempt at something required failed |
+| `FRESHNESS_UNKNOWN` | No publication expectation exists |
+
+If several apply, failure ranks first, then required, delayed, unknown. The reasons are all listed.
+Expectation comes from the policy, confirmation from a `PublicationNotice`, and retrieval from a
+`Retrieval`. None implies another.
+
+**Absence.** A value missing from a response means something only if the response `covers` that
+period. Even then the recorded value stays, with a finding, unless the dataset declares that absence
+means withdrawal.
+
+## 7. Execution
+
+### Stored facts
+
+| Fact | Written |
+|---|---|
+| Retrieval and its bytes | Before parsing |
+| `Attempt(need, at, outcome, retryAfter)` | After each fetch |
+| `Check(series, window, retrievals, at)`: "we looked, and this is what the source had" | In the commit |
+| Source cursor, for APIs that only offer one | In the commit |
+
+Checks are the checkpoints. They also bound revision uncertainty: a version may have come and gone
+unseen between two checks, and that window is reported, never called complete.
+
+### Reconciliation
+
+Startup, a manual command or a future scheduler all do the same thing:
+
+```
+reconcile(now):
+  interpret captured artifacts that never reached a commit        (no network)
+  needs = periods due and unchecked, gaps, overdue revision checks
+  drop needs whose retry or recheck time has not come
+  merge adjacent windows, then service.plan(need)
+  per group: fetch → capture → interpret → validate → classify → commit
+```
+
+| Mode | Is just |
+|---|---|
+| Initial ingestion | Everything expected is missing |
+| Incremental | The latest period is missing |
+| Backfill | Coverage start was moved earlier |
+| Revision sync | A revision check is overdue |
+| Retry | The need still exists |
+| Catch-up after weeks offline | The same function, with a later `now` |
+
+A three-week absence therefore gives one plan for the missing window, not 21 replayed jobs.
+
+**Reprocessing** is the one explicit command. It replays all retained artifacts of a series in
+retrieval order through the new parser, compares the result with the recorded history, and commits
+retractions and replacements together. Replacements cite the original artifact, so they keep its date.
+Replaying only one artifact would not work, because later checks also confirmed the misread value.
+Revisions without retained artifacts are left alone.
+
+### Commit
+
+```kotlin
+interface KnowledgeWriter {
+    /** All or nothing. Repeating a batch ID returns the first result. Fails if [basedOn] is stale. */
+    suspend fun commit(batch: PublicationBatch, basedOn: Long): CommitResult
+}
+```
+
+A batch holds revisions, added evidence, retractions, findings, quarantined records, checks and the
+cursor. Its ID is derived from the retrieval IDs and parser version.
+
+| Failure | What remains | Next run |
+|---|---|---|
+| Offline, timeout, 5xx, 429 | Attempt with `retryAfter` | Retries when due, honouring `Retry-After` |
+| 401, 403, 404 | Attempt marked not recoverable | Reported, and retried only on request or after a code change |
+| Truncated or malformed response | Artifact, finding, attempt with `retryAfter` | Fetches again when due |
+| One request of a group fails | The other artifacts | Fetches the rest if the group is still fresh, otherwise all |
+| Crash after capture | Artifacts | Interprets them without downloading |
+| Crash during commit | Previous state | Commits the same batch again |
+| Commit succeeded, acknowledgement lost | New state | Same batch ID, no effect |
+| Two runs at once | The first commit | The second sees a stale `basedOn` and reconciles again |
+
+Retries within a run are few and short. Longer waits are the stored `retryAfter`. Previously valid
+data is never touched by a failure, because only a commit changes it.
+
+## 8. Validation
+
+```kotlin
+interface ValidationRule<S : Subject> {
+    val id: String
+    fun check(subject: S): List<Finding>
+}
+
+data class Finding(val ruleId: String, val dimension: QualityDimension, val severity: Severity,
+                   val datasetId: String, val seriesId: String?, val period: ReferencePeriod?,
+                   val message: String, val evidence: List<ArtifactPointer>)
+```
+
+| Stage | Subject | Examples | An ERROR blocks |
+|---|---|---|---|
+| 1. Integrity | Artifact | Length, content type, hash | The group |
+| 2. Structure | Interpretation | Unreadable record, unknown column | The record, or the group if the layout is wrong |
+| 3. Observation | Candidate | Unknown series, wrong period length, `dateRevision` rejection | The observation |
+| 4. Dataset | All candidates plus recorded history | Gaps, 12-month change against monthly changes | Whatever the finding names |
+| 5. Classification | Candidates against history | Conflicting duplicates, refused evidence | The observation |
+| 6. Cross-source | Declared equivalent pairs | IBGE IPCA against BCB's copy | Never blocks |
+| 7. Commit | | | |
+
+- Generic rules come with the engine. Source, dataset and domain rules are registered beside their
+  owner. The contract is the same.
+- A rule that throws produces an ERROR for its subject. It does not count as passing.
+- Statistical oddities are at most WARNING. So is an unusually large share of revised history, which
+  usually means a parser or unit problem.
+- Cross-source rules run only on pairs declared equivalent, with a tolerance and a reason. Related but
+  different indicators cannot be compared by accident. Agreement is recorded as INFO, not as proof.
+- Quarantine keeps the candidate, its findings and artifact pointers. A period in quarantine is not
+  fetched on every run. It is retried with the revision policy or a new parser version.
+
+## 9. Reporting
+
+`ExecutionReport` holds the identity, trigger, times, requested coverage, counts for each result in
+section 3, missing periods, findings, quarantine, outcome and resulting conditions. It is saved in
+steps: opened at start, closed at the end. A report never closed shows an interrupted run. Reports are
+for people. The reconciler never reads them.
+
+Later, a `QualityReader` in `knowledge` lets Catalog expose freshness, completeness, checks and
+findings on `Series`. There is no overall score.
+
+## 10. Storage interfaces
+
+| Interface | Module | Must guarantee |
+|---|---|---|
+| `ArtifactStore` | `ingestion` | Write once, verified by hash |
+| `RetrievalLog`, `AttemptLog`, `ExecutionLog` | `ingestion` | Durable append, except closing an execution |
+| `KnowledgeWriter` | `ingestion` | Atomic, idempotent, detects stale writers |
+| `SyncStateReader` | `ingestion` | Checks, attempts, cursor, uncommitted artifacts |
+| `CatalogReader`, `ObservationReader` | `knowledge` | As today, plus `recordedBy` |
+
+Every implementation must pass one shared contract test suite. No concrete persistence is chosen.
+**Until one is, nothing survives a real restart.** The tests only show that a new engine recovers from
+an existing store.
+
+## 11. Tests
+
+Synthetic sources, a scripted fetcher, a controllable clock, and a store that can fail before or after
+any write. The last one lets a single test interrupt a run at every write and require the same final
+history as an uninterrupted run.
+
+| Area | Scenarios |
+|---|---|
+| Normal | Initial, identical repeat, incremental, revision, revert to an old value |
+| Time | Not due, delayed, non-applicable day, unknown calendar, weeks offline, clock moved back |
+| Failure | Truncated, malformed, partial group, crash at each write, concurrent runs, failure after good data |
+| Evidence | Several artifacts, late proof, refused proof, old edition, public against recorded history |
+| Reprocessing | Same result, corrected result, missing artifacts |
+| Security | A credential never appears in any stored record |
+
+## 12. Trade-offs
+
+| Choice | Alternative | Why |
+|---|---|---|
+| Services do no I/O | Services fetch for themselves | Capture and retries cannot be skipped. Multi-step protocols need `followUps` |
+| Derived conditions | A stored status | No drift. Costs a computation per reconciliation |
+| Revisions plus added evidence | Derive revisions from a log of every sighting | The alternative handles any order without a guard, but revision identity would shift and the model would be replaced |
+| Refuse ambiguous evidence | Work out the order | False history is worse than missing history |
+| Checks per window | Evidence per unchanged value | Avoids a row per value per run. Detail can be rebuilt from artifacts |
+| Day precision for `asOf` | Instants | Sources give days. Two versions in a day are ordered by retrieval |
+
+## 13. Decisions needed
+
+Changes to established contracts:
+
+1. **`recordedBy`, stable revision IDs and the append-only log** (section 5).
+2. **Dates on `Evidence`**, with `publishedOn` and `sourceModifiedOn` derived (section 5).
+3. **`parserVersion` moves from `Retrieval` to the commit.** This changes a GraphQL field (section 4).
+4. **`missingReason` on `MISSING` revisions** (section 6).
+
+Can wait:
+
+5. Concrete persistence. Needed before the first real connector.
+6. How long to keep raw artifacts. Assumed forever.
+7. How a person releases or rejects a quarantined record. For now it can only be inspected.
+8. What proves `VERSION_AVAILABILITY` for each real source. Decided with each connector.
+
+## 14. Order of work after approval
+
+1. Temporal log in `knowledge` and `memory-store`, with `recordedBy` in GraphQL. The experiment becomes
+   real tests.
+2. `source-api`: contracts and policies, plus the period status function.
+3. `ingestion`: capture, classification and commit, for initial and repeated ingestion.
+4. Reconciliation, failure and offline recovery.
+5. Validation stages, quarantine and reports.
+6. Reprocessing and corrections.

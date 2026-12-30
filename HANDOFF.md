@@ -1,24 +1,26 @@
 # Handoff
 
 State as of 2026-12-29. The knowledge runtime phase is complete: Catalog and Economy run in Viaduct
-against a fixed in-memory store.
+against a fixed in-memory store. The ingestion architecture is **proposed and awaiting review**. None
+of it is implemented.
 
 ## Read first
 
 1. [Architecture and domain model](docs/architecture.md)
 2. [Temporal and evidence semantics](docs/temporal-and-evidence.md)
 3. [Decisions, limitations and open questions](docs/decisions.md)
+4. [Ingestion architecture (proposal)](docs/ingestion.md)
 
 ## Next session
 
-Source service contracts, ingestion infrastructure, data quality and offline-first synchronization.
-None of it has been designed or started. What already constrains it:
+1. Get answers to decisions 1 to 4 in [section 13 of the proposal](docs/ingestion.md#13-decisions-needed).
+   They change established contracts, so do not implement them before approval.
+2. Then follow the order of work in section 14, starting with the temporal log.
 
-- Source services own external contracts, retrieval, source-specific transformations and provenance.
-- Their output has to become the `knowledge` types: `Retrieval` and `RecordedRevision` with `Evidence`.
-- `dateRevision` rejects contradictory revisions. Use it rather than reimplementing the rules.
-- There are only read interfaces. No write interface exists.
-- The open questions in `docs/decisions.md` mostly concern ingestion.
+`LateEvidenceExperiment.kt` shows why the current rules cannot simply accept late evidence. It is an
+experiment: replace it with real tests once the temporal log exists.
+
+Not allowed in this phase without separate approval: real connectors, concrete persistence, schedulers.
 
 ## What the sources returned on 2026-12-29
 

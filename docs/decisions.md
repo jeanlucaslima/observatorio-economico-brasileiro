@@ -24,7 +24,8 @@
 - **No real history.** Every sample value is known only from 2026-12-29, so earlier `asOf` queries
   return nothing. Revision behaviour is tested with synthetic dates.
 - **Raw sample responses are not in the repository.** Retrievals record their hashes, but the
-  artifacts that locators point into were not kept. The sample CSVs are derived from them.
+  artifacts that locators point into were not kept. The sample CSVs are derived from them. Treat the
+  sample as a fixture: its evidence cannot be independently verified.
 - **Short gaps in daily Selic go unnoticed.** Without a business-day calendar, only gaps of more than
   5 days between rates are detected.
 - **No methodologies in the sample.** The model supports them, but none were verified.
@@ -32,8 +33,13 @@
 - **Observations are not batched across series.** Each `Series.observations` field makes one store call.
 - **No query cost limits** beyond per-field `limit` arguments.
 - **Resolver injection is minimal.** `ConstructorInjector` binds the two readers by type.
+- **Late evidence is not supported.** Appending it to the current model can make a stale value current.
+  An old edition without a proven date does the same. `LateEvidenceExperiment.kt` demonstrates both.
 
 ## Open questions
+
+The [ingestion proposal](ingestion.md) suggests answers to the first and fourth. They stay open until
+it is approved.
 
 - **Can evidence be added to an existing revision?** Revisions are immutable, but better evidence found
   later would change `knownFrom`, and so past `asOf` answers. Nothing records when evidence was added.
