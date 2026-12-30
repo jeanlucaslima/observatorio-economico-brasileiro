@@ -184,7 +184,9 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(81 + 47, (portfolio.onRequest - accounts - reports).count { it.startsWith("bcb-sgs-") })
         // And the ONS's inflow energy and marginal cost: 50 yearly files in a full run.
         assertEquals(32, portfolio.onRequest.count { it.startsWith("ons-") })
-        assertEquals(567 + 270 + 81 + 47 + 32, portfolio.onRequest.size)
+        // The ANP's available gas waits for its meaning to be known.
+        assertEquals(22, portfolio.onRequest.count { it.startsWith("anp-gas-available-") })
+        assertEquals(567 + 270 + 81 + 47 + 32 + 22, portfolio.onRequest.size)
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->
                 dataset.series.filter { it.seriesId !in portfolio.onRequest }.groupBy { it.distributionId to it.coverage.from }.entries.sumOf { (shared, described) ->

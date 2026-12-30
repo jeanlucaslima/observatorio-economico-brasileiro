@@ -265,6 +265,9 @@ internal fun anpProduction(url: String = "$ANP_OPEN_DATA/arquivos"): PortfolioPa
         },
         series = series,
         services = books.map { it.third },
+        // The ANP's dictionary does not define the available gas, and the file's figures are not what production less
+        // reinjection, flaring and own use gives. Until its meaning is known it is ingested only when asked for by name.
+        seriesOnRequest = series.filter { it.id.startsWith("anp-gas-available-") }.mapTo(mutableSetOf()) { it.id },
     )
 }
 
