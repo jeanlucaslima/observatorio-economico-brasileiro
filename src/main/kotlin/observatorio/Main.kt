@@ -119,7 +119,8 @@ private fun run(args: List<String>): Int = runBlocking {
             println("$intact artifacts intact, ${bad.size} lost or damaged $bad")
             if (bad.isEmpty()) 0 else 1
         }
-        "query" -> store().let { ask(KnowledgeRuntime(it, it), rest) }
+        // The calendars take a while to build, so only if the question needs them.
+        "query" -> store().let { ask(KnowledgeRuntime(it, it) { series -> SeriesFreshness(it).freshness(series) }, rest) }
         "sample" -> InMemoryKnowledgeStore(SampleKnowledge.data).let { ask(KnowledgeRuntime(it, it), rest) }
         "serve" -> serve(rest)
         else -> throw IllegalArgumentException(if (command == null) "No command given" else "Unknown command '$command'")
@@ -136,7 +137,7 @@ private fun serve(arguments: List<String>): Int {
     val port = options["--port"]?.let { requireNotNull(it.toIntOrNull()?.takeIf { n -> n in 0..65535 }) { "Not a port: '$it'" } } ?: 8787
     val web = Path.of(options["--web"] ?: "web/dist")
     val store = PostgresKnowledgeStore.open(readOnlyUrl(setting("OBSERVATORIO_DATABASE_URL"), 10.seconds))
-    val runtime = KnowledgeRuntime(store, store)
+    val runtime = KnowledgeRuntime(store, store, SeriesFreshness(store))
     val service = HttpService(port, web, { query, variables, operationName -> runtime.execute(query, variables, operationName) })
     Runtime.getRuntime().addShutdownHook(Thread(service::close))
     service.start()
