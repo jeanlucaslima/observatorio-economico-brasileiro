@@ -135,16 +135,21 @@ The other services, each in a file of its own in `connectors`:
 | `Aneel.kt` | ANEEL, three CSVs | Installed generation capacity by state and by source; the tariff flag's charge | 3 |
 | `Mds.kt` | MDS, the VIS DATA tool's tables | Bolsa Família and Cadastro Único, for Brazil and by state | 10 |
 | `Seade.kt` | Fundação SEADE, CKAN and two workbooks | São Paulo's monthly and quarterly GDP | 4 |
+| `Conab.kt` | CONAB, ten workbooks | Area, yield and production of grains, soy, maize by harvest, rice, beans, wheat and cotton lint, by crop year, for Brazil, regions and states. A crop year is stored under its second year; the year running is an estimate and the next a forecast | 10 |
+| `Senatran.kt` | SENATRAN, a page per year and a workbook per month | Registered vehicles by type, for Brazil and the states. Only the months published as `.xlsx`: 2014, scattered months to 2023, and from February 2024 | 13 per year: 65. On request only |
 
 Three things here are not as the engine would have them, and each is deliberate:
 
 - **Some series are ingested on request.** A run that names no series, such as the nightly one, leaves out
   what the portfolio marks `onRequest` (a whole part) or `seriesOnRequest` (some of a part's series), because a
-  run may make 500 requests in all and the nightly one already plans about 400. These are the states' accounts and
-  fiscal reports from SICONFI (one request per state and year) and the SGS series of credit by state and by
-  modality (one request per series). Ingest them by naming their series, and for SICONFI a span of years at a time:
+  run may make 500 requests in all and the nightly one already plans 386. These are the states' accounts and
+  fiscal reports from SICONFI (one request per state and year), the SGS series of credit by state and by
+  modality (one request per series), the ONS's inflow energy and marginal cost (a file per year), the SENATRAN's
+  fleet (a workbook per month) and the ANP's available gas (held back until its meaning is known). Ingest them by
+  naming their series, and for SICONFI a span of years at a time:
   `ops/observatorio.sh ingest <series ids> --from 2020-01-01 --to 2025-12-31`. Nothing refreshes them otherwise.
-  `SiconfiDcaServiceTest` fails if a run that names nothing would plan more than 430 first requests.
+  `SiconfiDcaServiceTest` fails if a run that names nothing would plan more than 430 first requests, counted as
+  the run asks: needs of one distribution that ask for the same addresses are asked for once.
 - **The MDIC's workbooks are fetched by `ops/acquire-comex.sh`, not by the engine.** `balanca.mdic.gov.br` sends
   its certificate without the intermediate one, which the JDK does not go and fetch. Certificate checks are
   never turned off. The script downloads with `curl`, which does verify, puts the files in the inbox and
@@ -152,6 +157,7 @@ Three things here are not as the engine would have them, and each is deliberate:
 - **The Selic target lists days to come.** `SgsService` asks 90 days past the window for a series marked
   `scheduled`, records a day after the retrieval day as `SCHEDULED`, and claims nothing beyond the last day
   listed. The last 60 days are read again each night, so a scheduled day becomes `OBSERVED` once it has come.
+  A run with `--to` in the past therefore also reads the 90 days after it.
 
 To add a series one of them can read, edit the publisher's file. Known gaps:
 
