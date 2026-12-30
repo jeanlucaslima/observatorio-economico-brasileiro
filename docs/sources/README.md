@@ -39,7 +39,7 @@ evidence reachable through the graph. It does not mean every series of the publi
 | 04 Receita Federal: collection | Integration verified | National collection by tax from 1994, the monthly report table, and collection by state for 25 taxes from 2000 (the state file has format faults in 2001–2002, whose ambiguous cells are not read, and a doubtful September 2024). |
 | 09 BCB Focus | Blocked | Not ingested: the period convention for expectations is an owner decision. |
 | 20 BCB real estate market | Partial coverage | 39 monthly series from Olinda. Series in money amounts left out: no documented unit. |
-| 14 SICONFI | Partial coverage | States and the 26 capitals: yearly accounts (DCA, 2013–2025) and year-end fiscal report figures (RGF, 2015–2025). Ingested on request. Other municipalities, the Union and the bimonthly RREO not read (RREO waits for a bimonthly frequency). |
+| 14 SICONFI | Partial coverage | States, the 26 capitals and the Union: yearly accounts (DCA, 2013–2025) and year-end fiscal report figures (RGF, 2015–2025; the Union's executive only). Ingested on request. Other municipalities and the bimonthly RREO not read (RREO waits for a bimonthly frequency). |
 | 11 ONS | Integration verified | Daily load and stored energy by subsystem from 2000. On request: daily natural inflow energy and the weekly marginal cost (average and by load level). |
 | 12 Comex Stat | Integration verified | Totals, by state and by economic category from 1989/1997, and by partner (10 countries, 6 blocs, FOB US$ million from 1997; Mercosur and ASEAN links broken at the source). Acquired by ops/acquire-comex.sh, not by the nightly run: the host omits its intermediate certificate. |
 | 17 FipeZAP | Blocked | Permission pending. Nothing fetched. |
@@ -55,7 +55,7 @@ evidence reachable through the graph. It does not mean every series of the publi
 | 40 ANAC | Connector implemented | Not merged (branch pending/anac-sums): every figure would be our own sum of airline rows. Owner decision. |
 | 37 ANEEL | Partial coverage | Installed capacity by state and by source, and the tariff flag charge. Tariffs and SAMP too large as CSV. |
 | 27 BCB Pix | Integration verified | Monthly Pix count and value, and registered users. |
-| 28 BCB payment statistics | Partial coverage | TED, boleto, cheque monthly; cards and withdrawals quarterly. |
+| 28 BCB payment statistics | Partial coverage | TED, boleto, cheque, DOC and TEC monthly; cards, withdrawals, intrabank transfers, direct debit, agreements quarterly; intrabank operations by kind; contested Pix transactions (MED) from 2025. Pix by nature, cards issued, terminals and fees exist only as cross-classified rows or by state: not read. |
 | 47 FRED / ALFRED | Blocked | Permission pending. Nothing fetched. |
 | 18 FGV IVAR | Blocked | Permission pending. Nothing fetched. |
 | 07 Serasa Experian | Blocked | Permission pending. Nothing fetched. |

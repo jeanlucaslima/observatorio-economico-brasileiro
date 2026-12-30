@@ -59,7 +59,10 @@ private val COUNT = MeasurementUnit("count", "Count", "units")
 
 private val TRANSACTIONS = Indicator(
     "payment-transactions-count", "PAYMENT_TRANSACTIONS_COUNT", "Quantidade de transações por instrumento de pagamento", BCB.id,
-    "Number of transactions made with a payment instrument in the period, as each series defines which",
+    "Number of transactions made with a payment instrument in the period, as each series defines which. Series stated in thousands and series " +
+        "stated in units are both here: read each series' unit. The intrabank operations by kind (in units, from 2005) are the detail of quarterly " +
+        "series in thousands from 2015 and must not be added to them: book transfers are the intrabank transfers, the two kinds of collections are the " +
+        "agreements (convênios), and the two kinds of direct debit are the direct debits",
 )
 
 private val TURNOVER = Indicator(
@@ -75,13 +78,13 @@ private val USERS = Indicator(
 private val REAIS = MeasurementUnit("brl", "Reais", "R$")
 
 private val MED_COUNT = Indicator(
-    "pix-med-count", "PIX_MED_COUNT", "Pix contestados pelo Mecanismo Especial de Devolução (MED)", BCB.id,
-    "Transactions, users or keys counted by the statistics of suspected Pix fraud (MED), as each series says which",
+    "pix-med-count", "PIX_MED_COUNT", "Suspeitas de fraude no Pix: contestações (MED), bloqueios cautelares e marcações", BCB.id,
+    "Transactions, users or keys counted by the statistics of suspected Pix fraud, as each series says which: contestations by the payer under the special return mechanism (MED), most of which are rejected; Pix held as a precaution by the recipient's bank, which are not contestations and are mostly released for lack of evidence of fraud; users and keys marked. The month is that of the notification or block, not of the Pix. Series of different kinds must not be added",
 )
 
 private val MED_VALUE = Indicator(
-    "pix-med-value", "PIX_MED_VALUE", "Valores contestados pelo Mecanismo Especial de Devolução (MED)", BCB.id,
-    "Amount of the Pix transactions counted by the statistics of suspected fraud (MED), as each series says which",
+    "pix-med-value", "PIX_MED_VALUE", "Suspeitas de fraude no Pix: valores de contestações (MED) e de bloqueios cautelares", BCB.id,
+    "Amount of the Pix transactions counted by the statistics of suspected fraud, as each series says which: accepted contestations under the special return mechanism (MED) and what was returned of them, without later partial returns; Pix held as a precaution by the recipient's bank, which are not contestations and are mostly released for lack of evidence of fraud. The month is that of the notification or block. Series of different kinds must not be added",
 )
 
 private val MED_RETURN_SHARE = Indicator(
@@ -129,8 +132,8 @@ internal val MONTHLY_PAYMENTS: List<PaymentEntry> = listOf(
     pair("bcb-payments-ted", "TED", instrument("ted", "TED"), "TED transfers", "2002-04-01"),
     pair("bcb-payments-boleto", "Boleto", instrument("boleto", "Boleto"), "interbank boletos settled", "2005-02-01"),
     pair("bcb-payments-cheque", "Cheque", instrument("cheque", "Cheque"), "interbank cheques cleared", "2005-02-01"),
-    pair("bcb-payments-doc", "DOC", instrument("doc", "DOC"), "DOC transfers", "2004-02-01"),
-    pair("bcb-payments-tec", "TEC", instrument("tec", "TEC"), "TEC transfers", "2007-04-01"),
+    pair("bcb-payments-doc", "DOC", instrument("doc", "DOC"), "DOC transfers (discontinued in 2024)", "2004-02-01"),
+    pair("bcb-payments-tec", "TEC", instrument("tec", "TEC"), "TEC transfers, used by companies to pay benefits to employees (discontinued in 2024)", "2007-04-01"),
 ).flatten()
 
 internal val QUARTERLY_PAYMENTS: List<PaymentEntry> = listOf(
@@ -138,9 +141,9 @@ internal val QUARTERLY_PAYMENTS: List<PaymentEntry> = listOf(
     pair("bcb-payments-debit-card", "CartaoDebito", instrument("debit-card", "Cartão de débito"), "debit card transactions", "2015-01-01"),
     pair("bcb-payments-prepaid-card", "CartaoPrePago", instrument("prepaid-card", "Cartão pré-pago"), "prepaid card transactions", "2016-07-01"),
     pair("bcb-payments-cash-withdrawal", "Saques", instrument("cash-withdrawal", "Saque"), "cash withdrawals at ATMs", "2015-01-01"),
-    pair("bcb-payments-intrabank-transfer", "TransIntrabancaria", instrument("intrabank-transfer", "Transferência intrabancária"), "transfers between accounts of one institution", "2015-01-01"),
-    pair("bcb-payments-convenios", "Convenios", instrument("convenios", "Convênios"), "government and non-government collections under agreements (convênios)", "2015-01-01"),
-    pair("bcb-payments-direct-debit", "DebitoDireto", instrument("direct-debit", "Débito direto"), "direct debits", "2015-01-01"),
+    pair("bcb-payments-intrabank-transfer", "TransIntrabancaria", instrument("intrabank-transfer", "Transferência intrabancária"), "transfers between accounts of one institution, with applications to and redemptions from funds, without Pix", "2015-01-01"),
+    pair("bcb-payments-convenios", "Convenios", instrument("convenios", "Convênios"), "intrabank government and non-government collections under agreements (convênios)", "2015-01-01"),
+    pair("bcb-payments-direct-debit", "DebitoDireto", instrument("direct-debit", "Débito direto"), "direct debits, including those banks make for their own fees", "2015-01-01"),
     // Unlike the monthly ones, the quarterly boletos and cheques include those that stay within one institution.
     pair("bcb-payments-boleto-all", "Boleto", instrument("boleto", "Boleto"), "boletos, interbank and intrabank", "2015-01-01", BOTH_CLEARINGS),
     pair("bcb-payments-cheque-all", "Cheque", instrument("cheque", "Cheque"), "cheques, interbank and intrabank", "2015-01-01", BOTH_CLEARINGS),
@@ -158,7 +161,7 @@ internal val PIX_USERS: List<PaymentEntry> = listOf(
 )
 
 private fun intrabank(slug: String, operation: String, from: String = "2005-01-01") = PaymentEntry(
-    "bcb-payments-intrabank-$slug-count", "qtdTransacoes", "Number of intrabank operations: $operation", TRANSACTIONS, COUNT,
+    "bcb-payments-intrabank-$slug-count", "qtdTransacoes", "Number of intrabank operations, in units: $operation", TRANSACTIONS, COUNT,
     listOf(Dimension("intrabank-operation", "observatorio-intrabank-operation", slug, operation)), LocalDate.parse(from),
     "operacao" to operation,
 )
@@ -181,7 +184,7 @@ internal val INTRABANK_OPERATIONS: List<PaymentEntry> = listOf(
 )
 
 private fun med(slug: String, field: String, title: String, indicator: Indicator, unit: MeasurementUnit) = PaymentEntry(
-    "bcb-pix-med-$slug", field, "Pix MED: $title", indicator, unit,
+    "bcb-pix-med-$slug", field, "Pix, suspected fraud statistics: $title", indicator, unit,
     listOf(Dimension("med-measure", "observatorio-med-measure", slug, title)), LocalDate.parse("2025-01-01"),
 )
 
@@ -191,7 +194,7 @@ private fun med(slug: String, field: String, title: String, indicator: Indicator
  * contestations and whose formula says all of them.
  */
 internal val PIX_MED: List<PaymentEntry> = listOf(
-    med("contested-count", "QtdePixcontestados", "transactions contested", MED_COUNT, COUNT),
+    med("contested-count", "QtdePixcontestados", "transactions contested by the payer as suspected fraud (most are rejected)", MED_COUNT, COUNT),
     med("accepted-count", "Qtdecontestacoesaceitas", "contestations accepted", MED_COUNT, COUNT),
     med("rejected-count", "Qtdecontestacoesrejeitadas", "contestations rejected", MED_COUNT, COUNT),
     med("marked-users", "QtdeUsuarioscommarcacoesdefraude", "users with fraud marks", MED_COUNT, COUNT),
@@ -207,11 +210,11 @@ internal val PIX_MED: List<PaymentEntry> = listOf(
     med("closed-account-value", "Valornaodevolvidoscontaencerrada", "value not returned, account closed", MED_VALUE, REAIS),
     med("other-reasons-count", "Quantidadedenaodevolvidosmotivosdiversos", "not returned, other reasons", MED_COUNT, COUNT),
     med("other-reasons-value", "ValorPixnaodevolvidosmotivosdiversos", "value not returned, other reasons", MED_VALUE, REAIS),
-    med("return-share", "PercentualdeDevolucao", "percentage returned", MED_RETURN_SHARE, Units.percent),
-    med("held-released-count", "QtdePixbloqueadoscautelarmenteeliberados", "held as a precaution and released", MED_COUNT, COUNT),
-    med("held-released-value", "ValorPixbloqueadoscautelarmenteeliberados", "value held as a precaution and released", MED_VALUE, REAIS),
-    med("held-returned-count", "QtdePixbloqueadoscautelarmenteedevolvidos", "held as a precaution and returned", MED_COUNT, COUNT),
-    med("held-returned-value", "ValorPixbloqueadoscautelarmenteedevolvidos", "value held as a precaution and returned", MED_VALUE, REAIS),
+    med("return-share", "PercentualdeDevolucao", "value returned as a share of the value of accepted contestations", MED_RETURN_SHARE, Units.percent),
+    med("held-released-count", "QtdePixbloqueadoscautelarmenteeliberados", "held as a precaution by the recipient's bank and released, no evidence of fraud (not a contestation)", MED_COUNT, COUNT),
+    med("held-released-value", "ValorPixbloqueadoscautelarmenteeliberados", "value held as a precaution by the recipient's bank and released, no evidence of fraud (not a contestation)", MED_VALUE, REAIS),
+    med("held-returned-count", "QtdePixbloqueadoscautelarmenteedevolvidos", "held as a precaution by the recipient's bank and returned (not a contestation)", MED_COUNT, COUNT),
+    med("held-returned-value", "ValorPixbloqueadoscautelarmenteedevolvidos", "value held as a precaution by the recipient's bank and returned (not a contestation)", MED_VALUE, REAIS),
 )
 
 /**

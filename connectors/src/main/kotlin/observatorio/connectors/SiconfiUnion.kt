@@ -34,7 +34,22 @@ private val PLACE = BRAZIL + Dimension("institutional-sector", "observatorio-sec
 /** The Union's accounts follow the newer classification of revenue from 2016 on, two years before the states' and capitals'. */
 private const val UNION_CLASSIFICATION = 2016
 
-private const val BUDGETARY = "These are the budgetary accounts of the Union, not the Treasury's primary result of the central government (RTN)."
+private const val BUDGETARY = "These are the budgetary accounts of the Union, not the Treasury's primary result of the central government (RTN), " +
+    "and must not be compared with it nor subtracted to reach it. Total and capital revenue include borrowing (credit operations), and total and capital " +
+    "expenditure and amortisation include the repayment and refinancing of debt principal, which is most of them. The revenue classification changed in " +
+    "2016 for the Union: the series of 2013 to 2015 and those from 2016 are different accounts and are not to be joined."
+
+private const val FISCAL_LAW = "A figure by the Fiscal Responsibility Law's definitions, not the Banco Central's: the debt includes the Treasury's bonds held " +
+    "by the Banco Central, and ratios are to net current revenue (RCL), not to GDP. The source has no row for the personnel ratio of 2018."
+
+/** What a title must say of a total that a reader would take for collection or for spending. */
+private val INCLUDES = mapOf(
+    "revenue-total" to " (borrowing included)", "revenue-capital" to " (borrowing included)",
+    "expenditure-total" to " (repayment and refinancing of debt included)", "expenditure-capital" to " (repayment and refinancing of debt included)",
+    "expenditure-amortisation" to " (refinancing included)",
+    "debt-consolidated-net-ratio" to " (not of GDP)", "debt-consolidated" to " (Fiscal Responsibility Law's definition)",
+    "debt-consolidated-net" to " (Fiscal Responsibility Law's definition)",
+)
 
 /**
  * The lines of the states' accounts that the Union has: not the states' taxes. It adds contributions, the larger part of its
@@ -142,7 +157,7 @@ private fun unionAccounts(url: String): PortfolioPart {
         },
         series = UNION_DCA_LINES.map { line ->
             Series(
-                line.series(SICONFI_UNION_ID), "${line.statement.annex}/${line.accounts.last().first}/$SICONFI_UNION_ID", "União: ${line.title}, ${line.statement.label}",
+                line.series(SICONFI_UNION_ID), "${line.statement.annex}/${line.accounts.last().first}/$SICONFI_UNION_ID", "União: ${line.title}${INCLUDES[line.slug].orEmpty()}, ${line.statement.label}",
                 "union-${line.slug}", SICONFI_DCA_UNION.id, Frequency.YEARLY, Transformation.NONE, reais, PLACE,
             )
         },
@@ -167,12 +182,12 @@ private fun unionReports(url: String): PortfolioPart {
         indicators = UNION_RGF_LINES.map {
             Indicator(
                 "union-${it.slug}", "UNION_${it.slug.uppercase().replace('-', '_')}", it.name, STN.id,
-                "${it.title}: the Union's figure at the end of the year, by the rules of that year, as declared in the fiscal management report of its executive branch. $BUDGETARY",
+                "${it.title}: the Union's figure at the end of the year, by the rules of that year, as declared in the fiscal management report of its executive branch. $FISCAL_LAW",
             )
         },
         series = UNION_RGF_LINES.map { line ->
             Series(
-                line.series(SICONFI_UNION_ID), "${line.externalCode}/$SICONFI_UNION_ID", "União: ${line.title}, from the year's last fiscal management report",
+                line.series(SICONFI_UNION_ID), "${line.externalCode}/$SICONFI_UNION_ID", "União: ${line.title}${INCLUDES[line.slug].orEmpty()}, from the year's last fiscal management report",
                 "union-${line.slug}", SICONFI_RGF_UNION.id, Frequency.YEARLY, Transformation.NONE, if (line.percent) Units.percent else reais, PLACE,
             )
         },

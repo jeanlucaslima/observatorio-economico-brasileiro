@@ -130,7 +130,7 @@ The other services, each in a file of its own in `connectors`:
 | `ComexStat.kt` | MDIC, three workbooks and one per flow and partner | Exports and imports: total, by state, by economic category; FOB value in US$ million with 10 countries and 6 blocs | 35, read from the inbox: see below |
 | `Anp.kt`, `AnpPrices.kt` | ANP, one CSV and two workbooks | Monthly fuel sales by state; average retail prices for Brazil and the states | 3 |
 | `AnpProduction.kt` | ANP, ten CSVs | Monthly oil, gas and gas-liquids production by state, on and off shore; gas reinjected, flared and lost, used by the producers and available; imports and exports of oil, derivatives and gas | 10 |
-| `BcbPayments.kt` | Banco Central, Olinda | Pix, TED, boleto and cheque by month; cards and withdrawals by quarter; Pix users | 3 |
+| `BcbPayments.kt` | Banco Central, Olinda | Pix, TED, boleto, cheque, DOC and TEC by month; cards, withdrawals, intrabank transfers, direct debit and agreements by quarter; Pix users. On request: intrabank operations by kind and contested Pix transactions (MED) | 3, and 2 on request |
 | `MapaDeEmpresas.kt` | MEMP, one workbook per month | Companies opened, closed and active, and opening time, by state | 1 page and 1 per month still linked: 7 |
 | `Aneel.kt` | ANEEL, three CSVs | Installed generation capacity by state and by source; the tariff flag's charge | 3 |
 | `Mds.kt` | MDS, the VIS DATA tool's tables | Bolsa Família and Cadastro Único, for Brazil and by state | 10 |
@@ -141,6 +141,7 @@ The other services, each in a file of its own in `connectors`:
 | `TreasuryGeneralGovernment.kt` | Treasury, two publication pages and their workbooks | Revenue, expense and net lending of the general government and of each level on the GFSM 2014 basis, yearly (also as fractions of GDP) and quarterly (general government, states, municipalities); general government expenditure by function (COFOG) | 6 |
 | `Ipeadata.kt` | Ipea, the Ipeadata OData service | 45 national series Ipea itself computes: fixed capital formation and apparent consumption indicators, inflation by income bracket, real minimum wage, Gini and poverty, capital stock, monthly labour estimates. Each answer is checked against the series' own metadata (source, unit, multiplier, periodicity, index base) | 90, two a series. On request only |
 | `Previdencia.kt` | Ministry of Social Security, the yearbook's zips of workbooks | Monthly benefits in payment and granted, count and value, by kind and (totals) by state, 2018 to 2025 | 9. On request only |
+| `SiconfiUnion.kt` | Treasury, SICONFI API | The Union's yearly budgetary accounts and its executive's year-end fiscal report figures. Budgetary accounts, not the RTN's statistical result | 33. On request only |
 | `SiconfiCapitals.kt` | Treasury, SICONFI API | The 26 state capitals' yearly accounts (with ISS, IPTU, ITBI, the ICMS share and FPM) and year-end fiscal report figures | 1 per capital and year: 676, in two runs. On request only |
 
 Three things here are not as the engine would have them, and each is deliberate:

@@ -417,7 +417,7 @@
     "implemented": {
       "status": "Partial coverage",
       "asOf": "2026-12-30",
-      "note": "States and the 26 capitals: yearly accounts (DCA, 2013–2025) and year-end fiscal report figures (RGF, 2015–2025). Ingested on request. Other municipalities, the Union and the bimonthly RREO not read (RREO waits for a bimonthly frequency)."
+      "note": "States, the 26 capitals and the Union: yearly accounts (DCA, 2013–2025) and year-end fiscal report figures (RGF, 2015–2025; the Union's executive only). Ingested on request. Other municipalities and the bimonthly RREO not read (RREO waits for a bimonthly frequency)."
     }
   },
   {
@@ -868,7 +868,7 @@
     "implemented": {
       "status": "Partial coverage",
       "asOf": "2026-12-30",
-      "note": "TED, boleto, cheque monthly; cards and withdrawals quarterly."
+      "note": "TED, boleto, cheque, DOC and TEC monthly; cards, withdrawals, intrabank transfers, direct debit, agreements quarterly; intrabank operations by kind; contested Pix transactions (MED) from 2025. Pix by nature, cards issued, terminals and fees exist only as cross-classified rows or by state: not read."
     }
   },
   {
