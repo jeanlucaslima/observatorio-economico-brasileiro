@@ -60,6 +60,7 @@ private object SidraUnits {
     val index1995 = MeasurementUnit("index-1995-100", "Index, 1995 average = 100", "index")
     val index2018 = MeasurementUnit("index-2018-12", "Index, December 2018 = 100", "index")
     val index2022 = MeasurementUnit("index-2022-100", "Index, 2022 average = 100", "index")
+    val reaisMillion1995 = MeasurementUnit("brl-million-1995", "Millions of reais at 1995 prices", "R$ mi (1995)")
 }
 
 internal val ADJUSTED = Dimension("adjustment", "observatorio-adjustment", "seasonally-adjusted", "Seasonally adjusted")
@@ -367,7 +368,25 @@ private fun nationalAccounts(url: String): List<Table> {
         account(943, "net-lending", "Capacidade ou necessidade líquida de financiamento", "Net lending or borrowing"),
     )
 
+    val chained = indicator(
+        "gdp-quarterly-chained-1995", "PIB trimestral em valores encadeados a preços de 1995",
+        "Chain-linked quarterly values of GDP and its components at 1995 prices, which do not add up (Quarterly National Accounts)",
+    )
+
+    fun chainedValue(code: Int, title: String, adjustment: Dimension) =
+        Measure(code, "Milhões de Reais", SidraUnits.reaisMillion1995, chained, title, revisions, adjustment = adjustment)
+
+    val chainedCategories = volumeCategories + supply.first()
+
     return listOf(
+        quarterly(6612, "Valores encadeados a preços de 1995") {
+            val value = chainedValue(9318, "Quarterly value at 1995 prices", UNADJUSTED)
+            chainedCategories.forEach { add(value, it) }
+        },
+        quarterly(6613, "Valores encadeados a preços de 1995 com ajuste sazonal") {
+            val value = chainedValue(9319, "Quarterly value at 1995 prices, seasonally adjusted", ADJUSTED)
+            chainedCategories.forEach { add(value, it) }
+        },
         quarterly(1846, "Valores a preços correntes") {
             val value = Measure(585, "Milhões de Reais", Units.brlMillion, atCurrentPrices, "Quarterly value at current prices", revisions)
             (listOf(gdp) + demand + inventories + trade + sectors + supply).forEach { add(value, it) }
@@ -422,6 +441,50 @@ private fun activity(url: String): List<Table> {
         Category(544, 129314, "1 Indústria geral", "general industry", total = true),
         Category(544, 129315, "2 Indústrias extrativas", "mining and quarrying"),
         Category(544, 129316, "3 Indústrias de transformação", "manufacturing"),
+    )
+
+    fun division(id: Long, name: String, what: String) = Category(544, id, name, "manufacture of $what")
+    // Two divisions are served as "-" before 2012.
+    val since2012 = LocalDate.of(2012, 1, 1)
+    val divisions = listOf(
+        division(129317, "3.10 Fabricação de produtos alimentícios", "food products") to null,
+        division(129318, "3.11 Fabricação de bebidas", "beverages") to null,
+        division(129319, "3.12 Fabricação de produtos do fumo", "tobacco products") to null,
+        division(129320, "3.13 Fabricação de produtos têxteis", "textiles") to null,
+        division(129321, "3.14 Confecção de artigos do vestuário e acessórios", "wearing apparel") to null,
+        division(129322, "3.15 Preparação de couros e fabricação de artefatos de couro, artigos para viagem e calçados", "leather and footwear") to null,
+        division(129323, "3.16 Fabricação de produtos de madeira", "wood products") to null,
+        division(129324, "3.17 Fabricação de celulose, papel e produtos de papel", "pulp and paper") to null,
+        Category(544, 129325, "3.18 Impressão e reprodução de gravações", "printing and reproduction of recordings") to since2012,
+        division(129326, "3.19 Fabricação de coque, de produtos derivados do petróleo e de biocombustíveis", "coke, oil products and biofuels") to null,
+        division(56689, "3.20 Fabricação de produtos químicos", "chemicals") to null,
+        division(129330, "3.21 Fabricação de produtos farmoquímicos e farmacêuticos", "pharmaceuticals") to null,
+        division(129331, "3.22 Fabricação de produtos de borracha e de material plástico", "rubber and plastic products") to null,
+        division(129332, "3.23 Fabricação de produtos de minerais não metálicos", "non-metallic mineral products") to null,
+        division(129333, "3.24 Metalurgia", "basic metals") to null,
+        division(129334, "3.25 Fabricação de produtos de metal, exceto máquinas e equipamentos", "metal products") to null,
+        division(129335, "3.26 Fabricação de equipamentos de informática, produtos eletrônicos e ópticos", "computer, electronic and optical products") to null,
+        division(129336, "3.27 Fabricação de máquinas, aparelhos e materiais elétricos", "electrical equipment") to null,
+        division(129337, "3.28 Fabricação de máquinas e equipamentos", "machinery and equipment") to null,
+        division(129338, "3.29 Fabricação de veículos automotores, reboques e carrocerias", "motor vehicles and trailers") to null,
+        division(129339, "3.30 Fabricação de outros equipamentos de transporte, exceto veículos automotores", "other transport equipment") to null,
+        division(129340, "3.31 Fabricação de móveis", "furniture") to null,
+        division(129341, "3.32 Fabricação de produtos diversos", "other products") to null,
+        Category(544, 129342, "3.33 Manutenção, reparação e instalação de máquinas e equipamentos", "repair and installation of machinery") to since2012,
+    )
+
+    fun use(id: Long, name: String, title: String) = Category(543, id, name, title)
+    val uses = listOf(
+        use(129278, "1 Bens de capital", "capital goods"),
+        use(129283, "2 Bens intermediários", "intermediate goods"),
+        use(129300, "3 Bens de consumo", "consumer goods"),
+        use(129301, "31 Bens de consumo duráveis", "durable consumer goods"),
+        use(129305, "32 Bens de consumo semiduráveis e não duráveis", "semi-durable and non-durable consumer goods"),
+    )
+    // Their seasonally adjusted index is served as "-" throughout.
+    val unadjustedUses = listOf(
+        use(129306, "321 Bens de consumo semiduráveis", "semi-durable consumer goods"),
+        use(129307, "322 Bens de consumo não duráveis", "non-durable consumer goods"),
     )
 
     fun kind(id: Long, name: String, title: String) = Category(11046, id, name, title)
@@ -482,6 +545,7 @@ private fun activity(url: String): List<Table> {
     }
 
     val production = dataset(8888, "Produção Física Industrial, por seções e atividades industriais")
+    val productionByUse = dataset(8887, "Produção Física Industrial, por grandes categorias econômicas")
     val retailData = dataset(8880, "Índice e variação da receita nominal e do volume de vendas no comércio varejista (2022 = 100)")
     val extendedData = dataset(8881, "Índice e variação da receita nominal e do volume de vendas no comércio varejista ampliado (2022 = 100)")
     val servicesData = dataset(5906, "Índice e variação da receita nominal e do volume de serviços (2022 = 100)")
@@ -524,7 +588,7 @@ private fun activity(url: String): List<Table> {
         service(31426, "5. Outros serviços", "other services"),
     )
 
-    /** The volume of each activity, unadjusted and adjusted. */
+    /** One index of each activity, unadjusted and adjusted. */
     fun Table.activities(flow: Flow, activities: List<Pair<Category, LocalDate?>>, unadjustedCode: Int, adjustedCode: Int) =
         activities.forEach { (activity, from) ->
             add(unadjusted(unadjustedCode, flow.indicator, flow.title).copy(from = from), flow.category, activity)
@@ -540,17 +604,25 @@ private fun activity(url: String): List<Table> {
     )
 
     return listOf(
-        monthly(production, 8888, LocalDate.of(2002, 1, 1)) { industries.forEach { category -> industryMeasures.forEach { add(it, category) } } },
+        monthly(production, 8888, LocalDate.of(2002, 1, 1)) {
+            industries.forEach { category -> industryMeasures.forEach { add(it, category) } }
+            divisions.forEach { (category, from) -> industryMeasures.forEach { add(it.copy(from = from), category) } }
+        },
+        monthly(productionByUse, 8887, LocalDate.of(2002, 1, 1)) {
+            uses.forEach { category -> industryMeasures.forEach { add(it, category) } }
+            unadjustedUses.forEach { add(industryMeasures.first(), it) }
+        },
         monthly(production, 8888, LocalDate.of(2002, 1, 1), byState = true) {
             val (raw, smoothed) = industryMeasures
             val general = industries.first()
             (surveyed + unadjustedOnly).forEach { add(raw.copy(from = productionFrom(it.first)), general, state = it) }
             surveyed.forEach { add(smoothed.copy(from = productionFrom(it.first)), general, state = it) }
         },
-        monthly(retailByActivity, 8882, retailFrom) { activities(retail.first(), retailActivities, 7169, 7170) },
+        monthly(retailByActivity, 8882, retailFrom) { retail.forEach { activities(it, retailActivities, 7169, 7170) } },
+        // Nominal revenue of these two is served as "..." in every month.
         monthly(extendedByActivity, 8883, retailFrom) { activities(extended.first(), extendedActivities, 7169, 7170) },
         monthly(servicesByActivity, 8688, servicesFrom) {
-            activities(services.first(), serviceActivities.map { it to null }, 7167, 7168)
+            services.forEach { flow -> activities(flow, serviceActivities.map { it to null }, 7167, 7168) }
         },
         monthly(retailData, 8880, retailFrom) { national(retail, 7169, 7170) },
         monthly(retailData, 8880, retailFrom, byState = true) { states(retail.first(), 7169, 7170) },
@@ -579,6 +651,7 @@ private fun prices(url: String): List<Table> {
         "inpc", "Índice Nacional de Preços ao Consumidor",
         "Consumer price inflation for lower-income households",
     )
+    val inpcWeight = indicator("inpc-weight", "Peso mensal no INPC", "Monthly weight of a group of goods and services in the INPC basket")
     val construction = indicator(
         "construction-cost-per-m2", "Custo médio da construção por metro quadrado (SINAPI)",
         "Average construction cost per square metre in current reais (SINAPI)",
@@ -679,6 +752,23 @@ private fun prices(url: String): List<Table> {
             add(change(68, inpc, "INPC, year-to-date change", Transformation.CHANGE_YEAR_TO_DATE).copy(from = LocalDate.of(1980, 1, 1)))
             add(level(2289, inpc, "INPC, index level", "Número-índice", SidraUnits.index1993))
         },
+        // The same groups for the INPC, also since 2020.
+        monthly(
+            dataset(
+                7063,
+                "INPC - Variação mensal, acumulada no ano, acumulada em 12 meses e peso mensal, para o índice geral, grupos, " +
+                    "subgrupos, itens e subitens de produtos e serviços (a partir de janeiro/2020)",
+            ),
+            7063, LocalDate.of(2020, 1, 1),
+        ) {
+            val measures = listOf(
+                change(44, inpc, "INPC by group, monthly change", Transformation.CHANGE_ON_PREVIOUS_PERIOD),
+                // The first eleven months of the table are served as "...".
+                change(2292, inpc, "INPC by group, 12-month change", Transformation.CHANGE_OVER_12_MONTHS).copy(from = LocalDate.of(2020, 12, 1)),
+                level(45, inpcWeight, "INPC by group, monthly weight", "%", Units.percent),
+            )
+            groups.forEach { group -> measures.forEach { add(it, group) } }
+        },
         monthly(constructionData, 2296, LocalDate.of(1986, 3, 1)) {
             add(cost)
             add(costChange)
@@ -714,6 +804,48 @@ private fun yearly(url: String): List<Table> {
             "Annual GDP at current prices, 2010 reference (GDP of Municipalities)",
         ),
         "Annual GDP at current prices", ALL_EVERY_90_DAYS,
+    )
+
+    // Value added by sector is served as "..." for 2022 and 2023, where GDP and the share of Brazil are there.
+    fun valueAdded(code: Int, id: String, name: String, title: String) = Measure(
+        code, "Mil Reais", SidraUnits.reaisThousand,
+        indicator(id, name, "$title at current prices, 2010 reference (GDP of Municipalities)"), title, ALL_EVERY_90_DAYS,
+    )
+    val valueAddedBySector = listOf(
+        valueAdded(498, "gross-value-added", "Valor adicionado bruto total", "Gross value added"),
+        valueAdded(513, "gross-value-added-agriculture", "Valor adicionado bruto da agropecuária", "Gross value added of agriculture"),
+        valueAdded(517, "gross-value-added-industry", "Valor adicionado bruto da indústria", "Gross value added of industry"),
+        valueAdded(
+            6575, "gross-value-added-private-services",
+            "Valor adicionado bruto dos serviços, exclusive administração, defesa, educação e saúde públicas e seguridade social",
+            "Gross value added of services other than public administration, defence, education, health and social security",
+        ),
+        valueAdded(
+            525, "gross-value-added-public-administration",
+            "Valor adicionado bruto da administração, defesa, educação e saúde públicas e seguridade social",
+            "Gross value added of public administration, defence, education, health and social security",
+        ),
+    )
+    val shareOfBrazil = Measure(
+        496, "%", Units.percent,
+        indicator("gdp-share-of-brazil", "Participação no PIB do Brasil", "Share of a state in the GDP of Brazil, at current prices"),
+        "Share of Brazil's GDP", ALL_EVERY_90_DAYS,
+    )
+
+    // The annual National Accounts. Their GDP is another publication than the regional one of table 5938.
+    fun annual(code: Int, sidraUnit: String, unit: MeasurementUnit, id: String, name: String, title: String, change: Boolean = false) = Measure(
+        code, sidraUnit, unit, indicator(id, name, "$title, from the annual accounts (National Accounts)"), title, ALL_EVERY_90_DAYS,
+        if (change) Transformation.CHANGE_ON_PREVIOUS_PERIOD else Transformation.NONE,
+    )
+    val annualAccounts = listOf(
+        annual(9808, "Milhões de Reais", Units.brlMillion, "gdp-national-accounts-current-prices", "PIB anual a preços correntes", "GDP at current prices"),
+        annual(9810, "%", Units.percent, "gdp-annual-volume-change", "Variação em volume do PIB anual", "GDP, change in volume", change = true),
+        annual(9811, "%", Units.percent, "gdp-annual-deflator-change", "Deflator do PIB, variação anual", "GDP deflator, annual change", change = true),
+        annual(9812, "Reais", SidraUnits.reais, "gdp-per-capita-current-prices", "PIB per capita a preços correntes", "GDP per capita at current prices"),
+        annual(
+            9814, "%", Units.percent, "gdp-per-capita-volume-change", "Variação em volume do PIB per capita", "GDP per capita, change in volume",
+            change = true,
+        ),
     )
 
     fun register(code: Int, sidraUnit: String, unit: MeasurementUnit, id: String, name: String, title: String) = Measure(
@@ -753,8 +885,16 @@ private fun yearly(url: String): List<Table> {
         },
         table(estimates, 6579, LocalDate.of(2001, 1, 1), populationOut) { add(population) },
         table(estimates, 6579, LocalDate.of(2001, 1, 1), populationOut, byState = true) { STATES.forEach { add(population, state = it) } },
-        table(regional, 5938, LocalDate.of(2002, 1, 1), accountsOut) { add(gdp) },
-        table(regional, 5938, LocalDate.of(2002, 1, 1), accountsOut, byState = true) { STATES.forEach { add(gdp, state = it) } },
+        table(regional, 5938, LocalDate.of(2002, 1, 1), accountsOut) { (listOf(gdp) + valueAddedBySector).forEach { add(it) } },
+        table(regional, 5938, LocalDate.of(2002, 1, 1), accountsOut, byState = true) {
+            (listOf(gdp) + valueAddedBySector + shareOfBrazil).forEach { measure -> STATES.forEach { add(measure, state = it) } }
+        },
+        table(
+            dataset(6784, "Produto Interno Bruto, Produto Interno Bruto per capita, População residente e Deflator"),
+            6784, LocalDate.of(1996, 1, 1), after(300, 750),
+        ) {
+            annualAccounts.forEach { add(it) }
+        },
         table(enterprises, 9509, LocalDate.of(2022, 1, 1), registerOut) {
             add(register(706, "Unidades", SidraUnits.count, "local-units", "Número de unidades locais", "Local units"))
             add(

@@ -16,9 +16,9 @@ private const val SIDRA = "https://apisidra.ibge.gov.br/values"
 
 private fun sample(name: String): ByteArray = checkNotNull(object {}.javaClass.getResource("/recorded/$name")) { name }.readBytes()
 
-private val QUARTERLY_TABLES = setOf(4099, 4093, 5436, 4097, 5606, 1846, 1621, 1620, 5932, 2072)
-private val MONTHLY_TABLES = setOf(8888, 8880, 8881, 8882, 8883, 5906, 8688, 3065, 6903, 1737, 7060, 1736, 2296)
-private val YEARLY_TABLES = setOf(6579, 5938, 9509, 9514)
+private val QUARTERLY_TABLES = setOf(4099, 4093, 5436, 4097, 5606, 1846, 1621, 1620, 5932, 2072, 6612, 6613)
+private val MONTHLY_TABLES = setOf(8888, 8880, 8881, 8882, 8883, 5906, 8688, 3065, 6903, 1737, 7060, 1736, 2296, 7063, 8887)
+private val YEARLY_TABLES = setOf(6579, 5938, 6784, 9509, 9514)
 
 /** The configured tables. Samples were recorded on 2026-12-30 from the requests that the tests expect. */
 class IbgeSidraTest {
@@ -55,6 +55,8 @@ class IbgeSidraTest {
                 "ibge-sidra-4099-4118", "ibge-sidra-4093-4096", "ibge-sidra-4093-4097", "ibge-sidra-4093-4088", "ibge-sidra-4093-4090",
                 "ibge-sidra-4093-4092", "ibge-sidra-4093-4723", "ibge-sidra-5436-5935", "ibge-sidra-8880-7169-c11046-56734",
                 "ibge-sidra-8881-7169-c11046-56736", "ibge-sidra-8881-7170-c11046-56736", "ibge-sidra-5906-7167-c11046-56726",
+                "ibge-sidra-5938-498", "ibge-sidra-5938-513", "ibge-sidra-5938-517", "ibge-sidra-5938-6575", "ibge-sidra-5938-525",
+                "ibge-sidra-5938-496",
             ),
             families.keys,
         )
@@ -161,6 +163,32 @@ class IbgeSidraTest {
         )
         assertEquals(27, values.size)
         assertEquals(true, "ibge-sidra-5938-37-uf35 2002-01-01 518878815" in values)
+    }
+
+    @Test
+    fun `reads value added that is not yet available as missing`() {
+        val values = read(
+            "ibge-sidra-5938-513", "2021-01-01", "2022-12-31",
+            "/t/5938/n1/all/v/513/p/2021-2022", "sidra-5938-yearly-n1-value-added.json",
+        )
+        assertEquals(listOf("ibge-sidra-5938-513 2021-01-01 591085000", "ibge-sidra-5938-513 2022-01-01 null"), values)
+    }
+
+    @Test
+    fun `reads industry by use and skips the adjusted index that two categories lack`() {
+        val values = read(
+            "ibge-sidra-8887-12606-c543-129306", "2026-10-01", "2026-10-31",
+            "/t/8887/n1/all/v/12606,12607/p/202610-202610/c543/129306,129278", "sidra-8887-monthly-n1.json",
+            "ibge-sidra-8887-12607-c543-129278",
+        )
+        assertEquals(
+            listOf(
+                "ibge-sidra-8887-12606-c543-129278 2026-10-01 94.60755",
+                "ibge-sidra-8887-12606-c543-129306 2026-10-01 96.80073",
+                "ibge-sidra-8887-12607-c543-129278 2026-10-01 88.02206",
+            ),
+            values.sorted(),
+        )
     }
 
     @Test
