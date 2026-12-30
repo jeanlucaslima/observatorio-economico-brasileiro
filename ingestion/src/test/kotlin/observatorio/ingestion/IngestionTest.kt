@@ -276,6 +276,18 @@ class IngestionTest {
         assertEquals(1, runBlocking { memory.groups("synthetic").size })
     }
 
+    @Test
+    fun `an answer a cache has held is as old as the cache says, and no older`() {
+        clock.set("2025-05-01T12:00:00Z")
+        val made = "Thu, 01 May 2025 00:00:00 GMT"
+        fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to made, "age" to "0", "x-varnish-age" to "600")) }
+        assertContains(ingest().missing.single(), "apart")
+        fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to made, "age" to "0", "x-varnish-age" to "999999999")) }
+        assertContains(ingest().missing.single(), "apart")
+        fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to made, "age" to "0", "x-varnish-age" to "43200")) }
+        assertEquals(emptyList(), ingest().missing)
+    }
+
     // Failure to fetch
 
     @Test

@@ -179,10 +179,17 @@ class Ingestion(
         return Artifact(retrieval, answer.bytes)
     }
 
-    /** A capture dated in the future would make every later one look old, for good. So check against the server. */
+    /**
+     * A capture dated in the future would make every later one look old, for good. So check against the server.
+     *
+     * A cache answers with the `Date` of when the origin made the answer, and says how long it has held it. So the
+     * server's present is that date plus that age. The age is `Age`, or `X-Varnish-Age` where a cache resets
+     * `Age` to zero: www.gov.br served a file twelve hours old that way on 2026-12-30.
+     */
     private fun clockProblem(answer: FetchResult.Answer): String? {
-        val server = answer.headers["date"]?.let(::parseHttpDate) ?: return null
-        val apart = Duration.between(server, now()).abs()
+        val made = answer.headers["date"]?.let(::parseHttpDate) ?: return null
+        val held = CACHE_AGE_HEADERS.mapNotNull { answer.headers[it]?.trim()?.toLongOrNull() }.filter { it in 0..MAX_CACHE_AGE.seconds }.maxOrNull() ?: 0
+        val apart = Duration.between(made.plusSeconds(held), now()).abs()
         return if (apart > CLOCK_TOLERANCE) "This machine's clock and the server's are $apart apart" else null
     }
 
@@ -323,6 +330,10 @@ class Ingestion(
     private companion object {
         /** Wide enough for answers served from a cache. */
         val CLOCK_TOLERANCE: Duration = Duration.ofHours(1)
+        val CACHE_AGE_HEADERS = listOf("age", "x-varnish-age")
+
+        /** An age beyond this is not believed, and counts as none. */
+        val MAX_CACHE_AGE: Duration = Duration.ofDays(30)
 
         /** Runs in which a group may fail for reasons outside its data before it is set aside. */
         const val TRIES_PER_GROUP = 3
