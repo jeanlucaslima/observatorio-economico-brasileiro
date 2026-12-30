@@ -120,6 +120,7 @@ The other services, each in a file of its own in `connectors`:
 | `RmdService` (`TreasuryDebtReport.kt`) | Treasury, the debt report's ZIP of annexes | Composition by index, holders, maturities, average term and life, cost of the federal public debt | 2: the page, then the ZIP |
 | `CtbService` (`TreasuryTaxBurden.kt`) | Treasury, `Base CTB GG.xlsx` | Yearly gross tax burden by level of government, in reais and as a fraction of GDP | 2 |
 | `SiconfiDcaService` (`Siconfi.kt`) | Treasury, SICONFI API | Each state's yearly revenue and expenditure from its declared accounts (DCA) | 1 per state and year: 378. On request only |
+| `SiconfiRgfService` (`SiconfiRgf.kt`) | Treasury, SICONFI API | Each state's debt and executive personnel spending against net current revenue at year end (RGF) | 1 per state and year: 324. On request only |
 | `ReceitaFederal.kt` | Receita Federal, two workbooks | Federal collection by tax, 1994 onwards; and the monthly report's table III | 3 |
 | `Epe.kt` | EPE, one workbook | Electricity consumption and consumers by class and region | 1 |
 | `Ons.kt` | ONS, one CSV per year and measure | Daily load and stored energy by subsystem | 2 per year: 54 |
@@ -134,6 +135,7 @@ Three things here are not as the engine would have them, and each is deliberate:
   names no series, such as the nightly one. SICONFI answers one state and year per request, and a run may make
   500 requests in all. Ingest it by naming its series, a span of years at a time:
   `ops/observatorio.sh ingest <the stn-siconfi-dca series> --from 2020-01-01 --to 2025-12-31`.
+  The same goes for the fiscal management reports, `stn-siconfi-rgf`, which start in 2015.
 - **The MDIC's workbooks are fetched by `ops/acquire-comex.sh`, not by the engine.** `balanca.mdic.gov.br` sends
   its certificate without the intermediate one, which the JDK does not go and fetch. Certificate checks are
   never turned off. The script downloads with `curl`, which does verify, puts the files in the inbox and

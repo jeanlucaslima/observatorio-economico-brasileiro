@@ -63,12 +63,24 @@ internal enum class DcaStatement(val annex: String, val label: String, val colum
     EXPENDITURE("I-D", "committed expenditure", setOf("Anexo I-D" to "Despesas Empenhadas", "DCA-Anexo I-D" to "Despesas Empenhadas")),
 }
 
-/** A line of the accounts. [accounts] has every spelling of it, as code to name. */
+/** One figure of a statement: where it stands, as annex to column, and every spelling of its account, as code to name. */
+internal interface SiconfiLine {
+    val name: String
+    val columns: Set<Pair<String, String>>
+    val accounts: List<Pair<String, String>>
+    val years: IntRange
+
+    fun series(state: String): String
+}
+
+/** A line of the accounts. */
 internal class DcaLine(
-    val slug: String, val statement: DcaStatement, val name: String, val title: String, val accounts: List<Pair<String, String>>,
-    val years: IntRange = FIRST_YEAR..Int.MAX_VALUE,
-) {
-    fun series(state: String) = "stn-siconfi-dca-$slug-uf$state"
+    val slug: String, val statement: DcaStatement, override val name: String, val title: String, override val accounts: List<Pair<String, String>>,
+    override val years: IntRange = FIRST_YEAR..Int.MAX_VALUE,
+) : SiconfiLine {
+    override val columns get() = statement.columns
+
+    override fun series(state: String) = "stn-siconfi-dca-$slug-uf$state"
 }
 
 /** Codes got shorter in 2018, for example from `1.0.0.0.00.00.00` to `1.0.0.0.00.0.0`. The name did not change. */
@@ -163,12 +175,27 @@ internal val DCA_LINES: List<DcaLine> = buildList {
  * Years from [first] on. The calendar says so, and not the coverage, because needs are formed per first day of the coverage:
  * series that start later would have every answer they share with the others fetched twice.
  */
-private data class YearsFrom(val first: Int) : ObservationCalendar {
+internal data class YearsFrom(val first: Int) : ObservationCalendar {
     override fun periods(from: LocalDate, to: LocalDate): CalendarSlice = EveryMonths.YEARLY.periods(maxOf(from, LocalDate.of(first, 1, 1)), to)
 }
 
-/** The yearly accounts of the 26 states and the Federal District, as they declared them to the National Treasury. */
+/** What the 26 states and the Federal District declared to the National Treasury: their yearly accounts, and their fiscal management reports. */
 internal fun siconfi(url: String = "https://apidatalake.tesouro.gov.br/ords/siconfi/tt"): PortfolioPart {
+    val accounts = accounts(url)
+    val reports = fiscalReports(url)
+    return PortfolioPart(
+        sources = accounts.sources,
+        datasets = accounts.datasets + reports.datasets,
+        distributions = accounts.distributions + reports.distributions,
+        indicators = accounts.indicators + reports.indicators,
+        series = accounts.series + reports.series,
+        services = accounts.services + reports.services,
+        // One request per state and year, for each of the two: 378 and 324 for the whole history, of the 500 a run may make.
+        onRequest = true,
+    )
+}
+
+private fun accounts(url: String): PortfolioPart {
     val api = Distribution("stn-siconfi-dca-api", SICONFI_DCA.id, "Siconfi API, endpoint dca", url)
     val all = STATES.flatMap { state -> DCA_LINES.map { state to it } }
     // São Paulo's accounts of 2024 were approved on 2025-04-30. The end of the range, and how often accounts are corrected, are our estimates.
@@ -196,8 +223,6 @@ internal fun siconfi(url: String = "https://apidatalake.tesouro.gov.br/ords/sico
             )
         },
         services = listOf(SiconfiDcaService(SICONFI_DCA, api, descriptors)),
-        // One request per state and year: 378 for the whole history, of the 500 a run may make. Accounts come once a year.
-        onRequest = true,
     )
 }
 
@@ -205,24 +230,45 @@ internal fun siconfi(url: String = "https://apidatalake.tesouro.gov.br/ords/sico
  * One state's accounts of one year per request, with all annexes: about 1,200 to 3,600 rows.
  *
  * - The filter by annex is not used. It would take two requests, and annexes have other names in 2013.
+ * - Nothing in the answer says when the accounts were delivered or whether they were corrected.
+ */
+internal class SiconfiDcaService(dataset: Dataset, distribution: Distribution, series: List<SeriesDescriptor>) :
+    SiconfiService(dataset, distribution, series, "stn-siconfi-dca", DCA_LINES, FIRST_YEAR, "accounts") {
+    override fun path(year: Int, state: String) = "/dca?an_exercicio=$year&id_ente=$state"
+}
+
+/**
+ * One statement of one state in one year per request, for the endpoints of the SICONFI API.
+ *
  * - An answer has at most 5,000 rows and says if there are more. Its links name a host inside the Treasury, so the address of
  *   the next page is made here.
  * - A state that did not declare gets status 200 without rows.
  * - An account counts only if code, name, annex and column are all as we know them.
- * - Nothing in the answer says when the accounts were delivered or whether they were corrected.
  */
-internal class SiconfiDcaService(dataset: Dataset, private val distribution: Distribution, series: List<SeriesDescriptor>) : SourceService {
-    override val interpreter = Interpreter("stn-siconfi-dca", "1")
+internal abstract class SiconfiService(
+    dataset: Dataset, private val distribution: Distribution, series: List<SeriesDescriptor>,
+    private val id: String, private val lines: List<SiconfiLine>, private val firstYear: Int, private val content: String,
+) : SourceService {
+    override val interpreter = Interpreter(id, "1")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
+
+    /** The address of the first page, after that of the API. It ends with the state. */
+    protected abstract fun path(year: Int, state: String): String
+
+    /** Whether a row that says the right year and state is from the statement asked for. */
+    protected open fun isAsked(item: JsonNode): Boolean = true
+
+    /** Null if we know the kind of row, and otherwise what is new about it. */
+    protected open fun oddity(item: JsonNode): String? = null
 
     /** Groups name all series of the state that the year can have, since they come with the answer. Years that none of the needed ones has are left out. */
     override fun plan(need: SyncNeed): List<RequestGroup> {
-        val states = STATES.map { it.first }.associateWith { state -> DCA_LINES.filter { it.series(state) in need.seriesIds } }.filterValues { it.isNotEmpty() }
+        val states = STATES.map { it.first }.associateWith { state -> lines.filter { it.series(state) in need.seriesIds } }.filterValues { it.isNotEmpty() }
         require(states.values.sumOf { it.size } == need.seriesIds.distinct().size) { "Unknown series in ${need.seriesIds}" }
-        return (maxOf(need.from.year, FIRST_YEAR)..need.to.year).flatMap { year ->
+        return (maxOf(need.from.year, firstYear)..need.to.year).flatMap { year ->
             states.filterValues { lines -> lines.any { year in it.years } }.keys.map { state ->
                 RequestGroup(
-                    DCA_LINES.filter { year in it.years }.map { it.series(state) }, LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31),
+                    lines.filter { year in it.years }.map { it.series(state) }, LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31),
                     listOf(request(year, state, 0)),
                 )
             }
@@ -230,26 +276,26 @@ internal class SiconfiDcaService(dataset: Dataset, private val distribution: Dis
     }
 
     override fun followUps(artifact: Artifact): List<SourceRequest> {
-        val page = Page.of(artifact) ?: return emptyList()
+        val page = page(artifact) ?: return emptyList()
         val next = page.offset + page.items.size()
         return if (page.hasMore && page.items.size() > 0 && next < MAX_ROWS) listOf(request(page.year, page.state, next)) else emptyList()
     }
 
     private fun request(year: Int, state: String, offset: Int) =
-        SourceRequest(distribution.id, URI("${distribution.url}/dca?an_exercicio=$year&id_ente=$state${if (offset > 0) "&offset=$offset" else ""}"))
+        SourceRequest(distribution.id, URI("${distribution.url}${path(year, state)}${if (offset > 0) "&offset=$offset" else ""}"))
 
     override fun interpret(artifacts: List<Artifact>): Interpretation {
-        val pages = artifacts.map { Page.of(it) ?: return unusable("stn-siconfi-dca.layout", it, "Not a page of rows") }.sortedBy { it.offset }
+        val pages = artifacts.map { page(it) ?: return unusable("$id.layout", it, "Not a page of rows") }.sortedBy { it.offset }
         val (year, state) = pages.first().let { it.year to it.state }
         var expected = 0
         for ((i, page) in pages.withIndex()) {
             if (page.year != year || page.state != state || page.offset != expected || page.hasMore != (i < pages.lastIndex)) {
-                return unusable("stn-siconfi-dca.pages", page.artifact, "Not all pages of one state and year, in one piece")
+                return unusable("$id.pages", page.artifact, "Not all pages of one state and year, in one piece")
             }
             expected += page.items.size()
             page.items.forEachIndexed { row, item ->
-                if (item.path("exercicio").asText() != "$year" || item.path("cod_ibge").asText() != state || TEXTS.any { !item.path(it).isTextual }) {
-                    return unusable("stn-siconfi-dca.layout", page.artifact, "/items/$row is not an account of $state in $year")
+                if (item.path("exercicio").asText() != "$year" || item.path("cod_ibge").asText() != state || !isAsked(item) || TEXTS.any { !item.path(it).isTextual }) {
+                    return unusable("$id.layout", page.artifact, "/items/$row is not from the $content of $state in $year")
                 }
             }
         }
@@ -260,26 +306,27 @@ internal class SiconfiDcaService(dataset: Dataset, private val distribution: Dis
         if (expected == 0) {
             // Nobody can have declared a year that is not over.
             val early = first.retrieval.retrievedAt.atZone(KNOWLEDGE_ZONE).toLocalDate() <= period.end
-            val finding = problem("stn-siconfi-dca.empty", first, "No accounts of $name ($state) for $year", "/items", period = period.start)
+            val finding = problem("$id.empty", first, "No $content of $name ($state) for $year", "/items", period = period.start)
             return Interpretation(emptyList(), emptyList(), listOf(finding.copy(severity = if (early) Severity.INFO else Severity.WARNING)))
         }
 
         val problems = mutableListOf<Finding>()
         val candidates = mutableListOf<ObservationCandidate>()
         val rows = pages.flatMap { page -> page.items.mapIndexed { i, item -> Row(page.artifact, i, item) } }.groupBy { Triple(it.text("anexo"), it.text("coluna"), it.text("cod_conta")) }
-        for (line in DCA_LINES.filter { year in it.years }) {
+        for (line in lines.filter { year in it.years }) {
             val series = line.series(state)
-            val found = line.statement.columns.flatMap { (annex, column) -> line.accounts.map { it.first }.distinct().flatMap { rows[Triple(annex, column, it)].orEmpty() } }
+            val found = line.columns.flatMap { (annex, column) -> line.accounts.map { it.first }.distinct().flatMap { rows[Triple(annex, column, it)].orEmpty() } }
             val row = found.firstOrNull()
             fun report(rule: String, message: String, at: Row) {
-                problems += problem("stn-siconfi-dca.$rule", at.artifact, "$message: ${at.item.toString().take(300)}", "/items/${at.index}", series, period.start)
+                problems += problem("$id.$rule", at.artifact, "$message: ${at.item.toString().take(300)}", "/items/${at.index}", series, period.start)
             }
             when {
                 row == null -> problems += problem(
-                    "stn-siconfi-dca.missing", first, "No account ${line.accounts.map { it.first }.distinct().joinToString(" or ")} of $name ($state) for $year", "/items", series, period.start,
+                    "$id.missing", first, "No account ${line.accounts.map { it.first }.distinct().joinToString(" or ")} of $name ($state) for $year", "/items", series, period.start,
                 ).copy(severity = Severity.WARNING)
                 found.size > 1 -> report("duplicate", "${found.size} rows for one account", found[1])
                 (row.text("cod_conta") to row.text("conta")) !in line.accounts -> report("renamed", "The code of '${line.name}' has a name we do not know", row)
+                oddity(row.item) != null -> report("unknown", checkNotNull(oddity(row.item)), row)
                 !row.item.path("valor").isNumber -> report("value", "Not a number", row)
                 else -> candidates += ObservationCandidate(
                     series, period, row.item["valor"].decimalValue(), ValueKind.OBSERVED,
@@ -295,28 +342,28 @@ internal class SiconfiDcaService(dataset: Dataset, private val distribution: Dis
         fun text(field: String): String = item[field].asText().trim()
     }
 
-    private class Page(val artifact: Artifact, val year: Int, val state: String, val offset: Int, val hasMore: Boolean, val items: JsonNode) {
-        companion object {
-            /** Null if this is not a whole page of what was asked for. */
-            fun of(artifact: Artifact): Page? {
-                val (year, state, offset) = checkNotNull(ADDRESS.find(artifact.retrieval.requestUrl)) { "Not a request for the accounts of a state" }.destructured
-                val root = try {
-                    exactJson.readTree(artifact.bytes)
-                } catch (_: JsonProcessingException) {
-                    null
-                } ?: return null
-                val start = offset.ifEmpty { "0" }.toInt()
-                val items = root.path("items")
-                if (!items.isArray || !root.path("hasMore").isBoolean || root.path("count").asText() != "${items.size()}" || root.path("offset").asText() != "$start") return null
-                return Page(artifact, year.toInt(), state, start, root["hasMore"].booleanValue(), items)
-            }
-        }
+    private class Page(val artifact: Artifact, val year: Int, val state: String, val offset: Int, val hasMore: Boolean, val items: JsonNode)
+
+    /** Null if this is not a whole page of what was asked for. */
+    private fun page(artifact: Artifact): Page? {
+        val address = artifact.retrieval.requestUrl
+        val (year, state, offset) = checkNotNull(ADDRESS.find(address)) { "Not a request for the $content of a state" }.destructured
+        check(path(year.toInt(), state) in address) { "Not a request for the $content of a state" }
+        val root = try {
+            exactJson.readTree(artifact.bytes)
+        } catch (_: JsonProcessingException) {
+            null
+        } ?: return null
+        val start = offset.ifEmpty { "0" }.toInt()
+        val items = root.path("items")
+        if (!items.isArray || !root.path("hasMore").isBoolean || root.path("count").asText() != "${items.size()}" || root.path("offset").asText() != "$start") return null
+        return Page(artifact, year.toInt(), state, start, root["hasMore"].booleanValue(), items)
     }
 
     private companion object {
-        /** Five pages. The largest answer we saw, Minas Gerais in 2025, had 3,568 rows. */
+        /** Five pages. The largest answer we saw, the accounts of Minas Gerais in 2025, had 3,568 rows. */
         const val MAX_ROWS = 25_000
-        val ADDRESS = Regex("""/dca\?an_exercicio=(\d{4})&id_ente=(\d{2})(?:&offset=(\d+))?$""")
+        val ADDRESS = Regex("""\?an_exercicio=(\d{4})&(?:.*&)?id_ente=(\d{2})(?:&offset=(\d+))?$""")
         val TEXTS = listOf("anexo", "coluna", "cod_conta", "conta")
     }
 }
