@@ -15,6 +15,7 @@ import observatorio.knowledge.Frequency
 import observatorio.knowledge.Indicator
 import observatorio.knowledge.Interpreter
 import observatorio.knowledge.KNOWLEDGE_ZONE
+import observatorio.knowledge.MeasurementUnit
 import observatorio.knowledge.QualityDimension
 import observatorio.knowledge.ReferencePeriod
 import observatorio.knowledge.Series
@@ -96,9 +97,26 @@ internal val COFOG_FUNCTIONS = listOf(
 
 private val GENERAL_GOVERNMENT = CTB_LEVELS.single { it.key == "general-government" }
 
+/**
+ * The levels below the Union, each with a workbook attached to the quarterly publication under this title. The central
+ * government has none: the attachment on the *budgetary* central government is a narrower sector, and is not read.
+ */
+private class Attached(val level: CtbLevel, val file: String, val heading: String)
+
+private val ATTACHED = listOf(
+    Attached(CTB_LEVELS.single { it.key == "state-governments" }, "demonstrativos-governos-estaduais.xlsx", "Governos Estaduais"),
+    Attached(CTB_LEVELS.single { it.key == "municipal-governments" }, "demonstrativos-governos-municipais.xlsx", "Governos Municipais"),
+)
+
+private val ATTACHMENT = Regex("""<a\b[^>]*href="(https://thot-arquivos\.tesouro\.gov\.br/publicacao-anexo/\d+)"[^>]*title="([^"]*)"""", RegexOption.IGNORE_CASE)
+
+private fun attachments(html: String, file: String) = ATTACHMENT.findAll(html).filter { it.groupValues[2].trim() == file }.map { it.groupValues[1] }.toList()
+
 private fun sector(level: CtbLevel) = BRAZIL + Dimension("institutional-sector", "observatorio-sector", level.key, level.label)
 
 private fun gfsSeries(line: GfsLine, level: CtbLevel, quarterly: Boolean = false) = "stn-gfs-${line.key}-${level.key}${if (quarterly) "-quarterly" else ""}"
+
+private fun gfsShareSeries(line: GfsLine, level: CtbLevel) = "${gfsSeries(line, level)}-gdp"
 
 private fun cofogSeries(function: CofogFunction) = "stn-gfs-function-${function.key}-general-government"
 
@@ -109,13 +127,15 @@ private fun sectorText(level: CtbLevel) = when (level.key) {
     else -> "Municipal governments, with the source's estimate for those that did not report"
 } + if (level.key == "general-government") "" else "; transfers to other levels of government not eliminated"
 
-private const val BASIS = "GFSM 2014 as compiled by the National Treasury: revenue on a cash basis except interest (accrued), expenditure on an accrual basis (liquidated). " +
-    "R$ million at current prices. Not the RTN's primary result, not the Banco Central's consolidated public sector, not the federal public debt"
+private const val ACCOUNTING = "GFSM 2014 as compiled by the National Treasury: revenue on a cash basis except interest (accrued), expenditure on an accrual basis (liquidated). "
+private const val NOT_OTHERS = "Not the RTN's primary result, not the Banco Central's consolidated public sector, not the federal public debt"
+private const val BASIS = "${ACCOUNTING}R$ million at current prices. $NOT_OTHERS"
+private const val SHARE_BASIS = "${ACCOUNTING}Yearly share of GDP as the Treasury states it, kept as the fraction the workbook holds (0.25 is 25% of GDP). $NOT_OTHERS"
 
 /** The National Treasury's government finance statistics: the general government and its three levels. */
 internal fun treasuryGeneralGovernment(gfsPage: String = EFGG.url!!, cofogPage: String = COFOG_GG.url!!): PortfolioPart {
     val yearly = CTB_LEVELS.flatMap { level -> gfsLines(level).map { it to level } }
-    val quarterly = gfsLines(GENERAL_GOVERNMENT)
+    val quarterly = (listOf(GENERAL_GOVERNMENT) + ATTACHED.map { it.level }).flatMap { level -> gfsLines(level).map { it to level } }
     // A quarter came out about three months after its end (the second quarter of 2026 on 1 October), a year's functions about
     // a year after. Our estimates. Every publication may restate the whole history.
     fun descriptor(id: String, distribution: Distribution, months: EveryMonths, from: Long, to: Long) = SeriesDescriptor(
@@ -123,12 +143,14 @@ internal fun treasuryGeneralGovernment(gfsPage: String = EFGG.url!!, cofogPage: 
         HistoricalCoverage(LocalDate.of(2010, 1, 1)), RevisionPolicy(RevisionScope.Everything, Duration.ofDays(90)), Duration.ofDays(7),
     )
     val gfsDescriptors = yearly.map { (line, level) -> descriptor(gfsSeries(line, level), EFGG_PUBLICATION, EveryMonths.YEARLY, 80, 180) } +
-        quarterly.map { descriptor(gfsSeries(it, GENERAL_GOVERNMENT, true), EFGG_PUBLICATION, EveryMonths.QUARTERLY, 80, 120) }
+        quarterly.map { (line, level) -> descriptor(gfsSeries(line, level, true), EFGG_PUBLICATION, EveryMonths.QUARTERLY, 80, 120) } +
+        yearly.map { (line, level) -> descriptor(gfsShareSeries(line, level), EFGG_PUBLICATION, EveryMonths.YEARLY, 80, 180) }
     val cofogDescriptors = COFOG_FUNCTIONS.map { descriptor(cofogSeries(it), COFOG_GG_PUBLICATION, EveryMonths.YEARLY, 340, 400) }
 
     fun indicatorId(line: GfsLine, level: CtbLevel) = "gfs-${line.key}-${level.key}"
-    fun series(id: String, level: CtbLevel, name: String, title: String, indicator: String, dataset: Dataset, frequency: Frequency) =
-        Series(id, name, title, indicator, dataset.id, frequency, Transformation.NONE, Units.brlMillion, sector(level))
+    fun shareId(line: GfsLine, level: CtbLevel) = "${indicatorId(line, level)}-gdp"
+    fun series(id: String, level: CtbLevel, name: String, title: String, indicator: String, dataset: Dataset, frequency: Frequency, unit: MeasurementUnit = Units.brlMillion) =
+        Series(id, name, title, indicator, dataset.id, frequency, Transformation.NONE, unit, sector(level))
 
     return PortfolioPart(
         datasets = listOf(EFGG, COFOG_GG),
@@ -137,6 +159,11 @@ internal fun treasuryGeneralGovernment(gfsPage: String = EFGG.url!!, cofogPage: 
             Indicator(
                 indicatorId(line, level), indicatorId(line, level).uppercase().replace('-', '_'), "${line.name} (${level.label}, GFS)", STN.id,
                 "${line.title}. ${sectorText(level)}. $BASIS",
+            )
+        } + yearly.map { (line, level) ->
+            Indicator(
+                shareId(line, level), shareId(line, level).uppercase().replace('-', '_'), "${line.name}/PIB (${level.label}, GFS)", STN.id,
+                "${line.title}, as a share of GDP. ${sectorText(level)}. $SHARE_BASIS",
             )
         } + COFOG_FUNCTIONS.map {
             Indicator(
@@ -148,8 +175,11 @@ internal fun treasuryGeneralGovernment(gfsPage: String = EFGG.url!!, cofogPage: 
         },
         series = yearly.map { (line, level) ->
             series(gfsSeries(line, level), level, line.key, "${line.title}, ${level.title}, yearly", indicatorId(line, level), EFGG, Frequency.YEARLY)
-        } + quarterly.map {
-            series(gfsSeries(it, GENERAL_GOVERNMENT, true), GENERAL_GOVERNMENT, it.key, "${it.title}, general government, quarterly", indicatorId(it, GENERAL_GOVERNMENT), EFGG, Frequency.QUARTERLY)
+        } + quarterly.map { (line, level) ->
+            val of = if (level == GENERAL_GOVERNMENT) "general government" else level.title
+            series(gfsSeries(line, level, true), level, line.key, "${line.title}, $of, quarterly", indicatorId(line, level), EFGG, Frequency.QUARTERLY)
+        } + yearly.map { (line, level) ->
+            series(gfsShareSeries(line, level), level, line.key, "${line.title}, ${level.title}, share of GDP, yearly", shareId(line, level), EFGG, Frequency.YEARLY, FRACTION_OF_GDP)
         } + COFOG_FUNCTIONS.map {
             series(cofogSeries(it), GENERAL_GOVERNMENT, it.key, "General government expenditure on ${it.title}, yearly", "gfs-function-${it.key}-general-government", COFOG_GG, Frequency.YEARLY)
         },
@@ -172,13 +202,26 @@ internal abstract class TreasuryPublicationService(dataset: Dataset, private val
 
     override fun followUps(artifact: Artifact): List<SourceRequest> {
         if (isWorkbook(artifact)) return emptyList()
-        return links(artifact.text()).distinct().singleOrNull()?.let { listOf(SourceRequest(distribution.id, URI(it))) }.orEmpty()
+        val html = artifact.text()
+        val main = links(html).distinct().singleOrNull() ?: return emptyList()
+        return listOf(SourceRequest(distribution.id, URI(main))) + others(html)
     }
 
+    /** What else the page links that is read along with the main workbook. */
+    protected open fun others(html: String): List<SourceRequest> = emptyList()
+
+    protected fun optional(url: String) = SourceRequest(distribution.id, URI(url), required = false)
+
     override fun interpret(artifacts: List<Artifact>): Interpretation {
-        val artifact = artifacts.singleOrNull(::isWorkbook) ?: return artifacts.first().let {
-            Interpretation(emptyList(), emptyList(), listOf(problem("${interpreter.serviceId}.workbook", it, "Expected one workbook linked from the page")))
-        }
+        val artifact = artifacts.singleOrNull(::isWorkbook) ?: return noWorkbook(artifacts.first(), "Expected one workbook linked from the page")
+        return interpret(artifact) { read(it) }
+    }
+
+    protected fun noWorkbook(artifact: Artifact, message: String) =
+        Interpretation(emptyList(), emptyList(), listOf(problem("${interpreter.serviceId}.workbook", artifact, message)))
+
+    /** What [read] takes from one workbook. A workbook that is not as expected gives nothing, whatever the others give. */
+    protected fun interpret(artifact: Artifact, read: Reading.(Workbook) -> Unit): Interpretation {
         val reading = Reading(artifact)
         return try {
             reading.read(Xlsx.read(artifact.bytes))
@@ -206,10 +249,10 @@ internal abstract class TreasuryPublicationService(dataset: Dataset, private val
         fun unusable(message: String) = Interpretation(emptyList(), emptyList(), listOf(problem("${interpreter.serviceId}.layout", artifact, message)))
 
         /** The sheet, if its title, unit and corner heading are the expected ones. */
-        fun sheet(workbook: Workbook, name: String, title: List<String>, corner: String): Sheet {
+        fun sheet(workbook: Workbook, name: String, title: List<String>, corner: String, unit: String = UNIT): Sheet {
             val sheet = workbook.sheet(name) ?: throw UnknownLayout("No sheet '$name'")
             val heading = listOf(sheet.label(1, 1), sheet.label(2, 1), sheet.label(4, 1))
-            if (title.any { it !in heading[0].orEmpty() } || heading[1] != UNIT || heading[2] != corner) throw UnknownLayout("$name is not the expected table: $heading")
+            if (title.any { it !in heading[0].orEmpty() } || heading[1] != unit || heading[2] != corner) throw UnknownLayout("$name is not the expected table: $heading")
             return sheet
         }
 
@@ -239,8 +282,8 @@ internal abstract class TreasuryPublicationService(dataset: Dataset, private val
         }
 
         /** Says that a sum the table states about itself does not hold, within the rounding of its stored values. */
-        fun identity(sheet: Sheet, what: String, total: BigDecimal?, parts: List<BigDecimal?>, period: LocalDate) {
-            if (total == null || null in parts || (parts.sumOf { it!! } - total).abs() <= TOLERANCE) return
+        fun identity(sheet: Sheet, what: String, total: BigDecimal?, parts: List<BigDecimal?>, period: LocalDate, tolerance: BigDecimal = TOLERANCE) {
+            if (total == null || null in parts || (parts.sumOf { it!! } - total).abs() <= tolerance) return
             problems += Finding(
                 "${interpreter.serviceId}.identity", QualityDimension.CONSISTENCY, Severity.WARNING, artifact.retrieval.datasetId, "$what does not hold", null, period,
                 listOf(ArtifactPointer(artifact.retrieval.id, sheet.name)),
@@ -275,71 +318,111 @@ internal abstract class TreasuryPublicationService(dataset: Dataset, private val
 }
 
 /**
- * The workbook of the quarterly publication. Two sheets are read, both in R$ million at current prices:
+ * The workbooks of the quarterly publication. Of the main one, three sheets are read:
  *
- * - `2.1`, yearly: eight columns per year, of which the central government (consolidated), the states, the municipalities
- *   and the general government are read.
- * - `1.2`, quarterly: the consolidated general government, one column per quarter from 2010.
+ * - `2.1`, yearly, in R$ million at current prices: eight columns per year, of which the central government
+ *   (consolidated), the states, the municipalities and the general government are read.
+ * - `2.1.a`, the same table as shares of GDP, stored as fractions. It must have the same years.
+ * - `1.2`, quarterly, in R$ million: the consolidated general government, one column per quarter from 2010.
+ *
+ * Of each of the two attached to it, on the states and on the municipalities, sheet `1.1` is read: the same statement
+ * by quarter, in R$ million. Each workbook is told by the address the page gives it, and is read on its own.
  */
 internal class GfsService(dataset: Dataset, distribution: Distribution, series: List<SeriesDescriptor>, page: URI) : TreasuryPublicationService(dataset, distribution, series, page) {
-    override val interpreter = Interpreter("stn-gfs", "1")
+    override val interpreter = Interpreter("stn-gfs", "2")
 
     /** The page's download button. Its attachments are addressed otherwise. */
     override fun links(html: String) = LINK.findAll(html).map { it.groupValues[1] }.toList()
 
-    override fun Reading.read(workbook: Workbook) {
-        yearly(sheet(workbook, "2.1", listOf("Demonstrativo de Operações do Governo Geral por esfera de governo", "Anual"), CORNER))
-        quarterly(sheet(workbook, "1.2", listOf("Demonstrativo de Operações do Governo Geral", "Trimestral"), CORNER))
+    override fun others(html: String) = ATTACHED.mapNotNull { attachments(html, it.file).distinct().singleOrNull()?.let(::optional) }
+
+    override fun interpret(artifacts: List<Artifact>): Interpretation {
+        val (books, pages) = artifacts.partition(::isWorkbook)
+        val page = pages.firstOrNull() ?: return noWorkbook(artifacts.first(), "Expected the publication's page")
+        val html = page.text()
+        fun book(links: List<String>) = links.distinct().singleOrNull()?.let { url -> books.singleOrNull { it.retrieval.requestUrl == url } }
+        val main = book(links(html)) ?: return noWorkbook(page, "Expected one workbook linked from the page")
+        val readings = listOf(interpret(main) { read(it) }) + ATTACHED.map { attached ->
+            val workbook = book(attachments(html, attached.file))
+                ?: return@map noWorkbook(page, "Expected one attachment '${attached.file}' linked from the page, and its workbook")
+            interpret(workbook) { subnational(it, attached) }
+        }
+        return Interpretation(readings.flatMap { it.candidates }, readings.flatMap { it.covers }, readings.flatMap { it.problems })
     }
 
-    private fun Reading.yearly(sheet: Sheet) {
+    override fun Reading.read(workbook: Workbook) {
+        val amounts = sheet(workbook, "2.1", listOf("Demonstrativo de Operações do Governo Geral por esfera de governo", "Anual"), CORNER)
+        val shares = sheet(workbook, "2.1.a", listOf("Demonstrativo de Operações do Governo Geral por esfera de governo", "Anual"), CORNER, SHARE_UNIT)
+        val years = years(amounts)
+        years(shares).let { if (it != years) throw UnknownLayout("2.1.a has the years $it and 2.1 has $years") }
+        yearly(amounts, years, "", TOLERANCE, ::gfsSeries)
+        yearly(shares, years, " (share of GDP)", SHARE_TOLERANCE, ::gfsShareSeries)
+        val sheet = sheet(workbook, "1.2", listOf("Demonstrativo de Operações do Governo Geral", "Trimestral"), CORNER)
+        quarterly(sheet, GENERAL_GOVERNMENT)
+    }
+
+    private fun Reading.subnational(workbook: Workbook, attached: Attached) {
+        val title = listOf("Demonstrativo de Operações dos ${attached.heading}", "Trimestral")
+        quarterly(sheet(workbook, "1.1", title, "Resultado de Operações - ${attached.heading}"), attached.level)
+    }
+
+    /** The years of a yearly sheet by sector, if its blocks are laid out as expected. */
+    private fun Reading.years(sheet: Sheet): List<Int> {
         val starts = sheet.row(4)?.cells.orEmpty().filter { it.column > 2 }
-        val years = starts.map { year(it) ?: throw UnknownLayout("2.1!${it.ref} is not a year") }
+        val years = starts.map { year(it) ?: throw UnknownLayout("${sheet.name}!${it.ref} is not a year") }
         if (starts.isEmpty() || starts.withIndex().any { (i, cell) -> cell.column != FIRST_COLUMN + i * BLOCK || years[i] != years[0] + i }) {
-            throw UnknownLayout("Row 4 of 2.1 is not a year every $BLOCK columns: $years")
+            throw UnknownLayout("Row 4 of ${sheet.name} is not a year every $BLOCK columns: $years")
         }
         for (cell in starts) {
             val at = cell.column
             val found = BLOCK_LABELS.map { (row, offset, _) -> sheet.label(row, at + offset) }
-            if (found != BLOCK_LABELS.map { it.third }) throw UnknownLayout("The sectors of the year at 2.1!${cell.ref} are not the expected ones: $found")
+            if (found != BLOCK_LABELS.map { it.third }) throw UnknownLayout("The sectors of the year at ${sheet.name}!${cell.ref} are not the expected ones: $found")
         }
         if (sheet.rows.any { row -> row.index > 6 && row.cells.any { it is Cell.Number && it.column >= FIRST_COLUMN + years.size * BLOCK } }) {
-            throw UnknownLayout("Values right of the last year of 2.1")
+            throw UnknownLayout("Values right of the last year of ${sheet.name}")
         }
+        return years
+    }
+
+    private fun Reading.yearly(sheet: Sheet, years: List<Int>, what: String, tolerance: BigDecimal, series: (GfsLine, CtbLevel) -> String) {
         for (level in CTB_LEVELS) {
             val periods = years.indices.associate { FIRST_COLUMN + it * BLOCK + OFFSETS.getValue(level.key) to yearPeriod(years[it]) }
-            statement(sheet, level, periods) { gfsSeries(it, level) }
+            statement(sheet, level, periods, what, tolerance) { series(it, level) }
         }
     }
 
-    private fun Reading.quarterly(sheet: Sheet) {
+    private fun Reading.quarterly(sheet: Sheet, level: CtbLevel) {
         val periods = sheet.row(4)?.cells.orEmpty().filter { it.column > 2 }.mapIndexed { i, cell ->
             val year = 2010 + i / 4
             val expected = "$year-${QUARTERS[i % 4]}"
-            if (cell.column != 3 + i || (cell as? Cell.Text)?.value?.trim() != expected) throw UnknownLayout("1.2!${cell.ref} is not the quarter $expected")
+            if (cell.column != 3 + i || (cell as? Cell.Text)?.value?.trim() != expected) throw UnknownLayout("${sheet.name}!${cell.ref} is not the quarter $expected")
             val start = LocalDate.of(year, 1 + i % 4 * 3, 1)
             cell.column to ReferencePeriod(start, start.plusMonths(3).minusDays(1))
         }.toMap()
-        if (periods.isEmpty()) throw UnknownLayout("No quarters in row 4 of 1.2")
-        if (sheet.rows.any { row -> row.index > 4 && row.cells.any { it is Cell.Number && it.column > 2 && it.column !in periods } }) throw UnknownLayout("Values outside the quarters of 1.2")
-        statement(sheet, GENERAL_GOVERNMENT, periods) { gfsSeries(it, GENERAL_GOVERNMENT, true) }
+        if (periods.isEmpty()) throw UnknownLayout("No quarters in row 4 of ${sheet.name}")
+        if (sheet.rows.any { row -> row.index > 4 && row.cells.any { it is Cell.Number && it.column > 2 && it.column !in periods } }) throw UnknownLayout("Values outside the quarters of ${sheet.name}")
+        statement(sheet, level, periods, "", TOLERANCE) { gfsSeries(it, level, true) }
     }
 
     /** The lines of one sector, then the statement's own identities as a check that they were read for what they are. */
-    private fun Reading.statement(sheet: Sheet, level: CtbLevel, periods: Map<Int, ReferencePeriod>, series: (GfsLine) -> String) {
+    private fun Reading.statement(sheet: Sheet, level: CtbLevel, periods: Map<Int, ReferencePeriod>, what: String, tolerance: BigDecimal, series: (GfsLine) -> String) {
         val rows = gfsLines(level).associate { it.key to row(sheet, it.code, it.label) }
         val read = gfsLines(level).associate { it.key to values(sheet, rows.getValue(it.key), series(it), periods) }
         for ((column, period) in periods) {
             fun v(key: String) = read.getValue(key)[column]
-            val at = "in ${level.title} for ${period.start}"
-            identity(sheet, "Expenditure = expense + net investment $at", v("expenditure"), listOf(v("expense"), v("net-investment")), period.start)
-            identity(sheet, "Revenue = expenditure + net lending $at", v("revenue"), listOf(v("expenditure"), v("net-lending")), period.start)
-            identity(sheet, "Revenue = expense + net operating balance $at", v("revenue"), listOf(v("expense"), v("net-operating-balance")), period.start)
+            val at = "in ${level.title} for ${period.start}$what"
+            identity(sheet, "Expenditure = expense + net investment $at", v("expenditure"), listOf(v("expense"), v("net-investment")), period.start, tolerance)
+            identity(sheet, "Revenue = expenditure + net lending $at", v("revenue"), listOf(v("expenditure"), v("net-lending")), period.start, tolerance)
+            identity(sheet, "Revenue = expense + net operating balance $at", v("revenue"), listOf(v("expense"), v("net-operating-balance")), period.start, tolerance)
         }
     }
 
     private companion object {
         const val CORNER = "Resultado de Operações - Governo Geral"
+        const val SHARE_UNIT = "Valores em % do PIB"
+
+        /** In fractions of GDP. */
+        val SHARE_TOLERANCE = BigDecimal("0.000000001")
         const val FIRST_COLUMN = 3
         const val BLOCK = 8
         val QUARTERS = listOf("I", "II", "III", "IV")
@@ -358,7 +441,7 @@ internal class GfsService(dataset: Dataset, distribution: Distribution, series: 
 internal class CofogService(dataset: Dataset, distribution: Distribution, series: List<SeriesDescriptor>, page: URI) : TreasuryPublicationService(dataset, distribution, series, page) {
     override val interpreter = Interpreter("stn-cofog-gg", "1")
 
-    override fun links(html: String) = ATTACHMENT.findAll(html).filter { it.groupValues[2].trim() == FILE }.map { it.groupValues[1] }.toList()
+    override fun links(html: String) = attachments(html, FILE)
 
     override fun Reading.read(workbook: Workbook) {
         val sheet = sheet(workbook, "1.5", listOf("Despesa por função de governo", "Governo Geral - Brasil - Anual"), "Governo Geral")
@@ -378,6 +461,5 @@ internal class CofogService(dataset: Dataset, distribution: Distribution, series
 
     private companion object {
         const val FILE = "COFOG GG.xlsx"
-        val ATTACHMENT = Regex("""<a\b[^>]*href="(https://thot-arquivos\.tesouro\.gov\.br/publicacao-anexo/\d+)"[^>]*title="([^"]*)"""", RegexOption.IGNORE_CASE)
     }
 }

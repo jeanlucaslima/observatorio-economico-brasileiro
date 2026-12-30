@@ -12,10 +12,14 @@ import observatorio.source.SourceServiceContract
 import observatorio.source.SyncNeed
 
 private const val GFS_FILE = "https://thot-arquivos.tesouro.gov.br/publicacao/40185"
+private const val STATES_FILE = "https://thot-arquivos.tesouro.gov.br/publicacao-anexo/29360"
+private const val MUNICIPAL_FILE = "https://thot-arquivos.tesouro.gov.br/publicacao-anexo/29361"
 private const val COFOG_FILE = "https://thot-arquivos.tesouro.gov.br/publicacao-anexo/27169"
 
 private const val GFS_PAGE = """<a target="_blank" class="download" href="$GFS_FILE"><i></i>Download</a>
-<a href="https://thot-arquivos.tesouro.gov.br/publicacao-anexo/29359" title="demonstrativos-governo-central-orcamentario.xlsx">x</a>"""
+<a href="https://thot-arquivos.tesouro.gov.br/publicacao-anexo/29359" title="demonstrativos-governo-central-orcamentario.xlsx">x</a>
+<a href="$STATES_FILE" title="demonstrativos-governos-estaduais.xlsx">x</a><a class="t" href="$STATES_FILE" title="demonstrativos-governos-estaduais.xlsx">x</a>
+<a href="$MUNICIPAL_FILE" title="demonstrativos-governos-municipais.xlsx">x</a>"""
 
 private const val COFOG_PAGE = """<a class="download" href="https://thot-arquivos.tesouro.gov.br/publicacao/53401">Download</a>
 <a href="$COFOG_FILE" title="COFOG GG.xlsx">COFOG GG.xlsx</a><a class="t" href="$COFOG_FILE" title="COFOG GG.xlsx"><i></i></a>"""
@@ -43,23 +47,39 @@ private fun statement(first: Int, columns: List<Int>, label: (GfsLine) -> String
 private fun gfsWorkbook(
     years: List<Int> = listOf(2024, 2025), quarters: List<String> = listOf("2010-I", "2010-II"), unit: String = "R\$ Milhões - Valores Correntes ",
     states: String = "Governos Estaduais 3/", label: (GfsLine) -> String = { it.label }, values: Map<String, String> = SYNTHETIC,
+    shareUnit: String = "Valores em % do PIB", shareYears: List<Int> = years, shareStates: String = states,
 ): ByteArray {
     fun head(title: String) = row(1, text("A1", title)) + row(2, text("A2", unit))
     val corner = text("A4", "Resultado de Operações - Governo Geral 1/")
     val starts = years.indices.map { 3 + it * 8 }
-    val yearly = head("Tabela 2.1. Demonstrativo de Operações do Governo Geral por esfera de governo - Brasil - Anual") +
+    fun bySector(head: String, years: List<Int>, states: String, value: (GfsLine) -> String) = head +
         row(4, corner, *years.mapIndexed { i, year -> number("${column(starts[i])}4", year.toString()) }.toTypedArray()) +
         row(5, *starts.flatMap { at ->
             listOf(0 to "Governo Central", 4 to states, 5 to "Governos Municipais 4/", 6 to "Coluna de Consolidação 2/", 7 to "Governo Geral 5/")
                 .map { (offset, name) -> text("${column(at + offset)}5", name) }
         }.toTypedArray()) +
         row(6, *starts.map { text("${column(it + 3)}6", "Governo Central") }.toTypedArray()) +
-        statement(7, starts.flatMap { at -> (0..7).map { at + it } }, label) { values.getValue(it.key) }
+        statement(7, starts.flatMap { at -> (0..7).map { at + it } }, label, value)
+    val yearly = bySector(head("Tabela 2.1. Demonstrativo de Operações do Governo Geral por esfera de governo - Brasil - Anual"), years, states) { values.getValue(it.key) }
+    // The same synthetic amounts over a GDP of 1000.
+    val shares = bySector(
+        row(1, text("A1", "Tabela 2.1.a. Demonstrativo de Operações do Governo Geral por esfera de governo - Brasil - Anual")) + row(2, text("A2", shareUnit)),
+        shareYears, shareStates,
+    ) { line -> values.getValue(line.key).let { if (it == "n.d.") it else it.toBigDecimal().movePointLeft(3).toPlainString() } }
     val columns = quarters.indices.map { 3 + it }
     val quarterly = head("Tabela 1.2. Demonstrativo de Operações do Governo Geral - Brasil - Série Histórica - Trimestral") +
         row(4, corner, *quarters.mapIndexed { i, quarter -> text("${column(columns[i])}4", quarter) }.toTypedArray()) +
         statement(5, columns, label) { values.getValue(it.key) }
-    return sheetsWorkbook(mapOf("2.1" to yearly, "1.2" to quarterly))
+    return sheetsWorkbook(mapOf("2.1" to yearly, "2.1.a" to shares, "1.2" to quarterly))
+}
+
+private fun levelWorkbook(heading: String, quarters: List<String> = listOf("2010-I", "2010-II"), values: Map<String, String> = SYNTHETIC): ByteArray {
+    val columns = quarters.indices.map { 3 + it }
+    val rows = row(1, text("A1", "Tabela 1.1. Demonstrativo de Operações dos $heading - Brasil - Série Histórica - Trimestral")) +
+        row(2, text("A2", "R\$ Milhões - Valores Correntes ")) +
+        row(4, text("A4", "Resultado de Operações - $heading 1/"), *quarters.mapIndexed { i, quarter -> text("${column(columns[i])}4", quarter) }.toTypedArray()) +
+        statement(5, columns, { it.label }) { values.getValue(it.key) }
+    return sheetWorkbook("1.1", rows)
 }
 
 private fun cofogWorkbook(total: String = "55", years: List<Int> = listOf(2010, 2011), sector: String = "Governo Geral 2/"): ByteArray {
@@ -83,22 +103,33 @@ class GfsServiceTest : SourceServiceContract() {
     override val retrievedAt: Instant = Instant.parse("2026-12-30T05:00:00Z")
     private var book = gfsWorkbook()
     private var page = GFS_PAGE
+    private var states = levelWorkbook("Governos Estaduais")
+    private var municipal = levelWorkbook("Governos Municipais")
 
-    override fun answer(request: SourceRequest) = if (request.uri.toString() == GFS_FILE) book else page.toByteArray()
+    override fun answer(request: SourceRequest) = when (request.uri.toString()) {
+        GFS_FILE -> book
+        STATES_FILE -> states
+        MUNICIPAL_FILE -> municipal
+        else -> page.toByteArray()
+    }
 
     private fun read() = service.interpret(fetch(service.plan(need).single()))
 
     @Test
-    fun `reads the yearly statement by sector and the quarterly one consolidated`() {
+    fun `reads the yearly statement by sector, its shares of GDP and the quarterly ones`() {
         val result = read()
         assertEquals(emptyList(), result.problems)
-        // Two years of four sectors, without the consolidated transfers, and two quarters.
-        assertEquals(2 * (4 * 15 - 1) + 2 * 14, result.candidates.size)
+        // Two years of four sectors, without the consolidated transfers, in reais and over GDP, and two quarters of three.
+        assertEquals(2 * 2 * (4 * 15 - 1) + 2 * (14 + 2 * 15), result.candidates.size)
         fun value(series: String, start: String) = result.candidates.single { it.seriesId == series && it.period.start.toString() == start }
         // 2025's block starts at column K: central government at N, states O, municipalities P, general government R.
         assertEquals("2.1!N7", value("stn-gfs-revenue-central-government", "2025-01-01").evidence.single().locator)
         assertEquals("2.1!O7", value("stn-gfs-revenue-state-governments", "2025-01-01").evidence.single().locator)
         assertEquals("2.1!R7", value("stn-gfs-revenue-general-government", "2025-01-01").evidence.single().locator)
+        val share = value("stn-gfs-revenue-general-government-gdp", "2025-01-01")
+        assertEquals("0.100" to "2.1.a!R7", share.value!!.toPlainString() to share.evidence.single().locator)
+        val municipalQuarter = value("stn-gfs-transfers-municipal-governments-quarterly", "2010-04-01")
+        assertEquals("1.1!D8", municipalQuarter.evidence.single().locator)
         val quarter = value("stn-gfs-primary-net-lending-general-government-quarterly", "2010-04-01")
         assertEquals("-5.5" to "1.2!D18", quarter.value!!.toPlainString() to quarter.evidence.single().locator)
         assertEquals(LocalDate.parse("2010-06-30"), quarter.period.end)
@@ -110,17 +141,38 @@ class GfsServiceTest : SourceServiceContract() {
         listOf(
             gfsWorkbook(unit = "Valores em % do PIB"), gfsWorkbook(states = "Governos Regionais"), gfsWorkbook(years = listOf(2023, 2025)),
             gfsWorkbook(quarters = listOf("2010-I", "2010-III")), gfsWorkbook(label = { if (it.key == "expense") "Despesa" else it.label }),
+            gfsWorkbook(shareUnit = "R\$ Milhões - Valores Correntes"), gfsWorkbook(shareYears = listOf(2023, 2024)),
+            gfsWorkbook(shareStates = "Governos Regionais"),
         ).forEach {
             book = it
             val result = read()
-            assertEquals(0 to 0, result.candidates.size to result.covers.size)
+            // The attachments are read all the same.
+            assertEquals(2 * 2 * 15, result.candidates.size)
+            assertEquals(true, result.candidates.all { c -> c.evidence.single().locator!!.startsWith("1.1!") })
             assertEquals(Severity.ERROR to "stn-gfs.layout", result.problems.single().let { it.severity to it.ruleId })
         }
     }
 
     @Test
+    fun `an attachment of another level or not linked is reported and the rest is read`() {
+        states = levelWorkbook("Governos Municipais")
+        val other = read()
+        assertEquals("stn-gfs.layout", other.problems.single().ruleId)
+        assertEquals(0, other.candidates.count { it.seriesId.endsWith("state-governments-quarterly") })
+        assertEquals(30, other.candidates.count { it.seriesId.endsWith("municipal-governments-quarterly") })
+        states = levelWorkbook("Governos Estaduais")
+        page = GFS_PAGE.replace("governos-municipais", "outro")
+        val missing = read()
+        assertEquals("stn-gfs.workbook", missing.problems.single().ruleId)
+        assertEquals(0, missing.candidates.count { it.seriesId.endsWith("municipal-governments-quarterly") })
+        assertEquals(30, missing.candidates.count { it.seriesId.endsWith("state-governments-quarterly") })
+    }
+
+    @Test
     fun `a value the source says it does not have is no value, and a broken identity is reported`() {
         book = gfsWorkbook(values = SYNTHETIC + ("goods-services" to "n.d."))
+        states = levelWorkbook("Governos Estaduais", values = SYNTHETIC + ("goods-services" to "n.d."))
+        municipal = levelWorkbook("Governos Municipais", values = SYNTHETIC + ("goods-services" to "n.d."))
         val without = read()
         assertEquals(emptyList(), without.problems)
         assertEquals(0, without.candidates.count { "goods-services" in it.seriesId })
