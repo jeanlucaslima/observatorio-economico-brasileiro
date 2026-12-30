@@ -1,0 +1,168 @@
+package observatorio.connectors
+
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import observatorio.knowledge.Dimension
+import observatorio.knowledge.Frequency
+import observatorio.knowledge.Retrieval
+import observatorio.source.Artifact
+import observatorio.source.EveryMonths
+import observatorio.source.NeedReason
+import observatorio.source.SyncNeed
+
+private const val SIDRA = "https://apisidra.ibge.gov.br/values"
+
+private fun sample(name: String): ByteArray = checkNotNull(object {}.javaClass.getResource("/recorded/$name")) { name }.readBytes()
+
+private val QUARTERLY_TABLES = setOf(4099, 4093, 5436, 1846, 1621, 1620, 5932)
+private val MONTHLY_TABLES = setOf(8888, 8880, 8881, 5906, 1737, 7060, 1736, 2296)
+private val YEARLY_TABLES = setOf(6579, 5938, 9509)
+
+/** The configured tables. Samples were recorded on 2026-12-30 from the requests that the tests expect. */
+class IbgeSidraTest {
+    private val portfolio = Portfolio()
+    private val service = portfolio.services.filterIsInstance<SidraService>().single()
+    private val series = portfolio.series.filter { it.datasetId.startsWith("ibge-sidra-") }
+    private val descriptors = service.datasets.flatMap { it.series }
+
+    @Test
+    fun `every series is described once, placed, and on the calendar of its table`() {
+        assertEquals(series.map { it.id }.distinct(), series.map { it.id })
+        assertEquals(series.map { it.id }.sorted(), descriptors.map { it.seriesId }.sorted())
+        series.forEach {
+            assertEquals(1, it.dimensions.count { d -> d.dimension == Dimension.GEOGRAPHY }, it.id)
+            val (frequency, calendar) = when (val table = it.datasetId.removePrefix("ibge-sidra-").toInt()) {
+                in MONTHLY_TABLES -> Frequency.MONTHLY to EveryMonths.MONTHLY
+                in QUARTERLY_TABLES -> Frequency.QUARTERLY to EveryMonths.QUARTERLY
+                in YEARLY_TABLES -> Frequency.YEARLY to EveryMonths.YEARLY
+                else -> error("Unexpected table $table")
+            }
+            assertEquals(frequency, it.frequency, it.id)
+            assertEquals(calendar, descriptors.single { d -> d.seriesId == it.id }.calendar, it.id)
+        }
+    }
+
+    @Test
+    fun `state series come for all 27 states`() {
+        val families = series.filter { "-uf" in it.id }.groupBy { it.id.substringBefore("-uf") }
+        assertEquals(
+            setOf(
+                "ibge-sidra-4099-4099", "ibge-sidra-4093-12466", "ibge-sidra-5436-5933", "ibge-sidra-8880-7170-c11046-56734",
+                "ibge-sidra-5906-7168-c11046-56726", "ibge-sidra-6579-9324", "ibge-sidra-5938-37",
+            ),
+            families.keys,
+        )
+        families.forEach { (family, members) ->
+            val codes = members.map { it.dimensions.single { d -> d.dimension == Dimension.GEOGRAPHY }.code }
+            assertEquals(SidraTable.STATES, codes.toSet(), family)
+            assertEquals(27, members.size, family)
+        }
+    }
+
+    @Test
+    fun `plans every series over its whole coverage`() {
+        descriptors.groupBy { it.distributionId }.forEach { (distribution, described) ->
+            val dataset = portfolio.distributions.single { it.id == distribution }.datasetId
+            val need = SyncNeed(
+                dataset, distribution, described.map { it.seriesId }, described.minOf { it.coverage.from },
+                LocalDate.parse("2026-12-31"), setOf(NeedReason.REQUESTED),
+            )
+            assertEquals(need.seriesIds.toSet(), service.plan(need).flatMap { it.seriesIds }.toSet())
+        }
+    }
+
+    /** Plans [id] from [from] to [to], expects [path] and reads [file] as its answer. */
+    private fun read(id: String, from: String, to: String, path: String, file: String): List<String> {
+        val descriptor = descriptors.single { it.seriesId == id }
+        val dataset = series.single { it.id == id }.datasetId
+        val need = SyncNeed(dataset, descriptor.distributionId, listOf(id), LocalDate.parse(from), LocalDate.parse(to), setOf(NeedReason.REQUESTED))
+        val url = service.plan(need).single().requests.single().uri.toString()
+        assertEquals("$SIDRA$path", url)
+        val retrieval = Retrieval("r", dataset, descriptor.distributionId, Instant.parse("2026-12-30T12:00:00Z"), url, "h", httpStatus = 200)
+        val result = service.interpret(listOf(Artifact(retrieval, sample(file))))
+        assertEquals(emptyList(), result.problems)
+        return result.candidates.map { "${it.seriesId} ${it.period.start} ${it.value?.toPlainString()}" }
+    }
+
+    @Test
+    fun `reads a quarterly national table`() {
+        val values = read(
+            "ibge-sidra-4099-4099", "2012-01-01", "2026-09-30",
+            "/t/4099/n1/all/v/4099/p/201201-202603", "sidra-4099-quarterly-n1.json",
+        )
+        assertEquals(59, values.size)
+        assertEquals("ibge-sidra-4099-4099 2012-01-01 8.0", values.first())
+    }
+
+    @Test
+    fun `reads a quarterly table of states`() {
+        val values = read(
+            "ibge-sidra-4099-4099-uf35", "2026-07-01", "2026-09-30",
+            "/t/4099/n3/all/v/4099/p/202603-202603", "sidra-4099-quarterly-n3-one-variable.json",
+        )
+        assertEquals(27, values.size)
+        assertEquals(true, "ibge-sidra-4099-4099-uf35 2026-07-01 5.4" in values)
+    }
+
+    @Test
+    fun `reads a classified quarterly table`() {
+        val values = read(
+            "ibge-sidra-1846-585", "2026-04-01", "2026-09-30",
+            "/t/1846/n1/all/v/585/p/202602-202603/c11255/90707", "sidra-1846-quarterly-n1-gdp.json",
+        )
+        assertEquals(listOf("ibge-sidra-1846-585 2026-04-01 3442542", "ibge-sidra-1846-585 2026-07-01 3453734"), values)
+    }
+
+    @Test
+    fun `reads a classified monthly table`() {
+        val values = read(
+            "ibge-sidra-8880-7170-c11046-56734", "2026-09-01", "2026-10-31",
+            "/t/8880/n1/all/v/7170/p/202609-202610/c11046/56734", "sidra-8880-monthly-n1-volume.json",
+        )
+        assertEquals(
+            listOf("ibge-sidra-8880-7170-c11046-56734 2026-09-01 108.91595", "ibge-sidra-8880-7170-c11046-56734 2026-10-01 109.00657"),
+            values,
+        )
+    }
+
+    @Test
+    fun `reads the general index of a classified price table`() {
+        val values = read(
+            "ibge-sidra-7060-63", "2026-10-01", "2026-11-30",
+            "/t/7060/n1/all/v/63/p/202610-202611/c315/7169", "sidra-7060-monthly-n1-general.json",
+        )
+        assertEquals(listOf("ibge-sidra-7060-63 2026-10-01 0.14", "ibge-sidra-7060-63 2026-11-01 0.36"), values)
+    }
+
+    @Test
+    fun `reads a yearly national table`() {
+        val values = read(
+            "ibge-sidra-6579-9324", "2001-01-01", "2026-12-31",
+            "/t/6579/n1/all/v/9324/p/2001-2026", "sidra-6579-yearly-n1.json",
+        )
+        assertEquals(22, values.size)
+        assertEquals("ibge-sidra-6579-9324 2001-01-01 172385826", values.first())
+    }
+
+    @Test
+    fun `reads a yearly table of states`() {
+        val values = read(
+            "ibge-sidra-5938-37-uf35", "2002-01-01", "2002-12-31",
+            "/t/5938/n3/all/v/37/p/2002-2002", "sidra-5938-yearly-n3.json",
+        )
+        assertEquals(27, values.size)
+        assertEquals(true, "ibge-sidra-5938-37-uf35 2002-01-01 518878815" in values)
+    }
+
+    @Test
+    fun `reads states and a classification together`() {
+        val values = read(
+            "ibge-sidra-4093-12466-uf11", "2026-07-01", "2026-09-30",
+            "/t/4093/n3/all/v/12466/p/202603-202603/c2/6794", "sidra-4093-quarterly-n3-classified.json",
+        )
+        assertEquals(27, values.size)
+        assertEquals(true, "ibge-sidra-4093-12466-uf11 2026-07-01 42.8" in values)
+    }
+}
