@@ -169,6 +169,8 @@ internal fun previdencia(page: String = AEPS.url!!): PortfolioPart {
         },
         series = series,
         services = listOf(PrevidenciaService(descriptors, URI(page))),
+        // A yearbook comes out once a year: nine zips each night would tell nothing new.
+        onRequest = true,
     )
 }
 
