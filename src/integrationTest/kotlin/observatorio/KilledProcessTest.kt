@@ -28,6 +28,10 @@ private val FROM = LocalDate.parse("2026-11-01")
 private val TO = LocalDate.parse("2026-12-29")
 private val LIMITS = FetchLimits(pause = Duration.ZERO, backoff = Duration.ofMillis(10))
 
+// This test checks kill/resume mechanics across two sources, not the size of the live catalog. It pins the
+// two canonical series so adding more series to the Portfolio cannot change its request and group counts.
+private val CANON = setOf("bcb-sgs-11", "ibge-sidra-1737-2265")
+
 /** One ingestion, in a process that stops at a chosen point and waits there to be killed. */
 object StoppingIngestion {
     @JvmStatic
@@ -50,7 +54,7 @@ object StoppingIngestion {
                 throw e.targetException
             }
         } as IngestionStore
-        runBlocking { Observatory(store, Path.of(home), Portfolio(sources, sources), LIMITS).ingest(from = FROM, to = TO) }
+        runBlocking { Observatory(store, Path.of(home), Portfolio(sources, sources), LIMITS).ingest(series = CANON, from = FROM, to = TO) }
     }
 
     @Volatile
@@ -112,7 +116,7 @@ class KilledProcessTest {
         assertEquals(waiting, store.uninterpretedGroups("bcb-sgs").size, "waiting after $point")
         assertEquals(published, store.logs("bcb-sgs-11").size, "published after $point")
         val before = requests
-        val run = observatory.ingest(from = FROM, to = TO)
+        val run = observatory.ingest(series = CANON, from = FROM, to = TO)
         assertEquals(emptyList(), run.missing)
         assertHistory()
         assertEquals(emptyList(), store.executions().drop(1).mapNotNull { it.finishedAt }, "the killed run shows as interrupted")
@@ -148,16 +152,16 @@ class KilledProcessTest {
     @Test
     fun `a second process is turned away while one is running`() = runBlocking {
         val process = stoppedAt("commit:before")
-        val refusal = runCatching { observatory.ingest(from = FROM, to = TO) }.exceptionOrNull()
+        val refusal = runCatching { observatory.ingest(series = CANON, from = FROM, to = TO) }.exceptionOrNull()
         kill(process)
         assertTrue(refusal is AnotherWriter, "got $refusal")
-        assertNotEquals(null, observatory.ingest(from = FROM, to = TO).outcome)
+        assertNotEquals(null, observatory.ingest(series = CANON, from = FROM, to = TO).outcome)
         assertHistory()
     }
 
     @Test
     fun `the graph answers from PostgreSQL, down to the artifact`() = runBlocking {
-        observatory.ingest(from = FROM, to = TO)
+        observatory.ingest(series = CANON, from = FROM, to = TO)
         val response = KnowledgeRuntime(store, store).execute(
             "{ economy { policyRate { effective { observation(periodStart: \"2026-11-30\") { value revision { evidence { claim retrieval { httpStatus retained contentSha256 } } } } } } } }",
         )

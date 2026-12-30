@@ -79,6 +79,19 @@ class SgsServiceTest : SourceServiceContract() {
     }
 
     @Test
+    fun `reads the dollar series through the same service`() {
+        val fx = need("bcb-sgs-api", "bcb-sgs", "bcb-sgs-1", "2026-12-01", "2026-12-31")
+        val url = service.plan(fx).single().requests.single().uri.toString()
+        assertContains(url, "bcdata.sgs.1/dados")
+        val result = service.interpret(listOf(Artifact(Retrieval("r", "bcb-sgs", "bcb-sgs-api", AT, url, "h", httpStatus = 200), recorded("sgs-1-2026-12.json"))))
+        assertEquals(20, result.candidates.size)
+        assertEquals(emptyList(), result.problems)
+        assertEquals("bcb-sgs-1", result.candidates.last().seriesId)
+        assertEquals("5.6797", result.candidates.last().value!!.toPlainString())
+        assertEquals(LocalDate.parse("2026-12-29"), result.candidates.last().period.start)
+    }
+
+    @Test
     fun `the holiday calendar matches ten years of published days`() {
         val days = ObjectMapper().readTree(recorded("sgs-11-2017-2026.json"))
             .map { LocalDate.parse(it["data"].asText(), DateTimeFormatter.ofPattern("dd/MM/yyyy")) }
@@ -127,6 +140,22 @@ class SidraServiceTest : SourceServiceContract() {
     fun `a header alone means nothing for that window`() {
         val result = read(recorded("sidra-1737-future.json"), "203001-203012")
         assertEquals(Triple(0, 1, 0), Triple(result.candidates.size, result.covers.size, result.problems.size))
+    }
+
+    @Test
+    fun `reads several variables of one table at once`() {
+        val url = "https://apisidra.ibge.gov.br/values/t/1737/n1/all/v/2265,63,69/p/202609-202611"
+        val result = service.interpret(
+            listOf(Artifact(Retrieval("r", "ibge-sidra-1737", "ibge-sidra-1737-api", AT, url, "h", httpStatus = 200), recorded("sidra-1737-vars-recent.json"))),
+        )
+        assertEquals(9, result.candidates.size)
+        assertEquals(emptyList(), result.problems)
+        assertEquals(
+            setOf("ibge-sidra-1737-2265", "ibge-sidra-1737-63", "ibge-sidra-1737-69"),
+            result.candidates.map { it.seriesId }.toSet(),
+        )
+        val monthlyNov = result.candidates.single { it.seriesId == "ibge-sidra-1737-63" && it.period.start == LocalDate.parse("2026-11-01") }
+        assertEquals("0.36", monthlyNov.value!!.toPlainString())
     }
 
     @Test
