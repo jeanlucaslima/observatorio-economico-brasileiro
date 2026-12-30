@@ -83,5 +83,12 @@ internal object Units {
     val percentagePoints = MeasurementUnit("percentage-points", "Percentage points", "p.p.")
     val index = MeasurementUnit("index", "Index, base as defined by the source", "index")
     val index1994June = MeasurementUnit("index-1994-06", "Index, June 1994 = 100", "index")
+    val months = MeasurementUnit("months", "Months", "months")
+    val brlPerEur = MeasurementUnit("brl-per-eur", "Brazilian reais per euro", "R$/€")
+    val brlPerJpy = MeasurementUnit("brl-per-jpy", "Brazilian reais per Japanese yen", "R$/¥")
+    val brlPerGbp = MeasurementUnit("brl-per-gbp", "Brazilian reais per pound sterling", "R$/£")
+    val brlPerChf = MeasurementUnit("brl-per-chf", "Brazilian reais per Swiss franc", "R$/CHF")
+    val brlPerAud = MeasurementUnit("brl-per-aud", "Brazilian reais per Australian dollar", "R$/A$")
+    val brlPerCad = MeasurementUnit("brl-per-cad", "Brazilian reais per Canadian dollar", "R$/C$")
     val index2001March = MeasurementUnit("index-2001-03", "Index, March 2001 = 100", "index")
 }

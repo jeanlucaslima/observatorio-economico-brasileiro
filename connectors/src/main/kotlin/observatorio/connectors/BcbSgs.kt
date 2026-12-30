@@ -441,6 +441,283 @@ private val FORMAL_JOBS_SERIES: List<SgsEntry> = listOf(
     formalJobs(28784, "all", "Total", "all activities, seasonally adjusted", "1992-01-01", FORMAL_JOBS_ADJUSTED, ADJUSTED),
 )
 
+// Credit by the sector of the borrower's activity and by company size, by who controls the lender, its cost and term,
+// payroll-deducted credit by kind of borrower, broad credit, foreign exchange, external debt and the banks' capital.
+
+private fun activitySector(code: String, label: String) = Dimension("economic-activity", "observatorio-credit-activity", code, label)
+
+private val SECTOR_CREDIT: List<SgsEntry> = listOf(
+    of(22027, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: agriculture and livestock", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("agriculture", "Agropecuária")),
+    of(22043, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: industry, total", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("industry", "Indústria total")),
+    of(22030, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: construction", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("construction", "Indústria de construção")),
+    of(22034, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: industrial utilities (SIUP)", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("utilities", "Serviços industriais de utilidade pública")),
+    of(27743, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: food industry", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("food-industry", "Indústria de alimentos")),
+    of(27744, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: sugar industry", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("sugar-industry", "Indústria de açúcar")),
+    of(27745, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: textile, apparel, leather and footwear industry", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("textile-apparel-leather-footwear-industry", "Indústria de têxtil, vestuário, couro e calçados")),
+    of(27746, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: paper and pulp industry", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("paper-pulp-industry", "Indústria de papel e celulose")),
+    of(27747, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: oil, gas and ethanol industry", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("oil-gas-ethanol-industry", "Indústria de petróleo, gás e álcool")),
+    of(27748, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: metallurgy and steel industry", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("metallurgy-steel-industry", "Indústria de metalurgia e siderurgia")),
+    of(27749, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: mining industry", Units.brlMillion, "2012-02-01", MONEY_AND_CREDIT, activitySector("mining", "Indústria de mineração")),
+    of(27722, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: chemical and pharmaceutical industry", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("chemical-pharmaceutical-industry", "Indústria de química e farmacêutica")),
+    of(27723, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: capital goods industry", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("capital-goods-industry", "Indústria de bens de capital")),
+    of(27724, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: automobile industry", Units.brlMillion, "2012-02-01", MONEY_AND_CREDIT, activitySector("automobile-industry", "Indústria de automobilística")),
+    of(27725, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: infrastructure works", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("infrastructure-works", "Indústria de obras de infraestrutura")),
+    of(27726, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: other durable consumer goods industry", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("other-durable-consumer-goods-industry", "Indústria de outros bens de consumo duráveis")),
+    of(27727, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: packaging industry", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("packaging-industry", "Indústria de embalagens")),
+    of(27728, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: non-durable consumer goods industry", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("non-durable-consumer-goods-industry", "Indústria de bens de consumo não duráveis")),
+    of(22036, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: trade", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("trade", "Comércio")),
+    of(27732, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: retail of non-durable goods", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("retail-non-durable-goods", "Varejo - bens não duráveis")),
+    of(27733, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: retail of durable goods", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("retail-durable-goods", "Varejo - bens duráveis")),
+    of(27734, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: wholesale of durable and non-durable goods", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("wholesale", "Atacado - bens duráveis e não-duráveis")),
+    of(27735, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: motor vehicle trade, wholesale and retail", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("trade-motor-vehicles", "Geral - veículos automotores")),
+    of(27736, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: trade in intermediate goods", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("trade-intermediate-goods", "Geral - bens intermediários")),
+    of(27737, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: trade in capital goods", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("trade-capital-goods", "Geral - bens de capital")),
+    of(22044, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: services, total", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("services", "Serviços total")),
+    of(22037, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: transport", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("transport", "Transportes")),
+    of(27729, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: land transport of cargo and passengers", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("land-transport", "Via terrestre (carga e passageiro)")),
+    of(27730, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: water and air transport", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("water-air-transport", "Meios aquaviário e aéreo")),
+    of(27731, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: pipeline transport", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("pipeline-transport", "Dutoviário")),
+    of(22039, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: public administration", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("public-administration", "Administração pública")),
+    of(27738, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: real estate services", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("real-estate-services", "Serviços imobiliários")),
+    of(27739, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: information and communication services", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("information-communication", "Serviços de informação e comunicação")),
+    of(27740, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: other services to households", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("other-services-to-households", "Demais serviços prestados às famílias")),
+    of(27741, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: other services to companies", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("other-services-to-companies", "Demais serviços prestados às empresas")),
+    of(27742, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: financial services", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("financial-services", "Serviços financeiros")),
+    of(22041, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: other services", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("other-services", "Outros serviços")),
+    of(22042, CREDIT_BALANCE, "Credit outstanding by the borrower's activity: other sectors", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, activitySector("other", "Outros")),
+)
+
+private fun companySize(code: String, label: String) = Dimension("company-size", "observatorio-company-size", code, label)
+
+/** As the source classifies them: small up to a yearly gross revenue of R$300 million or assets of R$240 million. */
+private val SMALLER_COMPANIES = companySize("micro-small-medium", "Micro, pequenas e médias empresas")
+private val LARGE_COMPANIES = companySize("large", "Grandes empresas")
+
+private fun control(code: String, label: String) = Dimension("lender-control", "observatorio-lender-control", code, label)
+
+private val PUBLIC_LENDERS = control("public", "Instituições sob controle público")
+private val PRIVATE_LENDERS = control("private", "Instituições sob controle privado")
+private val PRIVATE_NATIONAL_LENDERS = control("private-national", "Instituições sob controle privado nacional")
+private val FOREIGN_LENDERS = control("foreign", "Instituições sob controle estrangeiro")
+
+private val SIZE_AND_CONTROL_CREDIT: List<SgsEntry> = listOf(
+    of(27701, CREDIT_BALANCE, "Credit outstanding to micro, small and medium companies", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, CORPORATIONS, SMALLER_COMPANIES),
+    of(27702, CREDIT_BALANCE, "Credit outstanding to large companies", Units.brlMillion, "2012-01-01", MONEY_AND_CREDIT, CORPORATIONS, LARGE_COMPANIES),
+    of(27703, DELINQUENCY, "Delinquency rate (over 90 days), micro, small and medium companies", Units.percent, "2012-01-01", MONEY_AND_CREDIT, CORPORATIONS, SMALLER_COMPANIES),
+    of(27704, DELINQUENCY, "Delinquency rate (over 90 days), large companies", Units.percent, "2012-01-01", MONEY_AND_CREDIT, CORPORATIONS, LARGE_COMPANIES),
+    // The balances start in 1988, in the currencies of the time. We start with the real.
+    of(2007, CREDIT_BALANCE, "Credit outstanding of publicly controlled financial institutions", Units.brlMillion, "1994-07-01", MONEY_AND_CREDIT, PUBLIC_LENDERS),
+    of(2043, CREDIT_BALANCE, "Credit outstanding of privately controlled financial institutions", Units.brlMillion, "1994-07-01", MONEY_AND_CREDIT, PRIVATE_LENDERS),
+    of(12106, CREDIT_BALANCE, "Credit outstanding of private domestic financial institutions", Units.brlMillion, "1994-07-01", MONEY_AND_CREDIT, PRIVATE_NATIONAL_LENDERS),
+    of(12150, CREDIT_BALANCE, "Credit outstanding of foreign controlled financial institutions", Units.brlMillion, "1994-07-01", MONEY_AND_CREDIT, FOREIGN_LENDERS),
+    of(13667, DELINQUENCY, "Credit delinquency rate of publicly controlled financial institutions", Units.percent, "2000-03-01", MONEY_AND_CREDIT, PUBLIC_LENDERS),
+    of(13685, DELINQUENCY, "Credit delinquency rate of privately controlled financial institutions", Units.percent, "2000-03-01", MONEY_AND_CREDIT, PRIVATE_LENDERS),
+    of(13673, DELINQUENCY, "Credit delinquency rate of private domestic financial institutions", Units.percent, "2000-03-01", MONEY_AND_CREDIT, PRIVATE_NATIONAL_LENDERS),
+    of(13679, DELINQUENCY, "Credit delinquency rate of foreign controlled financial institutions", Units.percent, "2000-03-01", MONEY_AND_CREDIT, FOREIGN_LENDERS),
+)
+
+private val CREDIT_COST = indicator(
+    "credit-cost-icc", "Indicador de Custo do Crédito (ICC)", "Average cost of the whole outstanding credit portfolio, whenever the credit was contracted (ICC)",
+)
+private val CREDIT_COST_SPREAD = indicator(
+    "credit-cost-icc-spread", "Spread do ICC", "Cost of the outstanding credit portfolio (ICC) less the weighted average funding cost",
+)
+private val PORTFOLIO_TERM = indicator("credit-portfolio-term", "Prazo médio da carteira de crédito", "Average term to maturity of the outstanding credit, in months")
+private val NEW_LENDING_TERM = indicator("credit-new-lending-term", "Prazo médio das concessões de crédito", "Average term of the credit granted in the month, in months")
+
+private val CREDIT_COST_AND_TERM: List<SgsEntry> = listOf(
+    of(25351, CREDIT_COST, "Cost of outstanding credit (ICC), total", Units.percentPerYear, "2013-01-01", MONEY_AND_CREDIT),
+    of(25352, CREDIT_COST, "Cost of outstanding credit (ICC), companies", Units.percentPerYear, "2013-01-01", MONEY_AND_CREDIT, CORPORATIONS),
+    of(25353, CREDIT_COST, "Cost of outstanding credit (ICC), individuals", Units.percentPerYear, "2013-01-01", MONEY_AND_CREDIT, INDIVIDUALS),
+    of(25354, CREDIT_COST, "Cost of outstanding credit (ICC), non-earmarked", Units.percentPerYear, "2013-01-01", MONEY_AND_CREDIT, FREE),
+    of(25355, CREDIT_COST, "Cost of outstanding credit (ICC), non-earmarked, companies", Units.percentPerYear, "2013-01-01", MONEY_AND_CREDIT, CORPORATIONS, FREE),
+    of(25356, CREDIT_COST, "Cost of outstanding credit (ICC), non-earmarked, individuals", Units.percentPerYear, "2013-01-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE),
+    of(25357, CREDIT_COST, "Cost of outstanding credit (ICC), earmarked", Units.percentPerYear, "2013-01-01", MONEY_AND_CREDIT, EARMARKED),
+    of(25358, CREDIT_COST, "Cost of outstanding credit (ICC), earmarked, companies", Units.percentPerYear, "2013-01-01", MONEY_AND_CREDIT, CORPORATIONS, EARMARKED),
+    of(25359, CREDIT_COST, "Cost of outstanding credit (ICC), earmarked, individuals", Units.percentPerYear, "2013-01-01", MONEY_AND_CREDIT, INDIVIDUALS, EARMARKED),
+    of(27443, CREDIT_COST_SPREAD, "ICC spread, total", Units.percentagePoints, "2013-01-01", MONEY_AND_CREDIT),
+    of(27444, CREDIT_COST_SPREAD, "ICC spread, companies", Units.percentagePoints, "2013-01-01", MONEY_AND_CREDIT, CORPORATIONS),
+    of(27445, CREDIT_COST_SPREAD, "ICC spread, individuals", Units.percentagePoints, "2013-01-01", MONEY_AND_CREDIT, INDIVIDUALS),
+    of(27446, CREDIT_COST_SPREAD, "ICC spread, non-earmarked", Units.percentagePoints, "2013-01-01", MONEY_AND_CREDIT, FREE),
+    of(27447, CREDIT_COST_SPREAD, "ICC spread, non-earmarked, companies", Units.percentagePoints, "2013-01-01", MONEY_AND_CREDIT, CORPORATIONS, FREE),
+    of(27448, CREDIT_COST_SPREAD, "ICC spread, non-earmarked, individuals", Units.percentagePoints, "2013-01-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE),
+    of(27449, CREDIT_COST_SPREAD, "ICC spread, earmarked", Units.percentagePoints, "2013-01-01", MONEY_AND_CREDIT, EARMARKED),
+    of(27450, CREDIT_COST_SPREAD, "ICC spread, earmarked, companies", Units.percentagePoints, "2013-01-01", MONEY_AND_CREDIT, CORPORATIONS, EARMARKED),
+    of(27451, CREDIT_COST_SPREAD, "ICC spread, earmarked, individuals", Units.percentagePoints, "2013-01-01", MONEY_AND_CREDIT, INDIVIDUALS, EARMARKED),
+    of(20924, PORTFOLIO_TERM, "Average term of outstanding credit, total", Units.months, "2011-03-01", MONEY_AND_CREDIT),
+    of(20925, PORTFOLIO_TERM, "Average term of outstanding credit, companies", Units.months, "2011-03-01", MONEY_AND_CREDIT, CORPORATIONS),
+    of(20926, PORTFOLIO_TERM, "Average term of outstanding credit, individuals", Units.months, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS),
+    of(20927, PORTFOLIO_TERM, "Average term of outstanding credit, non-earmarked", Units.months, "2011-03-01", MONEY_AND_CREDIT, FREE),
+    of(20928, PORTFOLIO_TERM, "Average term of outstanding credit, non-earmarked, companies", Units.months, "2011-03-01", MONEY_AND_CREDIT, CORPORATIONS, FREE),
+    of(20954, PORTFOLIO_TERM, "Average term of outstanding credit, non-earmarked, individuals", Units.months, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE),
+    of(20974, PORTFOLIO_TERM, "Average term of outstanding credit, earmarked", Units.months, "2011-03-01", MONEY_AND_CREDIT, EARMARKED),
+    of(20975, PORTFOLIO_TERM, "Average term of outstanding credit, earmarked, companies", Units.months, "2011-03-01", MONEY_AND_CREDIT, CORPORATIONS, EARMARKED),
+    of(20987, PORTFOLIO_TERM, "Average term of outstanding credit, earmarked, individuals", Units.months, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, EARMARKED),
+    of(20852, NEW_LENDING_TERM, "Average term of new credit, total", Units.months, "2011-03-01", MONEY_AND_CREDIT),
+    of(20853, NEW_LENDING_TERM, "Average term of new credit, companies", Units.months, "2011-03-01", MONEY_AND_CREDIT, CORPORATIONS),
+    of(20854, NEW_LENDING_TERM, "Average term of new credit, individuals", Units.months, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS),
+)
+
+private val PAYROLL_PRIVATE_SECTOR = modality("payroll-deducted-personal-private-sector", "Crédito pessoal consignado para trabalhadores do setor privado")
+private val PAYROLL_PUBLIC_SECTOR = modality("payroll-deducted-personal-public-sector", "Crédito pessoal consignado para trabalhadores do setor público")
+private val PAYROLL_INSS = modality("payroll-deducted-personal-inss", "Crédito pessoal consignado para aposentados e pensionistas do INSS")
+
+/** Payroll-deducted personal credit by who borrows. The totals are among [CREDIT_MODALITIES]. */
+private val PAYROLL_CREDIT: List<SgsEntry> = listOf(
+    of(20576, CREDIT_BALANCE, "Credit outstanding, payroll-deducted personal credit, private sector workers (non-earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_PRIVATE_SECTOR),
+    of(20668, NEW_LENDING, "New lending, payroll-deducted personal credit, private sector workers (non-earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_PRIVATE_SECTOR),
+    of(20744, CREDIT_RATE, "Average interest rate, payroll-deducted personal credit, private sector workers (non-earmarked)", Units.percentPerYear, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_PRIVATE_SECTOR),
+    of(21116, DELINQUENCY, "Delinquency rate, payroll-deducted personal credit, private sector workers (non-earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_PRIVATE_SECTOR),
+    of(20958, PORTFOLIO_TERM, "Average term of outstanding credit, payroll-deducted personal credit, private sector workers (non-earmarked)", Units.months, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_PRIVATE_SECTOR),
+    of(20577, CREDIT_BALANCE, "Credit outstanding, payroll-deducted personal credit, public sector workers (non-earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_PUBLIC_SECTOR),
+    of(20669, NEW_LENDING, "New lending, payroll-deducted personal credit, public sector workers (non-earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_PUBLIC_SECTOR),
+    of(20745, CREDIT_RATE, "Average interest rate, payroll-deducted personal credit, public sector workers (non-earmarked)", Units.percentPerYear, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_PUBLIC_SECTOR),
+    of(21117, DELINQUENCY, "Delinquency rate, payroll-deducted personal credit, public sector workers (non-earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_PUBLIC_SECTOR),
+    of(20959, PORTFOLIO_TERM, "Average term of outstanding credit, payroll-deducted personal credit, public sector workers (non-earmarked)", Units.months, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_PUBLIC_SECTOR),
+    of(20578, CREDIT_BALANCE, "Credit outstanding, payroll-deducted personal credit, INSS retirees and pensioners (non-earmarked)", Units.brlMillion, "2007-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_INSS),
+    of(20670, NEW_LENDING, "New lending, payroll-deducted personal credit, INSS retirees and pensioners (non-earmarked)", Units.brlMillion, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_INSS),
+    of(20746, CREDIT_RATE, "Average interest rate, payroll-deducted personal credit, INSS retirees and pensioners (non-earmarked)", Units.percentPerYear, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_INSS),
+    of(21118, DELINQUENCY, "Delinquency rate, payroll-deducted personal credit, INSS retirees and pensioners (non-earmarked)", Units.percent, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_INSS),
+    of(20960, PORTFOLIO_TERM, "Average term of outstanding credit, payroll-deducted personal credit, INSS retirees and pensioners (non-earmarked)", Units.months, "2011-03-01", MONEY_AND_CREDIT, INDIVIDUALS, FREE, PAYROLL_INSS),
+)
+
+private fun broadCreditBorrower(code: String, label: String) = Dimension("broad-credit-borrower", "observatorio-broad-credit-borrower", code, label)
+
+private val BROAD_CREDIT = indicator(
+    "broad-credit-balance", "Saldo de crédito ampliado ao setor não financeiro",
+    "Broad credit to the non-financial sector: loans and debt securities, outstanding at the end of the month",
+)
+
+private val BROAD_CREDIT_SERIES: List<SgsEntry> = listOf(
+    of(28183, BROAD_CREDIT, "Broad credit to the whole non-financial sector", Units.brlMillion, "2013-01-01", MONEY_AND_CREDIT, broadCreditBorrower("non-financial-sector", "Setor não financeiro")),
+    of(28196, BROAD_CREDIT, "Broad credit to the general government", Units.brlMillion, "2013-01-01", MONEY_AND_CREDIT, broadCreditBorrower("general-government", "Governo geral")),
+    of(28203, BROAD_CREDIT, "Broad credit to companies and households", Units.brlMillion, "2013-01-01", MONEY_AND_CREDIT, broadCreditBorrower("companies-and-households", "Empresas e famílias")),
+    of(28846, BROAD_CREDIT, "Broad credit to companies", Units.brlMillion, "2013-01-01", MONEY_AND_CREDIT, broadCreditBorrower("companies", "Empresas")),
+    of(28858, BROAD_CREDIT, "Broad credit to households", Units.brlMillion, "2013-01-01", MONEY_AND_CREDIT, broadCreditBorrower("households", "Famílias")),
+)
+
+/** A daily PTAX selling rate, which like the dollar's is not revised. */
+private fun exchangeRate(code: Int, currency: String, english: String, symbol: String, unit: MeasurementUnit, from: String) = daily(
+    code, indicator("exchange-rate-brl-$currency", "Taxa de câmbio R\$/$symbol (venda)", "Exchange rate, reais per $english (PTAX selling)"),
+    "BRL/${currency.uppercase()} exchange rate (selling)", unit, from, RevisionPolicy(RevisionScope.None, Duration.ofDays(7)),
+)
+
+private val EXCHANGE_RATES: List<SgsEntry> = listOf(
+    exchangeRate(21619, "eur", "euro", "€", Units.brlPerEur, "1998-12-31"),
+    exchangeRate(21621, "jpy", "yen", "¥", Units.brlPerJpy, "1994-07-01"),
+    exchangeRate(21623, "gbp", "pound sterling", "£", Units.brlPerGbp, "1994-07-01"),
+    exchangeRate(21625, "chf", "Swiss franc", "CHF", Units.brlPerChf, "1994-07-01"),
+    exchangeRate(21633, "aud", "Australian dollar", "A\$", Units.brlPerAud, "1994-07-01"),
+    exchangeRate(21635, "cad", "Canadian dollar", "C\$", Units.brlPerCad, "1994-07-01"),
+)
+
+private val FX_FLOW = indicator(
+    "fx-contracted-flow", "Movimento de câmbio contratado",
+    "Foreign exchange contracted by banks with non-financial customers, in US dollars in the month, whenever it settles. Interbank contracts and the Banco Central's own are left out",
+)
+private val FX_POSITION = indicator(
+    "banks-fx-position", "Posição de câmbio dos bancos", "Position of banks in foreign exchange contracts: positive is bought, negative is sold",
+)
+
+private fun fxSegment(code: String, label: String) = Dimension("fx-segment", "observatorio-fx-segment", code, label)
+
+private fun fxItem(code: String, label: String) = Dimension("fx-item", "observatorio-fx-item", code, label)
+
+private val FX_COMMERCIAL = fxSegment("commercial", "Comercial")
+private val FX_FINANCIAL = fxSegment("financial", "Financeiro")
+private val FX_BALANCE = fxItem("balance", "Saldo")
+
+private val EXCHANGE_FLOWS: List<SgsEntry> = listOf(
+    of(11042, FX_FLOW, "Contracted exchange flow, balance, all segments", Units.usdMillion, "1982-02-01", EXTERNAL, FX_BALANCE),
+    of(11045, FX_FLOW, "Contracted exchange flow, commercial segment, exports", Units.usdMillion, "1982-02-01", EXTERNAL, FX_COMMERCIAL, fxItem("exports", "Exportação")),
+    of(11046, FX_FLOW, "Contracted exchange flow, commercial segment, imports", Units.usdMillion, "1982-02-01", EXTERNAL, FX_COMMERCIAL, fxItem("imports", "Importação")),
+    of(11047, FX_FLOW, "Contracted exchange flow, commercial segment, balance", Units.usdMillion, "1982-02-01", EXTERNAL, FX_COMMERCIAL, FX_BALANCE),
+    of(11048, FX_FLOW, "Contracted exchange flow, financial segment, purchases", Units.usdMillion, "1982-02-01", EXTERNAL, FX_FINANCIAL, fxItem("purchases", "Compras")),
+    of(11049, FX_FLOW, "Contracted exchange flow, financial segment, sales", Units.usdMillion, "1982-02-01", EXTERNAL, FX_FINANCIAL, fxItem("sales", "Vendas")),
+    of(11050, FX_FLOW, "Contracted exchange flow, financial segment, balance", Units.usdMillion, "1982-02-01", EXTERNAL, FX_FINANCIAL, FX_BALANCE),
+    of(29561, FX_FLOW, "Contracted exchange flow, financial segment, services, balance", Units.usdMillion, "2011-01-01", EXTERNAL, FX_FINANCIAL, fxItem("services", "Serviços")),
+    of(29562, FX_FLOW, "Contracted exchange flow, financial segment, primary and secondary income, balance", Units.usdMillion, "2011-01-01", EXTERNAL, FX_FINANCIAL, fxItem("primary-and-secondary-income", "Rendas primária e secundária")),
+    of(29563, FX_FLOW, "Contracted exchange flow, financial segment, Brazilian capital, balance", Units.usdMillion, "2011-01-01", EXTERNAL, FX_FINANCIAL, fxItem("brazilian-capital", "Capitais brasileiros")),
+    of(29564, FX_FLOW, "Contracted exchange flow, financial segment, foreign capital, balance", Units.usdMillion, "2011-01-01", EXTERNAL, FX_FINANCIAL, fxItem("foreign-capital", "Capitais estrangeiros")),
+    of(21195, FX_POSITION, "Foreign exchange position of banks", Units.usdMillion, "1994-02-01", EXTERNAL),
+)
+
+private val GROSS_EXTERNAL_DEBT = indicator(
+    "external-debt-gross", "Dívida externa bruta",
+    "Gross external debt at the end of the quarter, without intercompany loans unless the series says so. Since December 2011 the Republic's securities abroad are at market value, the rest at nominal value",
+)
+private val NET_EXTERNAL_DEBT = indicator(
+    "external-debt-net", "Dívida externa líquida", "Gross external debt less reserve assets, commercial banks' external assets and Brazilian credits abroad, at the end of the quarter",
+)
+private val INVESTMENT_POSITION = indicator(
+    "international-investment-position-net", "Posição de investimento internacional - Líquida",
+    "Net international investment position (BPM6) at the end of the quarter: external assets less external liabilities",
+)
+
+private fun debtBy(dimension: String, code: String, label: String) = Dimension(dimension, "observatorio-$dimension", code, label)
+
+/** A value per quarter, dated by the source on the first day of it, and published within three months of its end. */
+private fun quarterly(code: Int, indicator: Indicator, title: String, from: String, vararg dimensions: Dimension) = SgsEntry(
+    code, indicator, title, Units.usdMillion, LocalDate.parse(from), Frequency.QUARTERLY, 20, 100,
+    RevisionPolicy(RevisionScope.Latest(8), Duration.ofDays(30)), dimensions = dimensions.toList(),
+)
+
+// Before the last quarter of 1999 the source states gross and net debt for some quarters only; we start where every quarter has a value.
+private val EXTERNAL_DEBT: List<SgsEntry> = listOf(
+    quarterly(3684, GROSS_EXTERNAL_DEBT, "Gross external debt", "1999-10-01"),
+    quarterly(3685, NET_EXTERNAL_DEBT, "Net external debt", "1999-10-01"),
+    quarterly(21519, GROSS_EXTERNAL_DEBT, "Gross external debt, short term", "1999-10-01", debtBy("debt-maturity", "short-term", "Curto prazo")),
+    quarterly(21520, GROSS_EXTERNAL_DEBT, "Gross external debt, long term", "1999-10-01", debtBy("debt-maturity", "long-term", "Longo prazo")),
+    quarterly(21521, GROSS_EXTERNAL_DEBT, "Gross external debt, public sector", "1999-10-01", debtBy("debtor-sector", "public-sector", "Setor público")),
+    quarterly(21522, GROSS_EXTERNAL_DEBT, "Gross external debt, private sector", "1999-10-01", debtBy("debtor-sector", "private-sector", "Setor privado")),
+    quarterly(21523, GROSS_EXTERNAL_DEBT, "Gross external debt, public: public sector and what it guarantees", "1999-10-01", debtBy("debt-guarantee", "public-and-publicly-guaranteed", "Pública")),
+    quarterly(21524, GROSS_EXTERNAL_DEBT, "Gross external debt, private: private sector without a public guarantee", "1999-10-01", debtBy("debt-guarantee", "private-non-guaranteed", "Privada")),
+    quarterly(21526, GROSS_EXTERNAL_DEBT, "Gross external debt, owed by the government", "2002-01-01", debtBy("debtor-institution", "government", "Governo")),
+    quarterly(21527, GROSS_EXTERNAL_DEBT, "Gross external debt, owed by the central bank", "2002-01-01", debtBy("debtor-institution", "central-bank", "Banco Central")),
+    quarterly(21528, GROSS_EXTERNAL_DEBT, "Gross external debt, owed by banks", "2002-01-01", debtBy("debtor-institution", "banks", "Bancos")),
+    quarterly(21529, GROSS_EXTERNAL_DEBT, "Gross external debt, owed by other sectors", "2002-01-01", debtBy("debtor-institution", "other-sectors", "Outros setores")),
+    quarterly(21535, GROSS_EXTERNAL_DEBT, "Gross external debt, in US dollars", "2005-01-01", debtBy("debt-currency", "usd", "Dólar dos EUA")),
+    quarterly(21536, GROSS_EXTERNAL_DEBT, "Gross external debt, in reais", "2005-01-01", debtBy("debt-currency", "brl", "Real")),
+    quarterly(21537, GROSS_EXTERNAL_DEBT, "Gross external debt, in euros", "2005-01-01", debtBy("debt-currency", "eur", "Euro")),
+    quarterly(21543, GROSS_EXTERNAL_DEBT, "Gross external debt, at floating rates", "1984-01-01", debtBy("debt-interest-rate", "floating", "Taxa flutuante")),
+    quarterly(21544, GROSS_EXTERNAL_DEBT, "Gross external debt, at fixed rates", "1984-01-01", debtBy("debt-interest-rate", "fixed", "Taxa fixa")),
+    quarterly(25563, GROSS_EXTERNAL_DEBT, "Gross external debt, with intercompany loans and debt securities traded in the domestic market", "2002-01-01", debtBy("debt-coverage", "with-intercompany-and-domestic-securities", "Inclusive intercompanhia e títulos no mercado doméstico")),
+    quarterly(24010, INVESTMENT_POSITION, "Net international investment position", "2002-01-01"),
+)
+
+private val BASEL_RATIO = indicator("basel-capital-ratio", "Índice de Basileia", "Regulatory capital over risk weighted assets, of the whole financial system")
+private val TIER1_RATIO = indicator("tier1-capital-ratio", "Índice de Patrimônio de Referência Nível 1", "Tier 1 capital over risk weighted assets, of the whole financial system")
+private val LEVERAGE_RATIO = indicator("leverage-ratio", "Razão de alavancagem", "Tier 1 capital over total exposure, of the whole financial system")
+private val CAPITAL_ADEQUACY = indicator(
+    "capital-adequacy-index", "Índice de Adequação do Patrimônio de Referência", "Regulatory capital over the capital required, buffers and Pillar 2 included",
+)
+private val PROVISIONS = indicator("credit-provisions-to-portfolio", "Provisões em relação à carteira de crédito", "Credit loss provisions as a share of the credit portfolio")
+private val COMPULSORY_DEPOSITS = indicator(
+    "compulsory-deposits-cash", "Depósitos compulsórios em espécie", "Compulsory deposits held in cash, a component of the broad monetary base, at the end of the month",
+)
+private val BANK_RESERVES = indicator("bank-reserves", "Reservas bancárias", "Bank reserves, a component of the monetary base, at the end of the month")
+
+private val CAPITAL = 60L to 180L
+
+private val BANKING: List<SgsEntry> = listOf(
+    of(29661, BASEL_RATIO, "Basel capital ratio of the financial system", Units.percent, "2008-09-01", CAPITAL),
+    of(29662, TIER1_RATIO, "Tier 1 capital ratio of the financial system", Units.percent, "2008-09-01", CAPITAL),
+    of(29664, LEVERAGE_RATIO, "Leverage ratio of the financial system", Units.percent, "2015-10-01", CAPITAL),
+    of(29665, CAPITAL_ADEQUACY, "Capital adequacy index of the financial system", Units.index, "2008-09-01", CAPITAL),
+    of(13645, PROVISIONS, "Credit provisions to the credit portfolio of the financial system", Units.percent, "1988-06-01", MONEY_AND_CREDIT),
+    of(1828, COMPULSORY_DEPOSITS, "Compulsory deposits in cash, end-of-month balance", Units.brlThousand, "1994-07-01", MONEY_AND_CREDIT),
+    of(1787, BANK_RESERVES, "Bank reserves, end-of-month balance", Units.brlThousand, "1994-07-01", MONEY_AND_CREDIT),
+)
+
+private val ROUND_FOUR: List<SgsEntry> = SECTOR_CREDIT + SIZE_AND_CONTROL_CREDIT + CREDIT_COST_AND_TERM + PAYROLL_CREDIT +
+    BROAD_CREDIT_SERIES + EXCHANGE_RATES + EXCHANGE_FLOWS + EXTERNAL_DEBT + BANKING
+
+/**
+ * The series of [ROUND_FOUR] a run that names nothing still ingests: the headlines. A nightly run has room for some
+ * fifteen more requests; the euro, a daily series since 1998, takes three of them when its whole history is asked.
+ */
+private val ROUND_FOUR_NIGHTLY = setOf(21619, 3684, 3685, 24010, 11042, 27701, 27702, 2007, 25351, 28183, 29661, 22043, 22044)
+
 internal val SGS_SERIES: List<SgsEntry> = listOf(
     daily(
         11, indicator("selic-effective", "Taxa Selic efetiva", "Effective overnight interest rate"), "Effective Selic", Units.percentPerDay, "1986-06-04",
@@ -650,7 +927,7 @@ internal val SGS_SERIES: List<SgsEntry> = listOf(
     of(24363, IBC_BR, "Economic Activity Index (IBC-Br), not seasonally adjusted", Units.index, "2003-01-01", ACTIVITY, UNADJUSTED),
     of(24364, IBC_BR, "Economic Activity Index (IBC-Br), seasonally adjusted", Units.index, "2003-01-01", ACTIVITY, ADJUSTED),
 ) + STATE_ACTIVITY + REGION_ACTIVITY + CREDIT_MODALITIES + STATE_CREDIT + INFLATION +
-    RATES_AND_SAVINGS + BALANCE_OF_PAYMENTS + DEBT_BY_LEVEL + FORMAL_JOBS_SERIES
+    RATES_AND_SAVINGS + BALANCE_OF_PAYMENTS + DEBT_BY_LEVEL + FORMAL_JOBS_SERIES + ROUND_FOUR
 
 /** The Banco Central's time series system: one dataset, one API, one line per series in [SGS_SERIES]. */
 internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): PortfolioPart {
@@ -661,6 +938,7 @@ internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): Portfoli
             it.id, api.id,
             when (it.frequency) {
                 Frequency.MONTHLY -> EveryMonths.MONTHLY
+                Frequency.QUARTERLY -> EveryMonths.QUARTERLY
                 Frequency.DAILY -> EveryDay
                 else -> BankHolidays.businessDays
             },
@@ -674,12 +952,14 @@ internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): Portfoli
         indicators = entries.map { it.indicator }.distinct(),
         series = entries.map { Series(it.id, it.code.toString(), it.title, it.indicator.id, sgs.id, it.frequency, it.transformation, it.unit, it.geography + it.dimensions) },
         // One request per series, and a run may make 500 for all sources together. Credit by state (81 monthly series)
-        // and by modality (47) are therefore ingested by name: `ops/observatorio.sh ingest` followed by the ids.
-        seriesOnRequest = (STATE_CREDIT + CREDIT_MODALITIES).filter { it in entries }.mapTo(mutableSetOf()) { it.id },
+        // by modality (47) and most of the fourth round (131) are therefore ingested by name: `ops/observatorio.sh
+        // ingest` followed by the ids.
+        seriesOnRequest = (STATE_CREDIT + CREDIT_MODALITIES + ROUND_FOUR.filter { it.code !in ROUND_FOUR_NIGHTLY })
+            .filter { it in entries }.mapTo(mutableSetOf()) { it.id },
         services = listOf(
             SgsService(
                 sgs, api, descriptors, entries.associate { it.id to it.code }, entries.filter { it.frequency == Frequency.MONTHLY }.mapTo(mutableSetOf()) { it.id },
-                entries.filter { it.scheduled }.mapTo(mutableSetOf()) { it.id },
+                entries.filter { it.scheduled }.mapTo(mutableSetOf()) { it.id }, entries.filter { it.frequency == Frequency.QUARTERLY }.mapTo(mutableSetOf()) { it.id },
             ),
         ),
     )

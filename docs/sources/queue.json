@@ -52,7 +52,7 @@
     "implemented": {
       "status": "Integration verified",
       "asOf": "2026-12-30",
-      "note": "332 series: rates incl. the Selic target with scheduled days, money, credit (totals, modality, state), delinquency, spreads, fiscal by level, external, reserves, IBC-Br, IBCR, core inflation, IC-Br, formal-job stocks republished from Novo CAGED. Credit by state and by modality are ingested on request."
+      "note": "476 series: rates incl. the Selic target with scheduled days, money, credit (totals, modality, state), delinquency, spreads, fiscal by level, external, reserves, IBC-Br, IBCR, core inflation, IC-Br, formal-job stocks republished from Novo CAGED, credit by sector, company size and lender, its cost and term, PTAX for six more currencies, contracted exchange flow, external debt, capital ratios. Credit by state, by modality and most of the last group are ingested on request."
     }
   },
   {

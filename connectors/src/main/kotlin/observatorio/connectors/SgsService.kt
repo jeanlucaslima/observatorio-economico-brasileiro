@@ -35,7 +35,8 @@ import observatorio.source.SyncNeed
  * - Nothing is said about units, publication or revision dates.
  *
  * [codes] gives the SGS code of each described series. A series named in [monthly] carries one value per
- * month, dated the first of the month; its periods are whole months. Any other series is daily. Some monthly
+ * month, dated the first of the month; its periods are whole months. A series named in [quarterly] carries one value
+ * per quarter, dated the first day of it. Any other series is daily. Some monthly
  * series already list the month that is running (the Selic accumulated in it, say): that month is left out, and
  * nothing is claimed about it, until it has ended.
  *
@@ -50,25 +51,28 @@ class SgsService(
     private val codes: Map<String, Int>,
     private val monthly: Set<String> = emptySet(),
     private val scheduled: Set<String> = emptySet(),
+    private val quarterly: Set<String> = emptySet(),
 ) : SourceService {
     // 2: leaves the running month out, reads scheduled days, and one row of a day the reference rate states twice.
-    override val interpreter = Interpreter("bcb-sgs", "2")
+    // 3: reads quarterly series.
+    override val interpreter = Interpreter("bcb-sgs", "3")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
     private val seriesByCode = codes.entries.associate { it.value to it.key }
 
     init {
         require(seriesByCode.size == codes.size && codes.keys == series.map { it.seriesId }.toSet()) { "Each series needs its own SGS code" }
         require(monthly.all { it in codes }) { "Monthly series not among the codes: ${monthly - codes.keys}" }
-        require(scheduled.all { it in codes && it !in monthly }) { "Scheduled series must be daily series among the codes: $scheduled" }
+        require(quarterly.all { it in codes && it !in monthly }) { "Quarterly series must be among the codes and not monthly: $quarterly" }
+        require(scheduled.all { it in codes && it !in monthly && it !in quarterly }) { "Scheduled series must be daily series among the codes: $scheduled" }
     }
 
     /**
      * One window per request. Daily series are refused above ten years (HTTP 406), so their history is asked in
-     * ten-year windows. Monthly series come whole, as tried on 2026-12-30 with windows from 1900.
+     * ten-year windows. Monthly and quarterly series come whole, as tried on 2026-12-30 with windows from 1900.
      */
     override fun plan(need: SyncNeed): List<RequestGroup> = need.seriesIds.flatMap { series ->
         val code = requireNotNull(codes[series]) { "Unknown series '$series'" }
-        val years = if (series in monthly) MONTHLY_MAX_YEARS else MAX_YEARS
+        val years = if (series in monthly || series in quarterly) MONTHLY_MAX_YEARS else MAX_YEARS
         val end = if (series in scheduled) need.to.plusDays(SCHEDULE_HORIZON_DAYS) else need.to
         generateSequence(need.from) { it.plusYears(years) }.takeWhile { it <= end }.map { from ->
             val to = minOf(end, from.plusYears(years).minusDays(1))
@@ -82,13 +86,19 @@ class SgsService(
         val (code, first, last) = checkNotNull(ADDRESS.find(artifact.retrieval.requestUrl)) { "Not an SGS request" }.destructured
         val series = seriesByCode.getValue(code.toInt())
         val monthlySeries = series in monthly
+        val quarterlySeries = series in quarterly
         val window = LocalDate.parse(first, DATE)..LocalDate.parse(last, DATE)
         val root = artifact.json()
         val retrievedOn = artifact.retrieval.retrievedAt.knowledgeDate()
-        val runningMonth = retrievedOn.withDayOfMonth(1)
-        // An answer says nothing of days to come beyond the last one it lists, nor of a month that has not ended.
-        val covered = if (monthlySeries) {
-            minOf(window.endInclusive, runningMonth.minusDays(1))
+        // The first day of the month or quarter that is running, for a series of one value per such period.
+        val running = when {
+            monthlySeries -> retrievedOn.withDayOfMonth(1)
+            quarterlySeries -> LocalDate.of(retrievedOn.year, (retrievedOn.monthValue - 1) / 3 * 3 + 1, 1)
+            else -> null
+        }
+        // An answer says nothing of days to come beyond the last one it lists, nor of a period that has not ended.
+        val covered = if (running != null) {
+            minOf(window.endInclusive, running.minusDays(1))
         } else if (series in scheduled) {
             val listed = root?.takeIf { it.isArray }?.mapNotNull { row -> runCatching { LocalDate.parse(row.path("data").asText(), DATE) }.getOrNull() }?.maxOrNull()
             minOf(window.endInclusive, maxOf(retrievedOn, listed ?: retrievedOn))
@@ -110,13 +120,15 @@ class SgsService(
                 date !in window -> problem("bcb-sgs.window", artifact, "$date was not asked for", "/$i", series, date)
                 monthlySeries && date.dayOfMonth != 1 ->
                     problem("bcb-sgs.monthly", artifact, "A monthly value must be dated the first of the month: $date", "/$i", series, date)
+                quarterlySeries && (date.dayOfMonth != 1 || date.monthValue % 3 != 1) ->
+                    problem("bcb-sgs.quarterly", artifact, "A quarterly value must be dated the first day of a quarter: $date", "/$i", series, date)
                 number(row.path("valor").asText()) == null ->
                     problem("bcb-sgs.value", artifact, "No readable value: ${row.toString().take(200)}", "/$i/valor", series, date)
                 else -> null
             }
         }
         val unreadable = problems.mapTo(mutableSetOf()) { it.evidence.single().locator!!.split("/")[1].toInt() }
-        val running = { row: IndexedValue<JsonNode> -> monthlySeries && LocalDate.parse(row.value["data"].asText(), DATE) >= runningMonth }
+        val unfinished = { row: IndexedValue<JsonNode> -> running != null && LocalDate.parse(row.value["data"].asText(), DATE) >= running }
         // The reference rate (TR) is the rate of the month of accrual that starts on a day, and its rows say where that
         // month ends (`dataFim`). The first of a month is stated twice: to the last day of the month and to the first of
         // the next. Only the row that ends on the same day of the next month is read, as on every other day.
@@ -127,10 +139,15 @@ class SgsService(
         // Without exactly one such row nothing says which to read: all are left, and the engine refuses the day aloud.
         val startsStatedTwice = statedTwice.filterValues { rows -> rows.count(monthFrom) == 1 }.keys
         val otherEnd = { row: IndexedValue<JsonNode> -> row.value.path("data").asText() in startsStatedTwice && !monthFrom(row.value) }
-        val candidates = root.withIndex().filter { it.index !in unreadable && !running(it) && !otherEnd(it) }.map { (i, row) ->
+        val candidates = root.withIndex().filter { it.index !in unreadable && !unfinished(it) && !otherEnd(it) }.map { (i, row) ->
             val date = LocalDate.parse(row["data"].asText(), DATE)
             ObservationCandidate(
-                series, if (monthlySeries) ReferencePeriod.month(YearMonth.from(date)) else ReferencePeriod.day(date),
+                series,
+                when {
+                    monthlySeries -> ReferencePeriod.month(YearMonth.from(date))
+                    quarterlySeries -> ReferencePeriod(date, date.plusMonths(3).minusDays(1))
+                    else -> ReferencePeriod.day(date)
+                },
                 number(row["valor"].asText()), if (series in scheduled && date > retrievedOn) ValueKind.SCHEDULED else ValueKind.OBSERVED,
                 listOf(Evidence(artifact.retrieval.id, EvidenceClaim.OBSERVATION_VALUE, "/$i/valor")),
             )
