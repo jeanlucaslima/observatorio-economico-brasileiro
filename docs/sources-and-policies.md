@@ -95,13 +95,32 @@ after our last look. A modification on the day of the last look is checked once 
 
 | | `SgsService` (BCB) | `SidraService` (IBGE) |
 |---|---|---|
-| Reads | Daily series | Monthly national tables, any number of variables |
-| Window | At most 10 years per request, split by `plan` | Any |
+| Reads | Daily and monthly series | Monthly, quarterly and yearly tables, for Brazil or the states, with classifications |
+| Window | Daily: at most 10 years per request, split by `plan`. Monthly: whole | Split by `plan` to stay under 20,000 values |
 | Nothing in the window | Status 404 with "Value(s) not found" | Status 200 with only the header row |
-| Missing values | The day is left out | `...`, `..` or `X` |
-| Checked on every answer | Dates and plain decimals within the window | Column names, unit, month and variable |
+| Missing values | The period is left out | `...`, `..` or `X`. `-` too, outside monthly national tables |
+| Checked on every answer | Dates and plain decimals within the window | Column names, unit, period, place, category and variable |
 | Not offered | Unit, publication and revision dates | Those are in another service, not used yet |
 
-To add a series one of them can read, edit `Portfolio`. Known gaps for the next sources: monthly and
-`SCHEDULED` SGS series, and SIDRA moving quarters, quarters, classifications and states. Moving quarters are
-refused, not misread: their codes look like months.
+| | `RtnService` (Treasury) | `DpfService` (Treasury) |
+|---|---|---|
+| Reads | Table 1.1 of the monthly bulletin's workbook: the central government's primary result | Annex 2.1 in the catalogue's workbook: the stock of the federal public debt |
+| Address | Changes each month. The bulletin's page is asked first and the workbook is a follow-up | Fixed, overwritten each month |
+| Window | The whole history, every time | The whole history, every time |
+| Missing values | An empty cell is no value | An empty cell is no value |
+| Checked on every answer | Title, unit, an unbroken run of months, each line's number and label, lines 1 - 2 - 4 = 5 | Title, unit, an unbroken run of months from December 2000, each line's block and label |
+
+Workbooks are read by `Xlsx`, which needs only the JDK. It gives numbers exactly as stored and reads nothing
+but cell values: no formulas are evaluated, and external links are ignored.
+
+To add a series one of them can read, edit the publisher's file in `connectors` (`BcbSgs.kt`, `IbgeSidra.kt`,
+`Treasury.kt`, `TreasuryDebt.kt`). Known gaps:
+
+- `SCHEDULED` SGS series, such as 432, which lists future days.
+- SIDRA moving quarters. They are refused, not misread: their codes look like months.
+- SIDRA's `-` is recorded as missing. IBGE uses it for a true zero, which matters for crop tables. Decide
+  this before adding one.
+- A yearly value published before its year ends, such as the population estimate, is set aside until the
+  year is over, because a period that has not ended cannot hold an `OBSERVED` value.
+- Past editions of a workbook are kept as files only. Reading them as past values needs the
+  `VERSION_AVAILABILITY` claim, which the engine does not record yet.
