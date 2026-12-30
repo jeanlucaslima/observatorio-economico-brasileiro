@@ -182,7 +182,10 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(accounts + reports, portfolio.onRequest.filter { it.startsWith("stn-siconfi-") }.toSet())
         // Credit by state and by modality are the other groups asked for by name: one request per series is too many each night.
         assertEquals(81 + 47, (portfolio.onRequest - accounts - reports).count { it.startsWith("bcb-sgs-") })
-        assertEquals(567 + 270 + 81 + 47, portfolio.onRequest.size)
+        // And the transfers to states, whose history is a file a month.
+        val transfers = portfolio.onRequest.count { it.startsWith("stn-transfers-") }
+        assertEquals(432, transfers)
+        assertEquals(567 + 270 + 81 + 47 + transfers, portfolio.onRequest.size)
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->
                 dataset.series.filter { it.seriesId !in portfolio.onRequest }.groupBy { it.distributionId to it.coverage.from }.entries.sumOf { (shared, described) ->
