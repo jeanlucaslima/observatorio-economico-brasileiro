@@ -183,7 +183,13 @@ internal val SGS_SERIES: List<SgsEntry> = listOf(
     monthly(29034, "household-debt-service", "Comprometimento de renda das famílias", "Household debt service ratio", Units.percent, "2005-03-01", 50, 95, "Household debt service as a share of income"),
     monthly(20539, "credit-balance", "Saldo de crédito do SFN", "Credit balance of the financial system", Units.brlMillion, "2007-03-01", description = "Outstanding credit of the financial system"),
     monthly(20622, "credit-to-gdp", "Crédito/PIB", "Credit to GDP", Units.percent, "2007-03-01", description = "Outstanding credit as a share of GDP"),
-    monthly(20714, "credit-interest-nonearmarked", "Taxa média de juros do crédito livre", "Average interest rate on non-earmarked credit", Units.percentPerYear, "2011-03-01"),
+    // 20714 is the rate on all credit: the Banco Central names it "Taxa média de juros das operações de crédito - Total",
+    // and the non-earmarked total is 20717. It was first registered as the non-earmarked rate. A series cannot change
+    // its indicator, so the indicator keeps its misleading id and now describes what the series really is.
+    monthly(
+        20714, "credit-interest-nonearmarked", "Taxa média de juros das operações de crédito - Total", "Average interest rate on credit, total", Units.percentPerYear, "2011-03-01",
+        description = "Average interest rate on all credit operations, earmarked and non-earmarked. The id of this indicator is a misnomer",
+    ),
     monthly(13762, "gross-government-debt", "Dívida bruta do governo geral/PIB", "General government gross debt to GDP", Units.percent, "2006-12-01", description = "General government gross debt as a share of GDP"),
     monthly(4513, "public-net-debt", "Dívida líquida do setor público/PIB", "Public sector net debt to GDP", Units.percent, "2001-12-01", description = "Public sector net debt as a share of GDP"),
 
