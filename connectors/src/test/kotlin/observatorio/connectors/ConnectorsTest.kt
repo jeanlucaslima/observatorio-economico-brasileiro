@@ -116,6 +116,18 @@ class SgsServiceTest : SourceServiceContract() {
     }
 
     @Test
+    fun `reads another monthly series, credit to GDP`() {
+        val monthly = need("bcb-sgs-api", "bcb-sgs", "bcb-sgs-20622", "2026-01-01", "2026-12-31")
+        val url = service.plan(monthly).single().requests.single().uri.toString()
+        val result = service.interpret(listOf(Artifact(Retrieval("r", "bcb-sgs", "bcb-sgs-api", AT, url, "h", httpStatus = 200), recorded("sgs-20622-2026.json"))))
+        assertEquals(11, result.candidates.size)
+        assertEquals(emptyList(), result.problems)
+        val november = result.candidates.single { it.period.start == LocalDate.parse("2026-11-01") }
+        assertEquals("55.23", november.value!!.toPlainString())
+        assertEquals(LocalDate.parse("2026-11-30"), november.period.end)
+    }
+
+    @Test
     fun `the holiday calendar matches ten years of published days`() {
         val days = ObjectMapper().readTree(recorded("sgs-11-2017-2026.json"))
             .map { LocalDate.parse(it["data"].asText(), DateTimeFormatter.ofPattern("dd/MM/yyyy")) }
