@@ -273,6 +273,16 @@ abstract class IngestionStoreContract {
     }
 
     @Test
+    fun `only one writer at a time`() = runBlocking {
+        store.exclusively {
+            assertFailsWith<AnotherWriter> { store.exclusively { } }
+            store.publish(batch("b1", revision(1, "1")))
+        }
+        assertFailsWith<IllegalStateException> { store.exclusively { error("a failed run") } }
+        assertEquals("free again", store.exclusively { "free again" })
+    }
+
+    @Test
     fun `keeps attempts and executions`() = runBlocking {
         val attempt = Attempt(
             "d", "api", listOf("s", "t"), january(1), january(9), NOW, AttemptOutcome.FAILED, "1", "offline", NOW.plusSeconds(60),

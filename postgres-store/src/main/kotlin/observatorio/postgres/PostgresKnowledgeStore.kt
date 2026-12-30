@@ -9,7 +9,9 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import javax.sql.DataSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import observatorio.ingestion.AnotherWriter
 import observatorio.ingestion.Attempt
 import observatorio.ingestion.AttemptOutcome
 import observatorio.ingestion.BatchContext
@@ -107,6 +109,20 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
                 connection.block().also { connection.commit() }
             }
         }
+
+    /** Held by a connection of its own, so PostgreSQL releases it as soon as this process is gone. */
+    override suspend fun <T> exclusively(block: suspend () -> T): T {
+        val connection = withContext(Dispatchers.IO) { dataSource.connection }
+        try {
+            val locked = withContext(Dispatchers.IO) {
+                connection.query("SELECT pg_try_advisory_lock(hashtext(current_schema() || ':writer')) locked") { it.getBoolean("locked") }
+            }.single()
+            if (!locked) throw AnotherWriter()
+            return block()
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { connection.close() }
+        }
+    }
 
     // Catalog
 

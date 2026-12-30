@@ -4,8 +4,10 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.SortedMap
 import java.util.TreeMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import observatorio.ingestion.AnotherWriter
 import observatorio.ingestion.Attempt
 import observatorio.ingestion.BatchContext
 import observatorio.ingestion.CatalogEntries
@@ -93,6 +95,17 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
                 0,
                 seededAt,
             )
+        }
+    }
+
+    private val writing = AtomicBoolean()
+
+    override suspend fun <T> exclusively(block: suspend () -> T): T {
+        if (!writing.compareAndSet(false, true)) throw AnotherWriter()
+        return try {
+            block()
+        } finally {
+            writing.set(false)
         }
     }
 

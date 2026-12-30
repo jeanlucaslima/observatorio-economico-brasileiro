@@ -219,7 +219,20 @@ interface QualityReader {
     suspend fun quarantine(datasetId: String): List<Recorded<QuarantinedRecord>>
 }
 
+/** Thrown when another run is already writing. */
+class AnotherWriter : IllegalStateException("Another ingestion is already running against this store")
+
+interface WriterLock {
+    /**
+     * Runs [block] while no other writer can. Throws [AnotherWriter] at once if there is one.
+     *
+     * The lock ends with the process holding it, however that ends. [KnowledgeWriter.commit] still
+     * detects a stale writer, in case the lock was lost on the way.
+     */
+    suspend fun <T> exclusively(block: suspend () -> T): T
+}
+
 /** Everything ingestion needs from one database. */
 interface IngestionStore :
     CatalogReader, CatalogWriter, ObservationReader, KnowledgeWriter, LogReader, RetrievalLog, AttemptLog,
-    SyncStateReader, ExecutionLog, QualityReader
+    SyncStateReader, ExecutionLog, QualityReader, WriterLock
