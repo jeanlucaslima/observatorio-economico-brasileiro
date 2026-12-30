@@ -68,7 +68,20 @@ class Ingestion(
             service.datasets.forEach { described ->
                 store.uninterpretedGroups(described.dataset.id).filter { it.serviceId == service.interpreter.serviceId }.forEach {
                     tally.add("groups resumed")
-                    conclude(it, service, tally)
+                    if (service in services) {
+                        conclude(it, service, tally)
+                    } else {
+                        // What another run left must not stop this one, which asked nothing of that service.
+                        try {
+                            conclude(it, service, tally)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: ConcurrentWriter) {
+                            throw e
+                        } catch (e: Exception) {
+                            tally.missing += "${label(it)}: could not be concluded. $e"
+                        }
+                    }
                 }
             }
         }
@@ -196,7 +209,9 @@ class Ingestion(
     private fun clockProblem(answer: FetchResult.Answer): String? {
         val made = answer.headers["date"]?.let(::parseHttpDate) ?: return null
         val now = now()
-        val apart = (listOf(0L) + ages(answer.headers)).minOf { Duration.between(made.plusSeconds(it), now).abs() }
+        // Two caches in a row each state their own age, and the present is then the date plus both.
+        val stated = ages(answer.headers).filter { it <= MAX_CACHE_AGE.seconds }
+        val apart = (listOf(0L) + stated + stated.sum()).minOf { Duration.between(made.plusSeconds(it), now).abs() }
         return if (apart > CLOCK_TOLERANCE) "This machine's clock and the server's are $apart apart" else null
     }
 
@@ -211,7 +226,8 @@ class Ingestion(
         val content = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(answer.bytes))
         val since = store.groups(datasetId).filter { it.distributionId == request.distributionId && it.capturedAt > made }
         val newer = store.retrievalsById(since.flatMap { it.retrievalIds }.toSet()).values
-            .filter { it.requestUrl == request.uri.toString() && it.contentSha256 != content }
+            // A fragment is ours, never sent: some addresses carry the window in it, and it differs every night.
+            .filter { it.requestUrl.substringBefore('#') == request.uri.toString().substringBefore('#') && it.contentSha256 != content }
             .filter { madeAt(it.responseHeaders, it.retrievedAt) > made + CLOCK_TOLERANCE }
             .maxByOrNull { it.retrievedAt } ?: return null
         return "The source served a copy made at $made, older than the different one captured at ${newer.retrievedAt}"
@@ -220,11 +236,12 @@ class Ingestion(
     /** When the origin made an answer received at [received]: the earliest of what its date and its cache ages say. */
     private fun madeAt(headers: Map<String, String>, received: Instant): Instant {
         val dated = headers["date"]?.let { runCatching { parseHttpDate(it) }.getOrNull() }?.takeIf { it < received } ?: received
-        return minOf(dated, received.minusSeconds(ages(headers).maxOrNull() ?: 0))
+        return minOf(dated, received.minusSeconds(ages(headers).sum()))
     }
 
+    /** Every age stated, however long: a copy is no fresher for being held longer than we would believe of a clock. */
     private fun ages(headers: Map<String, String>) =
-        CACHE_AGE_HEADERS.mapNotNull { headers[it]?.trim()?.toLongOrNull() }.filter { it in 0..MAX_CACHE_AGE.seconds }
+        CACHE_AGE_HEADERS.mapNotNull { headers[it]?.trim()?.toLongOrNull() }.filter { it in 0..MAX_STATED_AGE }
 
     // Conclusion
 
@@ -365,8 +382,11 @@ class Ingestion(
         val CLOCK_TOLERANCE: Duration = Duration.ofHours(1)
         val CACHE_AGE_HEADERS = listOf("age", "x-varnish-age")
 
-        /** An age beyond this is not believed, and counts as none. */
-        val MAX_CACHE_AGE: Duration = Duration.ofDays(30)
+        /** An age beyond this does not vouch for the clock. Long, for a cache may keep a file that seldom changes. */
+        val MAX_CACHE_AGE: Duration = Duration.ofDays(400)
+
+        /** Beyond any age a cache states, and small enough to add to a time. */
+        const val MAX_STATED_AGE = 100L * 366 * 24 * 3600
 
         /** Runs in which a group may fail for reasons outside its data before it is set aside. */
         const val TRIES_PER_GROUP = 3

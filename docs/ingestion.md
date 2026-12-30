@@ -359,8 +359,8 @@ concludes groups that earlier runs captured, without the network, then plans, ca
 | HTTP status | Each request lists the statuses that are answers. BCB says "nothing in this window" with 404 |
 | Retries | 3 per request, with backoff, for connection errors, 408, 425, 429 and 5xx. A longer `Retry-After` is stored and honoured by later runs |
 | Bounds per run | 1 s between requests to a host, 500 requests, 2 hours, 32 MB and 60 s per answer. A host is left alone after 3 failed requests in a row |
-| Clock | Nothing is captured if this clock is behind the last capture, or over an hour from both the server's `Date` and that date plus the age a cache states in `Age` or `X-Varnish-Age` (caches state the present either way) |
-| Stale copy | An answer a cache made before an earlier capture of the same address, and whose bytes differ from it, is not kept: another machine of the cache is serving an older edition. The group fails and the next run asks again |
+| Clock | Nothing is captured if this clock is behind the last capture, or over an hour from the server's `Date`, from that date plus an age a cache states in `Age` or `X-Varnish-Age`, and from that date plus both (caches state the present in any of these ways). An age over 400 days vouches for nothing |
+| Stale copy | An answer a cache made before an earlier capture of the same address, and whose bytes differ from it, is not kept: another machine of the cache is serving an older edition. The group fails and the next run asks again. Known limits: a page that differs on every rendering, or a good file served after a night's error page, is refused until the cache renews it |
 | Interrupted capture | Artifacts up to an hour old join the next group instead of being fetched again |
 
 A group set aside keeps its artifacts. Reading them again needs reprocessing (step 7).

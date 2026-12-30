@@ -160,7 +160,7 @@ internal fun receitaFederalStates(url: String = RFB_STATES_FILE): PortfolioPart 
  * fetched is left out.
  */
 internal class RfbStateService(dataset: Dataset, private val distribution: Distribution, series: List<SeriesDescriptor>) : SourceService {
-    override val interpreter = Interpreter("rfb-collection-by-state", "2")
+    override val interpreter = Interpreter("rfb-collection-by-state", "3")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
     private val seriesIds = series.map { it.seriesId }
 

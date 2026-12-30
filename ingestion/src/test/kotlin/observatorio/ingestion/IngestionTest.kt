@@ -291,6 +291,12 @@ class IngestionTest {
         assertEquals(emptyList(), ingest().missing)
         fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to "Thu, 01 May 2025 14:00:00 GMT", "age" to "545070")) }
         assertContains(ingest().missing.single(), "apart")
+        // Two caches in a row: the first held it twelve hours and says so its way, the second three more.
+        fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to "Wed, 30 Apr 2025 21:00:00 GMT", "age" to "10800", "x-varnish-age" to "43200")) }
+        assertEquals(emptyList(), ingest().missing)
+        // A file that seldom changes may be held for months.
+        fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to "Tue, 01 Apr 2025 12:00:00 GMT", "x-varnish-age" to "2592000")) }
+        assertEquals(emptyList(), ingest().missing)
         // The present is one of the two, not anything between them: this clock would be three days wrong either way.
         fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to "Mon, 28 Apr 2025 12:00:00 GMT", "age" to "545070")) }
         assertContains(ingest().missing.single(), "apart")
@@ -309,6 +315,9 @@ class IngestionTest {
         fetch = { FetchResult.Answer(200, "old".toByteArray() + revised, mapOf("date" to "Tue, 22 Apr 2025 12:00:00 GMT", "x-varnish-age" to "864000")) }
         assertContains(ingest().missing.single(), "older than the different one")
         assertEquals(before, values())
+        // So does a cache that gives the date of now and an age, however long it has held the copy.
+        fetch = { FetchResult.Answer(200, "old".toByteArray() + revised, mapOf("date" to "Fri, 02 May 2025 12:00:00 GMT", "age" to "${500L * 24 * 3600}")) }
+        assertContains(ingest().missing.single(), "older than the different one")
         // The same bytes from an older copy change nothing, and are accepted.
         fetch = { FetchResult.Answer(200, answer(it).bytes, mapOf("date" to "Tue, 22 Apr 2025 12:00:00 GMT", "x-varnish-age" to "864000")) }
         assertEquals(emptyList(), ingest().missing)
