@@ -123,7 +123,7 @@ The other services, each in a file of its own in `connectors`:
 | `SiconfiDcaService` (`Siconfi.kt`) | Treasury, SICONFI API | Each state's yearly revenue and expenditure from its declared accounts (DCA) | 1 per state and year: 378. On request only |
 | `SiconfiRgfService` (`SiconfiRgf.kt`) | Treasury, SICONFI API | Each state's debt and executive personnel spending against net current revenue at year end (RGF) | 1 per state and year: 324. On request only |
 | `ReceitaFederal.kt` | Receita Federal, two workbooks | Federal collection by tax, 1994 onwards; and the monthly report's table III | 3 |
-| `Epe.kt` | EPE, one workbook | Electricity consumption and consumers by class and region | 1 |
+| `Epe.kt` | EPE, one workbook | Electricity consumption by class, region, state and captive or free market, and consumers by region | 1 |
 | `Ons.kt` | ONS, one CSV per year and measure | Daily load and stored energy by subsystem | 2 per year: 54 |
 | `WorldBank.kt` | World Bank, the Pink Sheet's monthly workbook | Commodity prices and indices | 1 |
 | `BcbRealEstate.kt` | Banco Central, Olinda | Real estate credit and its sources, monthly | 2 |

@@ -31,7 +31,7 @@ class EpeConsumptionServiceTest : SourceServiceContract() {
     @Test
     fun `asks for the one workbook, for every series`() {
         val group = service.plan(need).single()
-        assertEquals(66, group.seriesIds.size)
+        assertEquals(231, group.seriesIds.size)
         assertEquals(
             "https://www.epe.gov.br/sites-pt/publicacoes-dados-abertos/publicacoes/Documents/CONSUMO%20MENSAL%20DE%20ENERGIA%20EL%c3%89TRICA%20POR%20CLASSE.xlsx",
             group.requests.single().uri.toString(),
@@ -54,7 +54,53 @@ class EpeConsumptionServiceTest : SourceServiceContract() {
         assertEquals("RESIDENCIAL!B35", south.evidence.single().locator)
         assertEquals("1035", south.value!!.toPlainString())
         assertEquals("CONSUMIDORES TOTAIS!B9", result.candidates.first { it.seriesId == "epe-consumption-consumers-region-north" && it.period.start.year == 2005 }.evidence.single().locator)
-        assertEquals(66, result.covers.size)
+        assertEquals(231, result.covers.size)
+    }
+
+    @Test
+    fun `reads the captive and free markets, where the free one may lack two lines`() {
+        val result = read(book)
+        val free = result.candidates.filter { it.seriesId == "epe-consumption-free-residential" }
+        // The block of 2004 has no row for them.
+        assertEquals(listOf("2005-01-01", "2005-02-01"), free.map { "${it.period.start}" })
+        assertEquals("LIVRE!B21", free.first().evidence.single().locator)
+        assertEquals("1000", free.first().value!!.toPlainString())
+        assertEquals("CATIVO!B31", result.candidates.first { it.seriesId == "epe-consumption-captive-region-north" }.evidence.single().locator)
+        val lacking = read(epeWorkbook(edit = { sheet, ref, xml -> if (sheet == "CATIVO" && ref == "A21") "" else xml }))
+        assertEquals(listOf("epe.layout"), lacking.problems.map { it.ruleId })
+        assertEquals(true, lacking.candidates.none { it.seriesId.startsWith("epe-consumption-captive") })
+    }
+
+    @Test
+    fun `reads each state from its own row and column, and not their sum`() {
+        val result = read(book)
+        val acre = result.candidates.filter { it.seriesId == "epe-consumption-residential-uf12" }
+        assertEquals(listOf("2004-01-01", "2004-02-01", "2004-03-01", "2005-01-01", "2005-02-01"), acre.map { "${it.period.start}" })
+        assertEquals("CONSUMO RESIDENCIAL POR UF!B9", acre.first().evidence.single().locator)
+        assertEquals("CONSUMO RESIDENCIAL POR UF!O9", acre.last().evidence.single().locator)
+        assertEquals("122", acre.last().value!!.toPlainString())
+        assertEquals(listOf(ReleaseStage.UNSPECIFIED, ReleaseStage.PROVISIONAL), listOf(acre.first().stage, acre.last().stage))
+        assertEquals(135, result.covers.count { "-uf" in it.seriesId })
+    }
+
+    @Test
+    fun `refuses a sheet by state with another title, month, year or state, and reads the others`() {
+        fun change(at: String, to: String) = epeWorkbook(edit = { sheet, ref, xml -> if (sheet == "CONSUMO OUTROS POR UF" && ref == at) to else xml })
+        listOf(
+            change("A2", text("A2", "Número de consumidores")),
+            change("C6", text("C6", "MAR")),
+            change("N5", text("N5", "2004")),
+            change("O5", text("O5", "2005")),
+            change("A7", text("A7", "TOTAL")),
+            change("A9", text("A9", "Acri")),
+            change("A9", text("A9", "Rondonia")),
+            change("A9", ""),
+            change("B9", text("B9", "n.d.")),
+        ).forEach {
+            val result = read(it)
+            assertEquals(listOf("epe.layout" to Severity.ERROR), result.problems.map { p -> p.ruleId to p.severity })
+            assertEquals(204, result.covers.size)
+        }
     }
 
     @Test
@@ -84,8 +130,8 @@ class EpeConsumptionServiceTest : SourceServiceContract() {
         ).forEach {
             val result = read(it)
             assertEquals(listOf("epe.layout" to Severity.ERROR), result.problems.map { p -> p.ruleId to p.severity })
-            assertEquals(0, result.candidates.count { c -> c.seriesId.startsWith("epe-consumption-commercial") })
-            assertEquals(55, result.covers.size)
+            assertEquals(0, result.candidates.count { c -> c.seriesId.startsWith("epe-consumption-commercial") && "-uf" !in c.seriesId })
+            assertEquals(220, result.covers.size)
         }
         assertEquals(listOf(Severity.ERROR), read("<html>".toByteArray()).problems.map { it.severity })
     }
@@ -96,12 +142,19 @@ class EpeConsumptionServiceTest : SourceServiceContract() {
         assertEquals(listOf(Triple("epe.identity", Severity.WARNING, "epe-consumption-total")), result.problems.map { Triple(it.ruleId, it.severity, it.seriesId) })
         assertEquals(LocalDate.parse("2005-01-01"), result.problems.single().periodStart)
         assertEquals(true, result.candidates.any { it.seriesId == "epe-consumption-total" })
+
+        val market = read(epeWorkbook(edit = { sheet, ref, xml -> if (sheet == "LIVRE" && ref == "B7") number(ref, "9999") else xml }))
+        assertEquals(listOf("epe-consumption-total"), market.problems.map { it.seriesId })
+        val state = read(epeWorkbook(edit = { sheet, ref, xml -> if (sheet == "CONSUMO OUTROS POR UF" && ref == "B9") number(ref, "9999") else xml }))
+        assertEquals(listOf("epe-consumption-total-uf12"), state.problems.map { it.seriesId })
     }
 }
 
 /**
- * The six sheets read. A class's value is 1000 (2000, 3000, 4000) plus its row and, after January, month - 1.
- * The total's is their sum. [edit] may replace the XML of any cell.
+ * The sheets read. A class's value is 1000 (2000, 3000, 4000) plus its row and, after January, month - 1.
+ * The total's is their sum. The free market's is 1000 and the captive one's the rest of the total.
+ * A state class's value is 100 times the class plus its row and the months before it; its total is their sum.
+ * [edit] may replace the XML of any cell.
  */
 private fun epeWorkbook(edit: (String, String, String) -> String = { _, _, xml -> xml }): ByteArray {
     val months = listOf("JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ")
@@ -140,7 +193,63 @@ private fun epeWorkbook(edit: (String, String, String) -> String = { _, _, xml -
         label(20, "*Dados preliminares (última atualização: 2005-03-18)")
         sheet.name to rows.entries.joinToString("") { (row, cells) -> """<row r="$row">${cells.joinToString("")}</row>""" }
     }
-    return sheetsWorkbook(sheets)
+    val markets = EPE_MARKET_SHEETS.map { sheet ->
+        val rows = sortedMapOf<Int, MutableList<String>>()
+        fun put(column: String, row: Int, xml: (String) -> String) {
+            val ref = "$column$row"
+            rows.getOrPut(row) { mutableListOf() } += edit(sheet.name, ref, xml(ref))
+        }
+        fun label(row: Int, value: String) = put("A", row) { text(it, value) }
+        label(1, "Empresa de Pesquisa Energética - EPE")
+        label(2, "Consumo de energia elétrica na rede (MWh)")
+        // Each block is 19 rows here and 13 in the other sheets, whose values these follow.
+        listOf(Triple(6, 6, "2005*"), Triple(28, 22, "2004")).forEach { (header, other, year) ->
+            val filled = if (year == "2004") 3 else 2
+            columns.forEach { column -> put(column, header - 1) { text(it, year) } }
+            columns.forEachIndexed { i, column -> put(column, header) { text(it, months[i]) } }
+            put("N", header) { text(it, "ANO") }
+            val lines = listOf(sheet.total, "REGIÃO GEOGRÁFICA", "Norte", "Nordeste", "Sudeste", "Sul", "Centro-Oeste", "SUBSISTEMA ELÉTRICO", "Sistemas isolados", "Norte", "Nordeste", "Sudeste/C. Oeste", "Sul", "CLASSE", "Residencial", "Industrial", "Comercial", "Outros")
+            lines.forEachIndexed { i, line ->
+                val row = header + 1 + i
+                if (sheet.slug == "free" && year == "2004" && (line == "Sistemas isolados" || line == "Residencial")) return@forEachIndexed
+                label(row, line)
+                if (line == "REGIÃO GEOGRÁFICA" || line == "SUBSISTEMA ELÉTRICO" || line == "CLASSE") return@forEachIndexed
+                columns.forEachIndexed { m, column ->
+                    val total = 10000 + 4 * (other + 1 + i + m)
+                    put(column, row) { if (m < filled) number(it, "${if (sheet.slug == "free") 1000 else total - 1000}") else text(it, "") }
+                }
+            }
+        }
+        sheet.name to rows.entries.joinToString("") { (row, cells) -> """<row r="$row">${cells.joinToString("")}</row>""" }
+    }
+    // Columns B to M are 2004, with three months, and N to Y are 2005, with two.
+    val across = ('B'..'Y').map { it.toString() }
+    val states = EPE_STATE_SHEETS.mapIndexed { index, sheet ->
+        val rows = sortedMapOf<Int, MutableList<String>>()
+        fun put(column: String, row: Int, xml: (String) -> String) {
+            val ref = "$column$row"
+            rows.getOrPut(row) { mutableListOf() } += edit(sheet.name, ref, xml(ref))
+        }
+        fun label(row: Int, value: String) = put("A", row) { text(it, value) }
+        label(1, "Empresa de Pesquisa Energética - EPE")
+        label(2, "Consumo de energia elétrica na rede (MWh)")
+        across.forEachIndexed { i, column ->
+            put(column, 5) { text(it, if (i < 12) "2004" else "2005*") }
+            put(column, 6) { text(it, months[i % 12]) }
+        }
+        val names = listOf("TOTAL POR UF", "Rondonia", "Acre", "Amazonas", "Roraima", "Para", "Amapa", "Tocantins", "Maranhao", "Piaui", "Ceara", "Rio Grande do Norte", "Paraiba", "Pernambuco", "Alagoas", "Sergipe", "Bahia", "Minas Gerais", "Espirito Santo", "Rio de Janeiro", "Sao Paulo", "Parana", "Santa Catarina", "Rio Grande do Sul", "Mato Grosso do Sul", "Mato Grosso", "Goias", "Distrito Federal")
+        names.forEachIndexed { i, name ->
+            val row = 7 + i
+            label(row, name)
+            across.forEachIndexed { m, column ->
+                val value = if (index == 0) 1000 + 4 * (row + m) else 100 * index + row + m
+                put(column, row) { if (m < 3 || m in 12..13) number(it, "$value") else text(it, "") }
+            }
+        }
+        label(35, "Nota: texto de teste")
+        sheet.name to rows.entries.joinToString("") { (row, cells) -> """<row r="$row">${cells.joinToString("")}</row>""" }
+    }
+    return sheetsWorkbook(sheets + markets + states)
 }
 
 private fun sheetsWorkbook(sheets: List<Pair<String, String>>): ByteArray {
