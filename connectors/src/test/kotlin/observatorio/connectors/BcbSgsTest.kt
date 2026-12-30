@@ -15,7 +15,7 @@ class BcbSgsTest {
     @Test
     fun `each code is listed once, and shared indicators tell their series apart`() {
         assertEquals(SGS_SERIES.size, entries.size)
-        assertEquals(137, SGS_SERIES.size)
+        assertEquals(147, SGS_SERIES.size)
         val identities = SGS_SERIES.map { entry -> Triple(entry.indicator.id, entry.frequency, (entry.geography + entry.dimensions).map { it.code }.toSet()) }
         assertEquals(identities.size, identities.toSet().size)
         assertEquals(SGS_SERIES.map { it.indicator }.distinct().size, SGS_SERIES.map { it.indicator.id }.distinct().size)

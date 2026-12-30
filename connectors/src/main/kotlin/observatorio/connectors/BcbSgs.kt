@@ -147,7 +147,26 @@ private fun activityOf(state: String, unadjusted: Int, adjusted: Int? = null, fr
     return listOfNotNull(one(unadjusted, UNADJUSTED, "not seasonally adjusted"), adjusted?.let { one(it, ADJUSTED, "seasonally adjusted") })
 }
 
-/** Regional activity of the states the source covers. Its indices of whole regions are left out: we have no geography scheme for them. */
+/**
+ * The regional activity index of one of IBGE's five major regions. A region is not a place the geography schemes can
+ * name, so it is a dimension of its own, with the codes the EPE's regions already use, and the series has no geography.
+ */
+private fun activityOfRegion(region: String, name: String, unadjusted: Int, adjusted: Int): List<SgsEntry> {
+    val place = listOf(Dimension("region", "ibge-region", region, name))
+    fun one(code: Int, adjustment: Dimension, words: String) =
+        of(code, IBCR, "Regional economic activity index (IBCR), $name region, $words", Units.index, "2003-01-01", ACTIVITY, adjustment, geography = place)
+    return listOf(one(unadjusted, UNADJUSTED, "not seasonally adjusted"), one(adjusted, ADJUSTED, "seasonally adjusted"))
+}
+
+private val REGION_ACTIVITY: List<SgsEntry> = listOf(
+    activityOfRegion("1", "Norte", 25406, 25407),
+    activityOfRegion("2", "Nordeste", 25388, 25389),
+    activityOfRegion("3", "Sudeste", 25393, 25395),
+    activityOfRegion("4", "Sul", 25400, 25403),
+    activityOfRegion("5", "Centro-Oeste", 25381, 25382),
+).flatten()
+
+/** Regional activity of the states the source covers. */
 private val STATE_ACTIVITY: List<SgsEntry> = listOf(
     activityOf("13", 25411, 25412),
     activityOf("15", 25409, 25410),
@@ -370,7 +389,7 @@ internal val SGS_SERIES: List<SgsEntry> = listOf(
     ),
     of(24363, IBC_BR, "Economic Activity Index (IBC-Br), not seasonally adjusted", Units.index, "2003-01-01", ACTIVITY, UNADJUSTED),
     of(24364, IBC_BR, "Economic Activity Index (IBC-Br), seasonally adjusted", Units.index, "2003-01-01", ACTIVITY, ADJUSTED),
-) + STATE_ACTIVITY
+) + STATE_ACTIVITY + REGION_ACTIVITY
 
 /** The Banco Central's time series system: one dataset, one API, one line per series in [SGS_SERIES]. */
 internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): PortfolioPart {
