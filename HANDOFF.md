@@ -3,9 +3,187 @@
 State as of 2026-12-29. The project is leaving the development machine for a dedicated Mac mini. This file and what
 it links to are all there is to know: nothing depends on earlier conversations.
 
-> **See [the 2026-12-30 session update](#session-update-2026-12-30--data-coverage-expanded) first.** It records
-> the deployment onto this machine and the first real expansion of data coverage, and supersedes the rows below
-> where they disagree.
+> **Read the overnight campaign's update just below first.** It supersedes everything after it where they
+> disagree, including the earlier update of the same day (deployment onto this machine, the first twelve series).
+
+## Session update, 2026-12-30 (overnight campaign) — from 12 series to 14,229
+
+An eight-hour autonomous session with subagents built connectors for most of the source inventory, ingested their
+history and verified it. Nothing was pushed. No sudo, no change to PostgreSQL's configuration or to the LaunchAgent,
+nothing deleted. The morning report, with what was verified and how, is `~/observatorio/overnight/morning-report.md`;
+the running log is `~/observatorio/overnight/progress.md`; research notes and sample files for every source are in
+`~/observatorio/overnight/research/`.
+
+### Current state
+- **Commit:** the one that adds this section, on top of `dc678a6` (the last change to code; the final full run
+  was made on it). 90 local commits after `5eb6a7c`. Working tree clean. Not pushed.
+- **Installed release:** `~/observatorio/app/current`, built from that commit by `ops/install.sh`.
+- **Database `observatorio`:** 14,229 series in 96 datasets, 14,206 with data; 1,745,402 revisions,
+  5,169 retrievals (artifacts), 832 findings, 519 quarantine rows. Migrated to V003 (backup taken
+  first: `~/observatorio/backups/2026-12-30T04-10-37Z`).
+- **Series without data, on purpose:** 22 `anp-gas-available-*` (held back: decision 14) and `anp-price-gnv-uf12`
+  (the ANP states no GNV price for Acre).
+- **Tests:** `fullTest` passes, restricted-role tests included.
+- **Nightly run:** a run that names no series plans 429 first requests (limit 500) and took 14 minutes with
+  nothing to change (06:17–06:31: 445 requests, 429 groups, 1,289,659 values unchanged, nothing new or revised).
+
+### Coverage by dataset (current values, first and last period)
+
+| Dataset | Series | Values | First | Last |
+|---|---|---|---|---|
+| `aneel-capacity-by-state` | 27 | 1,777 | 2006-12 | 2026-09 |
+| `aneel-capacity-by-type` | 8 | 516 | 2001-12 | 2026-09 |
+| `aneel-tariff-flags` | 1 | 143 | 2015-01 | 2026-11 |
+| `anp-fuel-prices` | 196 | 28,356 | 2013-01 | 2026-11 |
+| `anp-fuel-sales` | 216 | 95,688 | 1990-01 | 2026-11 |
+| `anp-production` | 142 | 40,414 | 1997-01 | 2026-10 |
+| `anp-trade` | 66 | 21,318 | 2000-01 | 2026-11 |
+| `bcb-payments` | 16 | 2,150 | 2002-04 | 2026-11 |
+| `bcb-pix` | 3 | 219 | 2020-11 | 2026-11 |
+| `bcb-real-estate` | 39 | 5,167 | 2014-04 | 2026-09 |
+| `bcb-sgs` | 715 | 303,643 | 1971-01 | 2027-01 |
+| `bndes-disbursements` | 35 | 13,299 | 1995-01 | 2026-09 |
+| `conab-grain-series` | 990 | 42,592 | 1977-01 | 2027-01 |
+| `epe-electricity-consumption` | 285 | 76,914 | 2004-01 | 2026-11 |
+| `ibge-sidra (all tables)` | 7,042 | 193,727 | 1970-01 | 2026-11 |
+| `ipea-ipeadata` | 45 | 12,721 | 1940-07 | 2026-11 |
+| `mdic-comex-monthly` | 220 | 79,186 | 1989-01 | 2026-11 |
+| `mds-bolsa-familia` | 168 | 21,756 | 2004-01 | 2026-11 |
+| `mds-cadunico` | 336 | 35,840 | 2012-08 | 2026-11 |
+| `memp-mapa-de-empresas` | 108 | 567 | 2026-05 | 2026-10 |
+| `mps-aeps` | 156 | 14,976 | 2018-01 | 2025-12 |
+| `ons-daily-inflow-energy` | 16 | 157,744 | 2000-01 | 2026-12 |
+| `ons-daily-load` | 4 | 39,424 | 2000-01 | 2026-12 |
+| `ons-daily-stored-energy` | 12 | 118,308 | 2000-01 | 2026-12 |
+| `ons-weekly-marginal-cost` | 16 | 18,352 | 2005-01 | 2026-12 |
+| `rfb-collection` | 43 | 14,719 | 1994-07 | 2026-11 |
+| `rfb-collection-by-state` | 675 | 194,694 | 2000-01 | 2026-10 |
+| `seade-gdp-monthly` | 24 | 6,936 | 2002-01 | 2026-09 |
+| `seade-gdp-quarterly` | 28 | 2,680 | 2002-01 | 2026-04 |
+| `senatran-frota` | 252 | 13,104 | 2014-01 | 2026-10 |
+| `stn-cofog-gg` | 11 | 165 | 2010-01 | 2024-01 |
+| `stn-ctb` | 8 | 128 | 2010-01 | 2025-01 |
+| `stn-dpf-stock` | 12 | 3,162 | 2000-12 | 2026-10 |
+| `stn-efgg` | 162 | 4,792 | 2010-01 | 2026-04 |
+| `stn-rmd` | 69 | 17,428 | 1999-12 | 2026-10 |
+| `stn-rtn` | 223 | 55,605 | 1997-01 | 2026-11 |
+| `stn-siconfi-dca` | 567 | 5,615 | 2013-01 | 2025-01 |
+| `stn-siconfi-dca-capitals` | 676 | 6,184 | 2013-01 | 2025-01 |
+| `stn-siconfi-rgf` | 270 | 2,185 | 2015-01 | 2025-01 |
+| `stn-siconfi-rgf-capitals` | 260 | 2,086 | 2015-01 | 2025-01 |
+| `world-bank-pink-sheet` | 87 | 63,435 | 1960-01 | 2026-11 |
+
+SIDRA is 100 or so tables counted as one line. Services, addresses and the rules of each source are in
+[docs/sources-and-policies.md](docs/sources-and-policies.md); the state of each inventory package is in
+[docs/sources/README.md](docs/sources/README.md) and `docs/sources/queue.json`.
+
+### What changed in the engine
+- **Kinds of series:** scheduled days (SGS 432), monthly, quarterly and yearly SGS and SIDRA series, SIDRA
+  classifications, states and listed municipalities, a spreadsheet reader, ZIP members, pages followed to files.
+- **`onRequest`:** a part or some of its series are left out of a run that names no series. This is how the
+  500-request limit is kept: see the list below. **Nothing refreshes these series unless someone names them.**
+- **`askedOnce`:** needs of one distribution that ask for the same addresses are asked for once.
+- **Classifier:** a quadratic step removed; a 190,000-value file is classified in seconds, not minutes.
+- **Clock and caches:** the clock check accepts the two ways caches state the present; an older copy than one
+  captured before is refused when its bytes differ; `x-varnish-age` is kept with each retrieval.
+- **Resumption:** a run concludes what any service left captured, and a failure there cannot stop the run.
+- **`capture`:** keeps a file as an artifact with who acquired it, read by nobody (Mapa de Empresas workbooks).
+- Two independent reviews of these changes found 16 defects between them; all but the ones listed under limits
+  were fixed with tests. Two more reviews, of statistical meaning, found 18 (false zeros, misleading titles, a
+  revision scope, estimates stored as observed): fixed, except source inconsistencies kept as served (decision
+  28) and a unit that is part of identity (decision 36). Three independent audits
+  re-read 340 sampled values and then 121,176 values from their artifacts: none differed.
+
+### Ingested only when named (commands)
+```shell
+# States' accounts and fiscal reports (SICONFI): one request per state and year, so a span of years at a time
+ops/observatorio.sh ingest $(ops/series-ids.sh stn-siconfi-dca) --from 2020-01-01 --to 2025-12-31
+ops/observatorio.sh ingest $(ops/series-ids.sh stn-siconfi-rgf)
+# Capitals: 364 and 312 requests, one run each
+ops/observatorio.sh ingest $(ops/series-ids.sh stn-siconfi-dca-capitals)
+ops/observatorio.sh ingest $(ops/series-ids.sh stn-siconfi-rgf-capitals)
+# ONS inflow energy and marginal cost, SENATRAN fleet, social security yearbooks, closed IPCA/INPC tables
+ops/observatorio.sh ingest $(ops/series-ids.sh 'ons-ena-%') $(ops/series-ids.sh 'ons-cmo-%')
+ops/observatorio.sh ingest $(ops/series-ids.sh senatran-frota) --from 2026-01-01
+ops/observatorio.sh ingest $(ops/series-ids.sh mps-aeps)
+ops/observatorio.sh ingest $(ops/series-ids.sh ibge-sidra-1419) $(ops/series-ids.sh ibge-sidra-1100)
+# SGS credit by state, by modality and rounds four to six (fiscal by level, balance of payments detail): one
+# request per series. Their codes are `seriesOnRequest` in BcbSgs.kt; `ops/series-ids.sh bcb-sgs` lists all.
+# Ipea's own series (two requests a series) and SIDRA's yearly and census tables
+ops/observatorio.sh ingest $(ops/series-ids.sh ipea-ipeadata)
+ops/observatorio.sh ingest $(ops/series-ids.sh 'ibge-sidra-9510-%')   # likewise 9509, 9418, 1685, 202, 9923, 9929, 1757, 10441, 4093, 5436
+# MDIC trade (its host omits an intermediate certificate, so curl fetches and the engine reads the inbox)
+ops/acquire-comex.sh        # prints the ingest command for the 32 partner series; the others are in the nightly run
+```
+`ops/series-ids.sh` (new) prints the ids of a dataset or of a `LIKE` pattern. A run may make 500 requests: split
+by years or by dataset when a group is larger.
+
+### Known limits found tonight
+- The stale-copy guard can refuse a page that differs on every rendering, or a good file served after a night's
+  error page, until the cache renews it. The run reports the group as failed with that reason.
+- CONAB: a crop year stays an estimate while the year after it is a forecast, so wheat of 2025 reads ESTIMATED
+  until CONAB stops calling 2026 a forecast.
+- An `OutOfMemoryError` while concluding a resumed group would stop every run until someone looks.
+- Titles repeat between old and new IBGE survey tables (5603/10455, 1407/10653, 2715/10762, 1419/7060,
+  1100/7063); the dataset tells them apart.
+- Units of `bcb-payments`, `rfb-collection-by-state`, `anp-trade`, `bndes-disbursements` and `mds-*` come from the
+  publishers' documentation, not from the files read.
+- 26 findings a run say the capitals have no accounts for 2026 yet; about 170 say CONAB's files break area × yield
+  = production, states ≠ Brazil or a region ≠ its states in some years (values kept as written).
+- Yearly series with values only in census years (SIDRA 202) hold nothing in between; nothing claims absence.
+- `~/observatorio/app` holds every release installed tonight (1.3 GB); old ones can be removed by the owner.
+- The 20 Mapa de Empresas "bulletins" in the archive are script-challenge pages, not PDFs.
+
+### Decisions needed from the owner
+1. **Nightly request budget.** A run may make 500 requests and the nightly one now plans about 400, because `ingest` asks every source for its whole history every night. Credit by state and by modality (SGS), the states' accounts and fiscal reports (SICONFI) and the ONS inflow and marginal-cost series are therefore ingested only when named, and nothing refreshes them. Choose: a need-driven nightly run (ask only for what is due), a higher limit, or a second scheduled job. I changed neither the limit nor the scheduler.
+2. **MDIC trade data needs a manual step.** `balanca.mdic.gov.br` omits its intermediate certificate. `ops/acquire-comex.sh` downloads with `curl` (which verifies) and records the acquisition; it is not in the nightly run. Alternative: allow the JDK to fetch missing intermediates (`com.sun.security.enableAIAcaIssuers`), which is a security setting and yours to decide.
+3. **Figures that would be our own sums.** Two connectors are written, tested and parked on local branches, not merged and not ingested: `pending/anac-sums` (air transport: national totals summed from airline rows) and `pending/transfers-sums` (constitutional transfers to states: months summed from ten-day amounts, incomplete months dropped by a rule). Decide whether derived sums may be stored as observations, and under which transformation.
+4. **Licences that forbid derivatives.** gov.br sites of the Receita Federal, MDIC, ANP, MEMP and MTE state CC BY-ND 3.0. Reading and storing is done; republishing transformed data needs your decision. SEADE, the MDS tool, SICONFI and the CTB state no licence. Two committed test fixtures are the Receita's real workbooks.
+5. **MDS route.** Bolsa Família and Cadastro Único are read from the VIS DATA tool's JSON output, addressed by table tokens taken from its catalogue. It is public and unauthenticated but not a documented API. Accept or drop.
+6. **Period conventions still open.** Focus expectations (not ingested); PNAD moving quarters (not read); IPCA-15, which IBGE labels with a calendar month but publishes about the 25th, so the engine holds each month until it ends; the yearly population estimate, held until January for the same reason.
+7. **Past editions as vintages.** 86 past RTN workbooks are kept as files. Reading them as what was known at the time needs the `VERSION_AVAILABILITY` claim in the engine.
+8. **SIDRA's `-`.** IBGE means zero; the reader records missing. Decide before crop tables are added.
+9. **Series identity choices made tonight that cannot change later.** Fiscal ratios of the states are split where the denominator's definition changed (personnel 2016/17, debt 2019/20); SICONFI revenue series are split at the 2018 reclassification; ANEEL capacity is `IRREGULAR` in frequency; SEADE's "12 months on the previous 12" has no transformation of its own; the monthly Pix series live in dataset `bcb-payments`; indicator id `credit-interest-nonearmarked` names the total rate (a misnomer kept). If any is wrong, the fix is a new series, not an edit.
+10. **Mapa de Empresas history.** Only May–October 2026 workbooks exist on the page. Earlier months, national totals and revised figures are only in the bulletin PDFs, which the site served to the engine as a script challenge. A person at a browser can save them into the inbox for `capture`.
+11. **Novo CAGED.** The Ministry's workbook is 45 MB on Google Drive (robots.txt disallows fetching; over the 32 MiB limit). Only the stocks the Banco Central republishes are held.
+12. **Still pending from before, untouched:** DataJud, Serasa, FGV, FipeZAP, FRED.
+13. **A bimonthly frequency.** The states' budget execution reports (RREO) are bimonthly and cumulative within the year. The model has no such frequency, and no transformation for an amount accumulated in the year (the year-to-date one is used for percentage changes). Both become part of a series' identity. Not built; a full history is 1,800 requests or more, so it would be on request.
+14. **The ANP's "available gas".** Read but held on request: the ANP's dictionary does not define it, 678 cells are negative, and it differs from production less reinjection, flaring and own use in 344 of 7,015 state-months. Keep, or drop.
+15. **CONAB's crop year.** Stored under the second year of the safra (1976/77 is 1977), from the bulletins' tables, not from a stated rule. Changing it later means new series.
+16. **SENATRAN's gaps.** Most months of 2015–2023 are `.xls` or `.rar`. A reader for the old Excel format would fill many of them; it is a new parser, so yours to approve.
+17. **Stale copies from caches.** The engine now refuses an answer older than one it captured before when the bytes differ. If a publisher legitimately serves two editions from one address this will show as a failed group naming the reason.
+18. **Income at the latest year's prices (SIDRA 7533).** IBGE restates the whole history every year at the new year's prices. It is stored as plain reais with that in the title; each yearly release will revise every value. Accept, or drop the series.
+19. **BNDES.** Only the three open CSVs (ODbL) are read; they state no national total, and none is summed. A workbook on the BNDES site states the total and subsectors but shows "all rights reserved" and changes address every edition. Current-year figures are provisional by that workbook's footnote; they are stored as observed.
+20. **Capitals' fiscal accounts.** A full history is 676 requests, so it takes two runs by name (accounts, then reports). Like every on-request group, nothing refreshes it.
+21. **A kind that changes with the calendar.** CONAB's unmarked running year is stored as an estimate and becomes observed on 1 January with the same value; the engine records that as a revision (up to 891 on 1 January 2027) though CONAB changed nothing. Either accept, or give the engine an outcome of its own for "same value, kind changed".
+22. **General government statistics** (Treasury, GFSM 2014) are read from two publication pages that state no licence. Percent-of-GDP lines and quarterly state and municipal figures were left out.
+23. **Metropolitan regions.** IBGE's regional inflation covers ten metropolitan regions and six municipalities. The model's geography has country, state and municipality only, so only the six municipalities are held. Adding a metropolitan-region scheme is yours to decide (IBGE calls the level "metropolitan region until 2020, and municipality": what the areas are from 2021 needs settling first).
+24. **The nightly plan is at 429 of the 430 first requests the test allows** (a run may make 500; pages that lead to files add about a dozen). Anything more must be on request until decision 1 is taken.
+25. **Social security yearbooks** run about a year behind; the monthly bulletin (two months behind) exists only as legacy `.xls` and PDF. An `.xls` reader would also fill SENATRAN's gaps (decision 16).
+26. **Hourly data.** The ONS states generation by source (hydro, thermal, wind, solar) by subsystem only by the hour. The engine keeps checks and absences by day and no source uses hours; the ONS's dictionary does not say whether a timestamp starts or ends its hour, and the 2018 file has rows for an hour that daylight saving skipped. Not built. Decide whether an hourly calendar is worth it (proposal: from 2020, on request).
+27. **Trade by partner** is in US$ million (as the MDIC states it there), unlike the other trade series in US$; the ids say so. The MDIC's links for Mercosur and ASEAN are broken on its page. No weight by partner is stated; the ComexStat API could give it (the fetcher can POST), not examined.
+28. **Source inconsistencies found by the third review, kept as served.** Gross external debt (SGS 3684) disagrees with its own breakdowns in 2017 Q3, 2017 Q4 and 2018 Q2 (by up to US$ 20 billion), and floating + fixed (21543 + 21544) fall short of the total from 2023; `mdic-comex-exports-net-kg-cgce-999` states 24 billion kg in August 2022 for US$ 2 million (the national weight spikes with it); CONAB's North region has a yield of 13,784 kg/ha and a first-harvest maize area of 3.8 in 2004 against its states' sums. Decide whether such cells get a finding rule, a quarantine, or stay as they are. Regions are not yet checked against their states.
+29. **Real income and wage bill (SIDRA 5436, 5606) are restated whole at every release** (reviewer's knowledge of PNAD Contínua; not confirmed in the table's metadata). They are now re-read whole; each release will therefore revise every quarter. Decide whether a price-base dimension or vintage is wanted instead.
+30. **SCR.data (credit registry panel).** Rows only, no stated totals; yearly ZIPs of 57–180 MB (2.07 GB in all, rewritten several times a year). Decide (a) whether sums over its rows may be published as derived series (decision 3), and (b) whether to preserve the raw files, which needs a capture limit above 32 MiB with streaming. Note in `~/observatorio/overnight/research/scr-data.md`.
+31. **CONFAZ state taxes.** The current bulletin is a Power BI panel and a dados.gov.br entry that needs a token (401). Decide: open that entry in a browser or obtain a token and tell us what it holds; or ask CONFAZ for a file address; or accept the old query form (HTML tables, ICMS by sector, IPVA, ITCD, fees; December 1996 to April 2019; one POST per year and account) as a closed historical series with unreported zeros as missing. Samples and 16 reference values in `~/observatorio/overnight/research/confaz.md`.
+32. **Size of the catalogue.** The company register by CNAE section and state (9510, 9418) added 3,618 series with three years each. They are stated figures and on request; say if such fine cuts are not wanted and they stay un-refreshed (series cannot be deleted, only left).
+33. **Ipeadata.** Terms found: "de uso público… desde que o Ipeadata seja citado" (no named licence). The real minimum wage and the constant-price series are restated at every release (about 1,000 revisions a month for the minimum wage): keep as revisions, or model the price base. Whether to schedule these 45 series (90 requests) monthly. Three seasonally adjusted series are named "2002 = 100" but behave as 2012 = 100 and were recorded so: confirm.
+34. **Two counts of companies.** SIDRA 9418 gives 10,607,110 companies and organisations for 2024 and 9509 gives 11,222,295 active ones; the difference was not explained (methodology unread). They are kept as different indicators.
+35. **Livestock surveys.** Eggs are read from SIDRA 7524, not the closed 915 (which differs from it in 21 quarters from 2008). Brazil only, because SIDRA's `-` (decision 8) matters for states. The nightly plan is now 429 of 430 first requests: nothing more fits without decision 1.
+36. **Unit of Ipea's inflation by income bracket and ICTI change** (`ipea-dimac12-inf1`–`inf6`, `ipea-dimac12-icti2`): ingested as `percent-per-month`, while IPCA, INPC and the cores use `percent` for the same kind of change. The unit is part of a series' identity and cannot be changed in place; decide whether to leave it or to supersede the seven with new ids.
+37. **Ipea's capital stock, depreciation and investment** (`ipea-dimac-cf*`) are Ipea's estimates stored as OBSERVED; its monthly labour estimates were changed to ESTIMATED tonight ("estimativas não oficiais"). Decide whether model-based series of a producer should all be ESTIMATED.
+38. **Duplicate identity tuples outside tonight's last rounds** (found by the fourth review, not investigated): 5 pairs in `rfb-collection` (such as `rfb-collection-total` and `rfb-collection-monthly-total`, two files of the Receita stating the same thing) and 56 pairs in `mds-cadunico` (half-wage against half-wage-2012-2023). Decide whether a distinguishing dimension is wanted.
+39. **Coverage thresholds of the livestock surveys** (eggs: larger laying farms; hides: larger tanneries) are not in the descriptions because they were not verified at IBGE.
+
+### Next steps, in order of value
+1. Decide 1 (need-driven nightly run): it removes the request ceiling that put a third of the series on request.
+2. Decide 3 (derived sums), which unlocks ANAC, constitutional transfers and anything from microdata.
+3. Decide 13 and 23 (bimonthly frequency; metropolitan regions): RREO and IPCA by metropolitan region are ready
+   to build the day they exist.
+4. An `.xls` reader (decisions 16 and 25): monthly social security bulletin, SENATRAN 2015–2023.
+5. `VERSION_AVAILABILITY`, so the 86 past RTN editions become vintages.
+6. Remaining inventory: CVM, RAIS, PNCP, INMET, ANA, state portals; Focus once its convention is set; SCR.data,
+   IF.data and CONFAZ once decisions 3, 30 and 31 are made.
 
 ## Session update, 2026-12-30 — data coverage expanded
 
@@ -145,11 +323,11 @@ is missing from the data itself, so the next run repairs what the last one left.
 | Model, time and evidence rules, PostgreSQL and artifact stores | Done |
 | Source contract, publication policies, assessment | Done. `assess()` only reports, it does not decide what to fetch |
 | Engine: capture, classify, quarantine, commit, resume | Done |
-| Connectors | SGS daily **and monthly** series (monthly added 2026-12-30). SIDRA monthly national tables without classifications |
-| Series ingested | **Twelve** as of 2026-12-30 (was two). See the [session update](#session-update-2026-12-30--data-coverage-expanded) |
+| Connectors | 30 or so source services for 18 publishers: see [docs/sources-and-policies.md](docs/sources-and-policies.md) |
+| Series ingested | **14,229** after the overnight campaign of 2026-12-30 (was twelve). See the update at the top |
 | Commands | `migrate`, `ingest`, `report`, `verify`, `query`, `sample` |
 | Restricted runtime role, deployment scripts, backup and restore | Done and rehearsed, not yet used on the Mac mini |
-| Source inventory of 50 packages | Done. No package beyond the two series has been started |
+| Source inventory of 50 packages | 18 verified end to end, 11 partly covered, 13 blocked: [docs/sources/README.md](docs/sources/README.md) |
 | Scheduling, alerts, HTTP, MCP, frontend | Not started |
 
 ### The supervised experiment, 2026-12-29
