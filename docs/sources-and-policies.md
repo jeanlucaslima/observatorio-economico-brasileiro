@@ -113,14 +113,45 @@ after our last look. A modification on the day of the last look is checked once 
 Workbooks are read by `Xlsx`, which needs only the JDK. It gives numbers exactly as stored and reads nothing
 but cell values: no formulas are evaluated, and external links are ignored.
 
-To add a series one of them can read, edit the publisher's file in `connectors` (`BcbSgs.kt`, `IbgeSidra.kt`,
-`Treasury.kt`, `TreasuryDebt.kt`). Known gaps:
+The other services, each in a file of its own in `connectors`:
 
-- `SCHEDULED` SGS series, such as 432, which lists future days.
+| Service | Publisher and file | Reads | Requests for the whole history |
+|---|---|---|---|
+| `RmdService` (`TreasuryDebtReport.kt`) | Treasury, the debt report's ZIP of annexes | Composition by index, holders, maturities, average term and life, cost of the federal public debt | 2: the page, then the ZIP |
+| `CtbService` (`TreasuryTaxBurden.kt`) | Treasury, `Base CTB GG.xlsx` | Yearly gross tax burden by level of government, in reais and as a fraction of GDP | 2 |
+| `SiconfiDcaService` (`Siconfi.kt`) | Treasury, SICONFI API | Each state's yearly revenue and expenditure from its declared accounts (DCA) | 1 per state and year: 378. On request only |
+| `ReceitaFederal.kt` | Receita Federal, two workbooks | Federal collection by tax, 1994 onwards; and the monthly report's table III | 3 |
+| `Epe.kt` | EPE, one workbook | Electricity consumption and consumers by class and region | 1 |
+| `Ons.kt` | ONS, one CSV per year and measure | Daily load and stored energy by subsystem | 2 per year: 54 |
+| `WorldBank.kt` | World Bank, the Pink Sheet's monthly workbook | Commodity prices and indices | 1 |
+| `BcbRealEstate.kt` | Banco Central, Olinda | Real estate credit and its sources, monthly | 2 |
+| `ComexStat.kt` | MDIC, three workbooks | Exports and imports: total, by state, by economic category | 3, read from the inbox: see below |
+| `Anp.kt`, `AnpPrices.kt` | ANP, one CSV and two workbooks | Monthly fuel sales by state; average retail prices for Brazil and the states | 3 |
+
+Three things here are not as the engine would have them, and each is deliberate:
+
+- **The states' accounts are ingested on request.** `PortfolioPart.onRequest` keeps a source out of a run that
+  names no series, such as the nightly one. SICONFI answers one state and year per request, and a run may make
+  500 requests in all. Ingest it by naming its series, a span of years at a time:
+  `ops/observatorio.sh ingest <the stn-siconfi-dca series> --from 2020-01-01 --to 2025-12-31`.
+- **The MDIC's workbooks are fetched by `ops/acquire-comex.sh`, not by the engine.** `balanca.mdic.gov.br` sends
+  its certificate without the intermediate one, which the JDK does not go and fetch. Certificate checks are
+  never turned off. The script downloads with `curl`, which does verify, puts the files in the inbox and
+  records who acquired them; `ingest` then reads them as `file:` addresses. It is not part of the nightly run.
+- **The Selic target lists days to come.** `SgsService` asks 90 days past the window for a series marked
+  `scheduled`, records a day after the retrieval day as `SCHEDULED`, and claims nothing beyond the last day
+  listed. The last 60 days are read again each night, so a scheduled day becomes `OBSERVED` once it has come.
+
+To add a series one of them can read, edit the publisher's file. Known gaps:
+
 - SIDRA moving quarters. They are refused, not misread: their codes look like months.
 - SIDRA's `-` is recorded as missing. IBGE uses it for a true zero, which matters for crop tables. Decide
   this before adding one.
-- A yearly value published before its year ends, such as the population estimate, is set aside until the
-  year is over, because a period that has not ended cannot hold an `OBSERVED` value.
+- A value published before its period ends is set aside until the period is over, because a period that has
+  not ended cannot hold an `OBSERVED` value. This holds back the yearly population estimate until January and
+  the IPCA-15 of a month until the first night after it, though IBGE publishes it around the 25th: its prices
+  are collected from mid-month to mid-month, and the table labels it with the calendar month.
 - Past editions of a workbook are kept as files only. Reading them as past values needs the
   `VERSION_AVAILABILITY` claim, which the engine does not record yet.
+- The ONS revises days older than the 45 that are read again; those changes are seen only by a run that
+  names the series and the dates.
