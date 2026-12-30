@@ -38,8 +38,8 @@
 
 ## Open questions
 
-The [ingestion proposal](ingestion.md) suggests answers to the first and fourth. They stay open until
-it is approved.
+The approved [ingestion architecture](ingestion.md) answers the first and fourth. They stay listed until
+it is implemented.
 
 - **Can evidence be added to an existing revision?** Revisions are immutable, but better evidence found
   later would change `knownFrom`, and so past `asOf` answers. Nothing records when evidence was added.

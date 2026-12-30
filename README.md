@@ -18,5 +18,5 @@ Needs Java 21, which `mise install` provides.
 - [Architecture and domain model](docs/architecture.md)
 - [Temporal and evidence semantics](docs/temporal-and-evidence.md)
 - [Decisions, limitations and open questions](docs/decisions.md)
-- [Ingestion architecture (proposal)](docs/ingestion.md)
+- [Ingestion architecture](docs/ingestion.md)
 - [Handoff for the next session](HANDOFF.md)

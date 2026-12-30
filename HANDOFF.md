@@ -1,26 +1,33 @@
 # Handoff
 
 State as of 2026-12-29. The knowledge runtime phase is complete: Catalog and Economy run in Viaduct
-against a fixed in-memory store. The ingestion architecture is **proposed and awaiting review**. None
-of it is implemented.
+against a fixed in-memory store. The ingestion architecture is **approved**. None of it is
+implemented yet.
 
 ## Read first
 
 1. [Architecture and domain model](docs/architecture.md)
 2. [Temporal and evidence semantics](docs/temporal-and-evidence.md)
 3. [Decisions, limitations and open questions](docs/decisions.md)
-4. [Ingestion architecture (proposal)](docs/ingestion.md)
+4. [Ingestion architecture](docs/ingestion.md)
 
 ## Next session
 
-1. Get answers to decisions 1 to 4 in [section 13 of the proposal](docs/ingestion.md#13-decisions-needed).
-   They change established contracts, so do not implement them before approval.
-2. Then follow the order of work in section 14, starting with the temporal log.
+Implement [the ingestion architecture](docs/ingestion.md) in the order of its section 14, starting with
+the temporal log. Section 5 explains how conflicting evidence must be handled. `LateEvidenceExperiment.kt`
+still models the rejected guard: replace it with real tests.
 
-`LateEvidenceExperiment.kt` shows why the current rules cannot simply accept late evidence. It is an
-experiment: replace it with real tests once the temporal log exists.
+Not allowed yet: real connectors, continuous scheduling, HTTP serving, MCP, frontends, pushing.
 
-Not allowed in this phase without separate approval: real connectors, concrete persistence, schedulers.
+### PostgreSQL
+
+Approved for persistence. Inspected read-only on 2026-12-29. Nothing has been created.
+
+- Postgres.app 18.4 on `localhost:5432`. Tools are in `/Applications/Postgres.app/Contents/Versions/18/bin`.
+- Local connections use the operating system user and need no password.
+- Planned databases: `observatorio_dev` and `observatorio_test`. Neither name was taken.
+- The server hosts many unrelated databases. Do not touch them, any role, or the server configuration.
+- Postgres.app may ask the user to allow a new client such as Java the first time it connects.
 
 ## What the sources returned on 2026-12-29
 

@@ -1,7 +1,7 @@
-# Ingestion architecture (proposal)
+# Ingestion architecture
 
-**Status: awaiting review. Nothing here is implemented** except the experiment in
-`LateEvidenceExperiment.kt`. Kotlin blocks are sketches and have not been compiled.
+**Status: approved on 2026-12-29, not implemented yet.** Decisions 1 to 4 in section 13 are approved,
+except that the evidence guard is replaced: see section 5. Only `LateEvidenceExperiment.kt` exists. Kotlin blocks are sketches and have not been compiled.
 
 > The system reasons about what data it is missing, not which jobs it failed to execute.
 
@@ -104,7 +104,7 @@ and methodology.
 | Same period twice in one group, different content | Invalid. Both quarantined |
 | No version for the period | New observation |
 | Same content as the version in force | Unchanged. The check records it, not a row per value |
-| Same content as the next version | Earlier proof of that version, if the guard in section 5 allows it |
+| Same content as a version this distribution has not moved past | Added evidence for that version |
 | Different content | Revision, including a return to an older value |
 | Same artifact, different content, new parser version | Correction (section 7) |
 | Same artifact, different content, same parser version | Invalid. The parser is not deterministic |
@@ -155,11 +155,26 @@ The log holds four kinds of entry, never updated or deleted:
 The last one is easy to miss. Changing `modificationDateMeaning` today silently re-dates every past
 revision of the dataset, so it has to be a dated entry too.
 
-**Guard for added evidence.** It may move `knownFrom` earlier, never later, and never to or before a
-day on which we saw a different version. Refused evidence is kept as a finding. Without this, proof
-that version B was public before we last saw version A makes the stale A current. That can happen
-honestly when one distribution lags another. A new `CURRENT` revision passes the same guard: if its
-proof is refused, it is dated by retrieval.
+**Conflicting evidence is kept, never refused.** The original proposal had a guard that refused proof
+contradicting our inferred order. It was rejected: such proof can reflect a delayed release, a stale
+distribution or incomplete history. Four things stay distinct:
+
+| Fact or interpretation | Comes from |
+|---|---|
+| This version was public on day D | `VERSION_AVAILABILITY` evidence |
+| This distribution served this version at instant T | `OBSERVATION_VALUE` evidence, and later checks |
+| The source says this version replaced that one | A new authoritative ordering claim |
+| Which version was current | Derived on read, never stored |
+
+Planned derivation, not yet tested:
+
+- An authoritative ordering outranks every inferred one.
+- Order is inferred when one distribution served A and later B, or when all dated evidence for A
+  precedes all of it for B. Only evidence dated up to `asOf` counts for the second.
+- Inferences that disagree, or are absent, make the answer **ambiguous**. All candidates are returned
+  and no value is presented as current. Derived values must treat that as unavailable.
+- A value stated by an old edition needs its own claim, so it does not count as served at retrieval.
+- `knownFrom` becomes the earliest day shown by any basis, so new evidence never moves it later.
 
 **Dates move onto evidence.** Today one `publishedOn` serves both a release date and proof of a
 version, which cannot hold two proofs with different days. Proposed: `Evidence` gains `date`, and
@@ -310,7 +325,7 @@ data class Finding(val ruleId: String, val dimension: QualityDimension, val seve
 | 2. Structure | Interpretation | Unreadable record, unknown column | The record, or the group if the layout is wrong |
 | 3. Observation | Candidate | Unknown series, wrong period length, `dateRevision` rejection | The observation |
 | 4. Dataset | All candidates plus recorded history | Gaps, 12-month change against monthly changes | Whatever the finding names |
-| 5. Classification | Candidates against history | Conflicting duplicates, refused evidence | The observation |
+| 5. Classification | Candidates against history | Conflicting duplicates, ambiguous order | The observation |
 | 6. Cross-source | Declared equivalent pairs | IBGE IPCA against BCB's copy | Never blocks |
 | 7. Commit | | | |
 
@@ -344,9 +359,10 @@ findings on `Series`. There is no overall score.
 | `SyncStateReader` | `ingestion` | Checks, attempts, cursor, uncommitted artifacts |
 | `CatalogReader`, `ObservationReader` | `knowledge` | As today, plus `recordedBy` |
 
-Every implementation must pass one shared contract test suite. No concrete persistence is chosen.
-**Until one is, nothing survives a real restart.** The tests only show that a new engine recovers from
-an existing store.
+Every implementation must pass one shared contract test suite. The in-memory store stays. PostgreSQL is
+the first durable one, in its own module that only the composition root and tests depend on, with
+versioned migrations. Raw bytes go to a content-addressed local directory. Integration tests must show
+real transactions, restarts and interrupted ingestion.
 
 ## 11. Tests
 
@@ -359,7 +375,7 @@ history as an uninterrupted run.
 | Normal | Initial, identical repeat, incremental, revision, revert to an old value |
 | Time | Not due, delayed, non-applicable day, unknown calendar, weeks offline, clock moved back |
 | Failure | Truncated, malformed, partial group, crash at each write, concurrent runs, failure after good data |
-| Evidence | Several artifacts, late proof, refused proof, old edition, public against recorded history |
+| Evidence | Several artifacts, late proof, conflicting proof, old edition, public against recorded history |
 | Reprocessing | Same result, corrected result, missing artifacts |
 | Security | A credential never appears in any stored record |
 
@@ -370,13 +386,13 @@ history as an uninterrupted run.
 | Services do no I/O | Services fetch for themselves | Capture and retries cannot be skipped. Multi-step protocols need `followUps` |
 | Derived conditions | A stored status | No drift. Costs a computation per reconciliation |
 | Revisions plus added evidence | Derive revisions from a log of every sighting | The alternative handles any order without a guard, but revision identity would shift and the model would be replaced |
-| Refuse ambiguous evidence | Work out the order | False history is worse than missing history |
+| Keep conflicting evidence, report ambiguity | Refuse it, or pick an order | Neither loses evidence nor invents certainty |
 | Checks per window | Evidence per unchanged value | Avoids a row per value per run. Detail can be rebuilt from artifacts |
 | Day precision for `asOf` | Instants | Sources give days. Two versions in a day are ordered by retrieval |
 
-## 13. Decisions needed
+## 13. Decisions
 
-Changes to established contracts:
+Approved changes to established contracts:
 
 1. **`recordedBy`, stable revision IDs and the append-only log** (section 5).
 2. **Dates on `Evidence`**, with `publishedOn` and `sourceModifiedOn` derived (section 5).
@@ -385,17 +401,17 @@ Changes to established contracts:
 
 Can wait:
 
-5. Concrete persistence. Needed before the first real connector.
+5. ~~Concrete persistence.~~ Approved: PostgreSQL, plus the local filesystem for raw artifacts.
 6. How long to keep raw artifacts. Assumed forever.
 7. How a person releases or rejects a quarantined record. For now it can only be inspected.
 8. What proves `VERSION_AVAILABILITY` for each real source. Decided with each connector.
 
-## 14. Order of work after approval
+## 14. Order of work
 
-1. Temporal log in `knowledge` and `memory-store`, with `recordedBy` in GraphQL. The experiment becomes
-   real tests.
-2. `source-api`: contracts and policies, plus the period status function.
-3. `ingestion`: capture, classification and commit, for initial and repeated ingestion.
-4. Reconciliation, failure and offline recovery.
-5. Validation stages, quarantine and reports.
-6. Reprocessing and corrections.
+1. Temporal log and evidence semantics. The experiment becomes real tests.
+2. PostgreSQL persistence and storage contract tests.
+3. Source service contracts and publication policies.
+4. Artifact capture, ingestion, classification and atomic publication.
+5. Reconciliation, offline recovery and retries.
+6. Validation, quality findings and quarantine.
+7. Reprocessing and interpretation corrections.
