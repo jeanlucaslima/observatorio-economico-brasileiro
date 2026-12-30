@@ -62,4 +62,7 @@ internal object Units {
     val usdMillion = MeasurementUnit("usd-million", "Millions of US dollars", "US$ mi")
     val percentPerMonth = MeasurementUnit("percent-per-month", "Percent per month", "% a.m.")
     val percentagePoints = MeasurementUnit("percentage-points", "Percentage points", "p.p.")
+    val index = MeasurementUnit("index", "Index, base as defined by the source", "index")
+    val index1994June = MeasurementUnit("index-1994-06", "Index, June 1994 = 100", "index")
+    val index2001March = MeasurementUnit("index-2001-03", "Index, March 2001 = 100", "index")
 }

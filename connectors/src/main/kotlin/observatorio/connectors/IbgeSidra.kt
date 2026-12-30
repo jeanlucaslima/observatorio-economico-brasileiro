@@ -58,10 +58,10 @@ private object SidraUnits {
     val index2022 = MeasurementUnit("index-2022-100", "Index, 2022 average = 100", "index")
 }
 
-private val ADJUSTED = Dimension("adjustment", "observatorio-adjustment", "seasonally-adjusted", "Seasonally adjusted")
-private val UNADJUSTED = Dimension("adjustment", "observatorio-adjustment", "unadjusted", "Not seasonally adjusted")
+internal val ADJUSTED = Dimension("adjustment", "observatorio-adjustment", "seasonally-adjusted", "Seasonally adjusted")
+internal val UNADJUSTED = Dimension("adjustment", "observatorio-adjustment", "unadjusted", "Not seasonally adjusted")
 
-private val STATES = listOf(
+internal val STATES = listOf(
     "11" to "Rondônia", "12" to "Acre", "13" to "Amazonas", "14" to "Roraima", "15" to "Pará", "16" to "Amapá", "17" to "Tocantins",
     "21" to "Maranhão", "22" to "Piauí", "23" to "Ceará", "24" to "Rio Grande do Norte", "25" to "Paraíba", "26" to "Pernambuco",
     "27" to "Alagoas", "28" to "Sergipe", "29" to "Bahia", "31" to "Minas Gerais", "32" to "Espírito Santo", "33" to "Rio de Janeiro",
