@@ -13,6 +13,7 @@ import observatorio.knowledge.Distribution
 import observatorio.knowledge.Evidence
 import observatorio.knowledge.EvidenceClaim
 import observatorio.knowledge.Frequency
+import observatorio.knowledge.FreshnessReader
 import observatorio.knowledge.GeographyScheme
 import observatorio.knowledge.Indicator
 import observatorio.knowledge.MeasurementUnit
@@ -25,6 +26,7 @@ import observatorio.knowledge.Series
 import observatorio.knowledge.Source
 import observatorio.knowledge.Transformation
 import observatorio.knowledge.ValueKind
+import observatorio.memory.InMemoryKnowledgeStore
 import observatorio.memory.KnowledgeData
 
 /** Synthetic data: an indicator produced by one source and republished by another, with revisions. */
@@ -47,7 +49,7 @@ class CatalogTest {
 
     private fun table(arguments: String) = runtime.data(
         """{ catalog { series(filter: { frequency: DAILY }) { observations$arguments {
-          count truncated asOf periodStarts periodEnds startTimes values kinds stages knownFrom } } } }""",
+          count truncated asOf periodStarts periodEnds startTimes values kinds missingReasons stages knownFrom revisionCounts } } } }""",
     ).at("catalog", "series", 0, "observations")
 
     @Test
@@ -132,11 +134,13 @@ class CatalogTest {
         val table = table("")
         assertEquals(5, table.at("count"))
         assertEquals(false, table.at("truncated"))
-        val columns = listOf("periodStarts", "periodEnds", "startTimes", "values", "kinds", "stages", "knownFrom")
+        val columns = listOf("periodStarts", "periodEnds", "startTimes", "values", "kinds", "missingReasons", "stages", "knownFrom", "revisionCounts")
         columns.forEach { assertEquals(5, (table.at(it) as List<*>).size, it) }
         assertEquals(listOf("2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-02-01"), table.at("periodStarts"))
         assertEquals(listOf(BigDecimal("1.5"), BigDecimal("2.0"), null, BigDecimal("3.0"), BigDecimal("4.0")), table.at("values"))
         assertEquals(listOf("OBSERVED", "OBSERVED", "MISSING", "OBSERVED", "SCHEDULED"), table.at("kinds"))
+        assertEquals(listOf(null, null, "NOT_STATED", null, null), table.at("missingReasons"))
+        assertEquals(listOf(2, 1, 1, 1, 1), table.at("revisionCounts"))
     }
 
     @Test
@@ -145,6 +149,74 @@ class CatalogTest {
         assertEquals(true, table.at("truncated"))
         assertEquals(listOf("2026-01-01", "2026-01-02", "2026-01-03"), table.at("periodStarts"))
         assertEquals(false, table("(limit: 5)").at("truncated"))
+    }
+
+    @Test
+    fun `last keeps the latest rows, in ascending order`() {
+        val table = table("(last: 2)")
+        assertEquals(true, table.at("truncated"))
+        assertEquals(listOf("2026-01-04", "2026-02-01"), table.at("periodStarts"))
+        assertEquals(1, table("""(last: 2, asOf: "2026-01-10")""").at("count"))
+    }
+
+    @Test
+    fun `details carry the revisions of several periods and why each differs`() {
+        val details = runtime.data(
+            """{ catalog { series(filter: { frequency: DAILY }) { observationDetails(limit: 2) {
+              period { start } value revisions { number origin } } } } }""",
+        ).at("catalog", "series", 0, "observationDetails")
+        assertEquals("2026-01-01", details.at(0, "period", "start"))
+        // Both versions come from one artifact, read once.
+        assertEquals(listOf("FIRST_RECORD", "UNDETERMINED"), (details.at(0, "revisions") as List<*>).map { it.at("origin") })
+        assertEquals(BigDecimal("2.0"), details.at(1, "value"))
+    }
+
+    @Test
+    fun `the latest value and the coverage of several series`() {
+        val series = runtime.data(
+            """{ catalog { series { latest { period { start } value kind } old: latest(asOf: "2026-01-10") { value } coverage {
+              firstPeriodStart lastPeriodStart lastPeriodEnd lastValuePeriodStart periodCount missingCount lastCheckedAt
+              freshness { status reason nextExpectedAt } } findings { ruleId } quarantined { content } } } }""",
+        ).at("catalog", "series")
+        assertEquals(BigDecimal("4.0"), series.at(0, "latest", "value"))
+        assertEquals("SCHEDULED", series.at(0, "latest", "kind"))
+        assertEquals(BigDecimal("1.5"), series.at(0, "old", "value"))
+        assertNull(series.at(1, "old"))
+        val coverage = series.at(0, "coverage")
+        assertEquals(listOf<Any?>("2026-01-01", "2026-02-01", 5, 1), listOf("firstPeriodStart", "lastPeriodStart", "periodCount", "missingCount").map { coverage.at(it) })
+        assertNull(coverage.at("lastCheckedAt"))
+        assertEquals("UNKNOWN", coverage.at("freshness", "status"), "nothing here knows any calendar")
+        assertEquals(emptyList<Any>(), series.at(0, "findings"))
+    }
+
+    @Test
+    fun `freshness is assessed only when asked for`() {
+        val asked = mutableListOf<Set<String>>()
+        val store = InMemoryKnowledgeStore(data)
+        val runtime = KnowledgeRuntime(store, store, FreshnessReader { ids -> asked += ids; FreshnessReader.UNAVAILABLE.freshness(ids) })
+        runtime.data("{ catalog { series { coverage { periodCount } } } }")
+        assertEquals(emptyList(), asked)
+        runtime.data("{ catalog { series { coverage { freshness { status } } } } }")
+        assertEquals(listOf(setOf("daily", "hourly")), asked)
+    }
+
+    @Test
+    fun `searches and pages`() {
+        val catalog = runtime.data(
+            """{ catalog {
+              search(text: "PRICES dai") { total offset series { title } }
+              past: search(text: "prices", offset: 2) { total offset series { title } }
+              indicatorPage(search: "producer") { total indicators { code } }
+              dimensions(filter: { frequency: DAILY }) { dimension scheme valueCount seriesCount }
+              dimensionValues(dimension: "geography", search: "bra") { total values { code label seriesCount } }
+              recordingSpan { first last } } }""",
+        ).at("catalog")
+        assertEquals(mapOf("total" to 1, "offset" to 0, "series" to listOf(mapOf("title" to "Daily"))), catalog.at("search"))
+        assertEquals(mapOf("total" to 2, "offset" to 2, "series" to emptyList<Any>()), catalog.at("past"))
+        assertEquals("CPI", catalog.at("indicatorPage", "indicators", 0, "code"))
+        assertEquals(1, catalog.at("dimensions", 0, "seriesCount"))
+        assertEquals(mapOf("code" to "BR", "label" to "Brasil", "seriesCount" to 2), catalog.at("dimensionValues", "values", 0))
+        assertEquals("2026-01-20T12:00:00.000Z", catalog.at("recordingSpan", "first"))
     }
 
     @Test
@@ -159,6 +231,10 @@ class CatalogTest {
     fun `rejects limits outside the documented range`() {
         val messages = runtime.errors("{ catalog { series { observations(limit: 0) { count } } } }")
         assertContains(messages.first(), "limit must be between 1 and 10000")
+        assertContains(runtime.errors("{ catalog { series { observations(last: 10001) { count } } } }").first(), "last must be between 1 and 10000")
+        assertContains(runtime.errors("{ catalog { series { observationDetails(limit: 201) { value } } } }").first(), "limit must be between 1 and 200")
+        assertContains(runtime.errors("""{ catalog { search(text: "", limit: 501) { total } } }""").first(), "limit must be between 1 and 500")
+        assertContains(runtime.errors("""{ catalog { search(text: "", offset: -1) { total } } }""").first(), "offset must not be negative")
     }
 
     private companion object {

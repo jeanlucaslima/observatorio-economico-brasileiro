@@ -3,6 +3,7 @@ package observatorio
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Provider
 import observatorio.knowledge.CatalogReader
+import observatorio.knowledge.FreshnessReader
 import observatorio.knowledge.ObservationReader
 import viaduct.service.BasicViaductFactory
 import viaduct.service.api.ExecutionInput
@@ -11,11 +12,19 @@ import viaduct.service.api.spi.CodeInjector
 import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 
 /** Viaduct wired to a store. Callers run GraphQL in-process and get spec-shaped response maps. */
-class KnowledgeRuntime(catalog: CatalogReader, observations: ObservationReader) {
+class KnowledgeRuntime(
+    catalog: CatalogReader,
+    observations: ObservationReader,
+    freshness: FreshnessReader = FreshnessReader.UNAVAILABLE,
+) {
     private val viaduct: Viaduct = BasicViaductFactory.create(
         tenantModuleInjectorFactory = SharedTenantModuleInjectorFactory(
             ConstructorInjector(
-                mapOf(CatalogReader::class.java to catalog, ObservationReader::class.java to observations),
+                mapOf(
+                    CatalogReader::class.java to catalog,
+                    ObservationReader::class.java to observations,
+                    FreshnessReader::class.java to freshness,
+                ),
             ),
         ),
     )

@@ -2,12 +2,102 @@ extend type Query {
   catalog: Catalog
 }
 
-"Discovery. Lists are ordered by ID and return at most `limit` entries (1 to 500)."
+"""
+Discovery. Unless a field says otherwise, lists are ordered by ID, skip `offset` entries and return at most
+`limit` (1 to 500).
+"""
 type Catalog @namespaceType {
   sources: [Source!] @resolver
   datasets(publisherId: ID @idOf(type: "Source")): [Dataset!] @resolver
-  indicators(search: String, limit: Int! = 50): [Indicator!] @resolver
-  series(filter: SeriesFilter, limit: Int! = 50): [Series!] @resolver
+  indicators(search: String, limit: Int! = 50, offset: Int! = 0): [Indicator!] @resolver
+  series(filter: SeriesFilter, limit: Int! = 50, offset: Int! = 0): [Series!] @resolver
+
+  """
+  Series that contain every word of `text`, ignoring case and accents.
+
+  A word may match part of a longer one, in the series title, its external code, its indicator (code, name,
+  description), its dataset (code, title), its publisher or producer (code, name), its unit or one of its
+  dimension labels. Words are separated by spaces, commas, semicolons, slashes, quotes or brackets.
+  Connecting words such as "de", "do" and "of" are ignored. Nothing is translated: indicator names are in the
+  language of their source, series titles in English.
+
+  Best matches first: an exact code, then the most words found in the series title or indicator name, then
+  national series before states before municipalities, then the series with the fewest dimensions and the
+  shortest title, then by ID. An empty `text` lists by ID.
+  """
+  search(text: String!, filter: SeriesFilter, limit: Int! = 25, offset: Int! = 0): SeriesPage @resolver
+
+  """
+  Indicators that contain every word of `search` in their code, name, description or producer, by the rules of
+  the series search. Best matches first. Without `search`, lists by ID.
+  """
+  indicatorPage(search: String, limit: Int! = 50, offset: Int! = 0): IndicatorPage @resolver
+
+  "The dimensions used by series matching `filter`, those of most series first."
+  dimensions(filter: SeriesFilter): [DimensionFacet!] @resolver
+
+  """
+  The values of one dimension among series matching `filter`, those of most series first. `search` keeps
+  the values whose label or code contains every word of it. Omit `scheme` to list every code list.
+  """
+  dimensionValues(
+    dimension: String!
+    scheme: String
+    filter: SeriesFilter
+    search: String
+    limit: Int! = 100
+    offset: Int! = 0
+  ): DimensionValuePage @resolver
+
+  "When this system first and last recorded anything."
+  recordingSpan: RecordingSpan @resolver
+}
+
+"One page of series. `total` counts every match, on all pages."
+type SeriesPage {
+  total: Int!
+  offset: Int!
+  series: [Series!]!
+}
+
+"One page of indicators. `total` counts every match, on all pages."
+type IndicatorPage {
+  total: Int!
+  offset: Int!
+  indicators: [Indicator!]!
+}
+
+"One dimension, with one code list. A dimension used with several code lists appears once for each."
+type DimensionFacet {
+  dimension: String!
+  scheme: String!
+  valueCount: Int!
+  seriesCount: Int!
+}
+
+"One page of dimension values. `total` counts every match, on all pages."
+type DimensionValuePage {
+  total: Int!
+  offset: Int!
+  values: [DimensionValue!]!
+}
+
+type DimensionValue {
+  dimension: String!
+  scheme: String!
+  code: String!
+  "The most used one, if series label this code differently."
+  label: String!
+  seriesCount: Int!
+}
+
+"""
+Both are null if nothing was recorded. A `recordedBy` before `first` shows nothing. An `asOf` before `first`
+shows only versions that some evidence proves to have been public by then.
+"""
+type RecordingSpan {
+  first: DateTime
+  last: DateTime
 }
 
 input SeriesFilter {
@@ -86,12 +176,139 @@ type Series implements Node @resolver(isBatching: true) {
   `asOf` returns what was public at the close of that day in Brazil, judged by the evidence we have now.
   `recordedBy` limits the answer to what this system had recorded by that instant. Give both, using the
   `recordedBy` of an earlier answer, to repeat that answer exactly.
-  `limit` accepts 1 to 10000.
+  `limit` accepts 1 to 10000 and keeps the earliest matching periods. `last` accepts the same, keeps the
+  latest ones instead, still in ascending order, and overrides `limit`. To page forward through a long
+  history, ask again with `from` set to the day after the last period returned.
   """
-  observations(from: Date, to: Date, asOf: Date, recordedBy: DateTime, limit: Int! = 1000): ObservationTable @resolver
+  observations(
+    from: Date
+    to: Date
+    asOf: Date
+    recordedBy: DateTime
+    limit: Int! = 1000
+    last: Int
+  ): ObservationTable @resolver
 
   "One period's value and history. Null if nothing was known about it. See `observations` for the times."
   observation(periodStart: Date!, startAt: DateTime, asOf: Date, recordedBy: DateTime): Observation @resolver
+
+  """
+  Values with their revisions and evidence, in ascending order. The arguments work as in `observations`,
+  except that `limit` and `last` accept 1 to 200.
+  """
+  observationDetails(
+    from: Date
+    to: Date
+    asOf: Date
+    recordedBy: DateTime
+    limit: Int! = 50
+    last: Int
+  ): [Observation!] @resolver
+
+  """
+  The latest period with a value, skipping those whose kind is MISSING. Null if there is none.
+
+  It can lie in the future: check for the kinds SCHEDULED and FORECAST. If the kind is AMBIGUOUS, see
+  `candidates` for the values.
+  """
+  latest(asOf: Date, recordedBy: DateTime): Observation @resolver(isBatching: true)
+
+  "What we hold now and when we last looked."
+  coverage: SeriesCoverage @resolver(isBatching: true, isSelective: true)
+
+  """
+  What validation noticed about this series, or about one period of it. Newest first, at most `limit` (1 to
+  500). A problem noticed again by a later commit appears again.
+  """
+  findings(periodStart: Date, limit: Int! = 50): [Finding!] @resolver
+
+  """
+  Records of this series that were retrieved but refused. Newest first, at most `limit` (1 to 500). A later
+  commit may have accepted the same period: see `observation`.
+  """
+  quarantined(periodStart: Date, limit: Int! = 50): [QuarantinedRecord!] @resolver
+}
+
+"What we hold for one series, from everything recorded so far. A MISSING period is one we hold."
+type SeriesCoverage {
+  firstPeriodStart: Date
+  "May lie in the future, for series with scheduled or forecast values."
+  lastPeriodStart: Date
+  lastPeriodEnd: Date
+  "Start of the period that `latest` gives."
+  lastValuePeriodStart: Date
+  periodCount: Int!
+  "Periods we hold without a value. Does not count periods the source never mentioned."
+  missingCount: Int!
+  "When a revision of this series was last recorded."
+  lastRecordedAt: DateTime
+  "When we last compared this series with its source, whether or not anything had changed. Null if never."
+  lastCheckedAt: DateTime
+  "Assessed only when asked for, which takes longer than the other fields."
+  freshness: FreshnessAssessment
+}
+
+"How current a series is, compared with what its source should have published. Never a guess."
+type FreshnessAssessment {
+  status: FreshnessStatus!
+  "What the status rests on, or why it is UNKNOWN."
+  reason: String!
+  "When the next publication may appear. Null if nothing says so."
+  nextExpectedAt: DateTime
+  assessedAt: DateTime!
+}
+
+enum FreshnessStatus {
+  "We hold everything that is due."
+  UP_TO_DATE
+  "We hold nothing, and nothing is due."
+  NOT_YET_DUE
+  "We looked in time. The source is late."
+  UPSTREAM_DELAYED
+  "Something may be available that we have not looked for."
+  SYNC_REQUIRED
+  "The latest attempt to get something we need did not produce usable data."
+  SYNC_FAILED
+  "It cannot be established. See `reason`."
+  UNKNOWN
+}
+
+"One thing a validation rule noticed."
+type Finding {
+  ruleId: String!
+  "The aspect of quality: INTEGRITY, VALIDITY, COMPLETENESS, FRESHNESS, CONSISTENCY, UNIQUENESS, PROVENANCE or CROSS_SOURCE_AGREEMENT."
+  dimension: String!
+  severity: FindingSeverity!
+  message: String!
+  "Null if it is not about one period."
+  periodStart: Date
+  dataset: Dataset
+  evidence: [ArtifactPointer!]!
+  recordedIn: Commit
+}
+
+enum FindingSeverity {
+  INFO
+  "The affected data was published with this finding attached."
+  WARNING
+  "The affected data was kept from being published."
+  ERROR
+}
+
+"A place in a retrieved artifact."
+type ArtifactPointer {
+  retrieval: Retrieval
+  locator: String
+}
+
+"A record that was retrieved but not published."
+type QuarantinedRecord {
+  periodStart: Date
+  "The record as it was read."
+  content: String!
+  reasons: [String!]!
+  evidence: [ArtifactPointer!]!
+  recordedIn: Commit
 }
 
 type Unit {
@@ -117,8 +334,8 @@ Observations stored as columns.
 
 - Alignment: every column has exactly `count` entries, and entry i of each describes the same period.
 - Ordering: periods are distinct and ascending.
-- Truncation: `truncated` is true exactly when later matching periods were left out. The rows
-  returned are always the earliest matches.
+- Truncation: `truncated` is true exactly when matching periods were left out. The rows returned are the
+  earliest matches, or the latest ones if `last` was given.
 """
 type ObservationTable {
   count: Int!
@@ -133,9 +350,13 @@ type ObservationTable {
   "Entries are null exactly where the kind is MISSING or AMBIGUOUS."
   values: [BigDecimal]!
   kinds: [ValueKind!]!
+  "Entries are null exactly where the kind is not MISSING."
+  missingReasons: [MissingReason]!
   stages: [ReleaseStage!]!
   "When the returned revision, not the first one, became known. If ambiguous, the latest candidate."
   knownFrom: [Date!]!
+  "How many revisions of each period this answer can see."
+  revisionCounts: [Int!]!
 }
 
 "The value of a series for one reference period, with the history known at the requested `asOf`."
@@ -171,6 +392,8 @@ type Revision {
   revisionId: String
   "Position in this answer. Later evidence can shift it."
   number: Int
+  "Why this revision differs from the one numbered before it, as far as the artifacts show."
+  origin: RevisionOrigin
   value: BigDecimal
   kind: ValueKind
   "Set exactly when the kind is MISSING."
@@ -191,6 +414,23 @@ type Revision {
   recordedIn: Commit
   "Always includes evidence for the value. May cite artifacts we retrieved after `asOf`."
   evidence: [Evidence!]
+}
+
+enum RevisionOrigin {
+  "The first revision of this period in this answer."
+  FIRST_RECORD
+  """
+  One parser version read different values from different bytes of one distribution. The source served
+  something else, whether as a revision or as a correction.
+  """
+  SOURCE_CHANGE
+  "Another parser version read the very same bytes. Our reading changed, not the source."
+  REINTERPRETATION
+  """
+  The artifacts do not settle it: both bytes and parser version differ, neither does, or the values come
+  from different distributions.
+  """
+  UNDETERMINED
 }
 
 "One thing that one retrieved artifact establishes about a revision."
@@ -249,6 +489,22 @@ type Retrieval implements Node @resolver(isBatching: true) {
   retained: Boolean
   distribution: Distribution
   dataset: Dataset
+  "Null if a connector requested this artifact, which is the usual case."
+  acquisition: Acquisition @resolver(isBatching: true)
+}
+
+"How an artifact that no connector requested came to be here."
+type Acquisition {
+  "A person or an agent, or `engine` if our own fetcher downloaded it."
+  actor: String!
+  "When the actor obtained it, as the actor says."
+  acquiredAt: DateTime
+  "The page that led to the file."
+  sourcePage: String
+  "Where it was downloaded from, if the retrieval's own address is a local file."
+  originUrl: String
+  fileName: String
+  note: String
 }
 
 "One way to access a dataset. Distributions of one dataset may be out of step with each other."
