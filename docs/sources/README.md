@@ -60,10 +60,12 @@ evidence reachable through the graph. It does not mean every series of the publi
 | 18 FGV IVAR | Blocked | Permission pending. Nothing fetched. |
 | 07 Serasa Experian | Blocked | Permission pending. Nothing fetched. |
 | 21 São Paulo ITBI | Blocked | Scripted requests are refused (403). Not worked around. |
+| 25 CONFAZ state taxes | Blocked | The bulletin is a Power BI panel; its dados.gov.br entry answers 401 without a token. An old query form on CONFAZ's site (HTML, R$ thousand, December 1996 to April 2019, unreported states written as zero) was sampled but not built on: owner decision. |
 | 30 BCB IF.data | Blocked | Olinda's data functions answered HTTP 500 on every request shape tried on 2026-12-30. The service states institution rows only; system or segment totals would be our own sums (owner decision). |
 | 39 ANTAQ | Blocked | The documented download host does not resolve; other addresses refuse. |
 | 41 SENATRAN fleet | Partial coverage | Fleet by type, Brazil and states, for the 51 months published as .xlsx (2014, scattered months to 2023, Feb 2024–Oct 2026). Other months are .xls or .rar: not read. Ingested on request. |
 | 42 CONAB | Integration verified | Area, yield and production of ten crops and the grain total by crop year 1976/77–2026/27, Brazil, regions and states. The files are XLSX named .xls. Crop year stored under its second year (our reading of the bulletins; CONAB does not state it in one sentence). |
+| 13 BCB SCR.data | Blocked | Only cross-classified rows (month × state × sector × size × modality…), no stated totals: series would be our own sums (owner decision). Yearly files of version 2 are 57 to 180 MB, over the 32 MiB limit, so they were not preserved either. Stated credit totals come from SGS. |
 | 38 ANTT | Blocked | Connection reset for every client tried. |
 | 15 CNJ DataJud | Blocked | Permission pending. Nothing fetched. |
 

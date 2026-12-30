@@ -1027,7 +1027,12 @@
     "browser": "Yes: check the dados.gov.br entry for files",
     "difficulty": "Medium",
     "deps": "14 as the substitute",
-    "checks": "Compare with SICONFI by state and year"
+    "checks": "Compare with SICONFI by state and year",
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "The bulletin is a Power BI panel; its dados.gov.br entry answers 401 without a token. An old query form on CONFAZ's site (HTML, R$ thousand, December 1996 to April 2019, unreported states written as zero) was sampled but not built on: owner decision."
+    }
   },
   {
     "position": 38,
@@ -1185,7 +1190,12 @@
     "browser": "None",
     "difficulty": "High",
     "deps": "Streaming, larger cap, aggregation rule",
-    "checks": "Totals against SGS 20539, 20540, 20541"
+    "checks": "Totals against SGS 20539, 20540, 20541",
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "Only cross-classified rows (month × state × sector × size × modality…), no stated totals: series would be our own sums (owner decision). Yearly files of version 2 are 57 to 180 MB, over the 32 MiB limit, so they were not preserved either. Stated credit totals come from SGS."
+    }
   },
   {
     "position": 44,
