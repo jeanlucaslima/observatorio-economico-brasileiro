@@ -3,10 +3,29 @@ package observatorio.memory
 import java.time.Instant
 import java.time.LocalDate
 import java.util.SortedMap
-import observatorio.knowledge.CatalogReader
+import java.util.TreeMap
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+import observatorio.ingestion.Attempt
+import observatorio.ingestion.BatchContext
+import observatorio.ingestion.CatalogEntries
+import observatorio.ingestion.CommitResult
+import observatorio.ingestion.Execution
+import observatorio.ingestion.IngestionStore
+import observatorio.ingestion.NewRevision
+import observatorio.ingestion.PublicationBatch
+import observatorio.ingestion.Recorded
+import observatorio.ingestion.RetrievalGroup
+import observatorio.ingestion.nextRecordedAt
+import observatorio.ingestion.requireSameSeries
+import observatorio.ingestion.validate
+import observatorio.knowledge.Check
+import observatorio.knowledge.CheckEntry
 import observatorio.knowledge.Commit
 import observatorio.knowledge.Dataset
+import observatorio.knowledge.DatasetInterpretationEntry
 import observatorio.knowledge.Distribution
+import observatorio.knowledge.EvidenceEntry
 import observatorio.knowledge.Indicator
 import observatorio.knowledge.Interpreter
 import observatorio.knowledge.Methodology
@@ -14,18 +33,19 @@ import observatorio.knowledge.Observation
 import observatorio.knowledge.ObservationLog
 import observatorio.knowledge.ObservationPage
 import observatorio.knowledge.ObservationQuery
-import observatorio.knowledge.ObservationReader
+import observatorio.knowledge.PublicationNotice
 import observatorio.knowledge.RecordedRevision
 import observatorio.knowledge.ReferencePeriod
 import observatorio.knowledge.Retrieval
+import observatorio.knowledge.RetractionEntry
 import observatorio.knowledge.RevisionEntry
 import observatorio.knowledge.Series
 import observatorio.knowledge.SeriesFilter
 import observatorio.knowledge.Source
-import observatorio.knowledge.dateRevision
 import observatorio.knowledge.observation
 import observatorio.knowledge.revisionId
 
+/** Fixed data to start a store with. */
 data class KnowledgeData(
     val sources: List<Source> = emptyList(),
     val datasets: List<Dataset> = emptyList(),
@@ -35,107 +55,212 @@ data class KnowledgeData(
     val series: List<Series> = emptyList(),
     val retrievals: List<Retrieval> = emptyList(),
     val revisions: List<RecordedRevision> = emptyList(),
-)
+) {
+    val catalog get() = CatalogEntries(sources, datasets, distributions, indicators, methodologies, series)
+}
 
-/** A read-only store over fixed data. Rejects dangling references and contradictory dates up front. */
-class InMemoryKnowledgeStore(data: KnowledgeData) : CatalogReader, ObservationReader {
-    private val sources = index("source", data.sources) { it.id }
-    private val datasets = index("dataset", data.datasets) { it.id }
-    private val distributions = index("distribution", data.distributions) { it.id }
-    private val indicators = index("indicator", data.indicators) { it.id }
-    private val methodologies = index("methodology", data.methodologies) { it.id }
-    private val series = index("series", data.series) { it.id }
-    private val retrievals = index("retrieval", data.retrievals) { it.id }
-    private val seed = data.retrievals.maxOfOrNull { it.retrievedAt }
-        ?.let { Commit("seed", 1, it, Interpreter("seed", "1")) }
-    private val histories: Map<String, SortedMap<ReferencePeriod, ObservationLog>>
+/** Keeps everything in memory, following the same rules as a durable store. For tests and samples. */
+class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionStore {
+    private val lock = ReentrantLock()
+    private val sources = TreeMap<String, Source>()
+    private val datasets = TreeMap<String, Dataset>()
+    private val distributions = TreeMap<String, Distribution>()
+    private val indicators = TreeMap<String, Indicator>()
+    private val methodologies = TreeMap<String, Methodology>()
+    private val series = TreeMap<String, Series>()
+
+    private val retrievals = LinkedHashMap<String, Pair<Retrieval, String>>()
+    private val groups = mutableListOf<RetrievalGroup>()
+    private val attempts = mutableListOf<Attempt>()
+    private val executions = LinkedHashMap<String, Execution>()
+
+    private val commits = mutableListOf<Pair<Commit, PublicationBatch>>()
+    private val revisions = LinkedHashMap<String, RevisionEntry>()
+    private val periods = HashMap<String, SortedMap<ReferencePeriod, MutableList<RevisionEntry>>>()
+    private val evidence = HashMap<String, MutableList<EvidenceEntry>>()
+    private val retractions = LinkedHashMap<String, RetractionEntry>()
 
     init {
-        datasets.values.forEach { sources.require("source", it.publisherId) }
-        indicators.values.forEach { indicator ->
-            sources.require("source", indicator.producerId)
-            indicator.methodologyIds.forEach { methodologies.require("methodology", it) }
+        registerNow(data.catalog)
+        data.retrievals.forEach { recordNow(it, it.id) }
+        val seededAt = data.retrievals.maxOfOrNull { it.retrievedAt } ?: Instant.EPOCH
+        data.revisions.groupBy { series.require("series", it.seriesId).datasetId }.forEach { (dataset, revisions) ->
+            val id = "seed:$dataset"
+            commitNow(
+                PublicationBatch(
+                    id, dataset, Interpreter("seed", "1"), revisions = revisions.map { NewRevision(revisionId(id, it), it) },
+                ),
+                0,
+                seededAt,
+            )
         }
-        series.values.forEach {
-            indicators.require("indicator", it.indicatorId)
-            datasets.require("dataset", it.datasetId)
+    }
+
+    // Catalog
+
+    override suspend fun register(entries: CatalogEntries) = lock.withLock { registerNow(entries) }
+
+    private fun registerNow(entries: CatalogEntries) {
+        fun <T> merge(kind: String, old: Map<String, T>, new: List<T>, id: (T) -> String): Map<String, T> {
+            require(new.distinctBy(id).size == new.size) { "Duplicate $kind IDs" }
+            return old + new.associateBy(id)
         }
-        distributions.values.forEach { datasets.require("dataset", it.datasetId) }
-        retrievals.values.forEach {
-            require(distributions.require("distribution", it.distributionId).datasetId == it.datasetId) {
-                "Retrieval '${it.id}' names a distribution of another dataset"
+        val newSources = merge("source", sources, entries.sources) { it.id }
+        val newDatasets = merge("dataset", datasets, entries.datasets) { it.id }
+        val newDistributions = merge("distribution", distributions, entries.distributions) { it.id }
+        val newMethodologies = merge("methodology", methodologies, entries.methodologies) { it.id }
+        val newIndicators = merge("indicator", indicators, entries.indicators) { it.id }
+        val newSeries = merge("series", series, entries.series) { it.id }
+
+        entries.datasets.forEach {
+            newSources.require("source", it.publisherId)
+            require(datasets[it.id]?.publisherId in setOf(null, it.publisherId)) { "Dataset '${it.id}' cannot change publisher" }
+        }
+        entries.distributions.forEach {
+            newDatasets.require("dataset", it.datasetId)
+            require(distributions[it.id]?.datasetId in setOf(null, it.datasetId)) { "Distribution '${it.id}' cannot change dataset" }
+        }
+        entries.indicators.forEach { indicator ->
+            newSources.require("source", indicator.producerId)
+            require(indicators[indicator.id]?.producerId in setOf(null, indicator.producerId)) {
+                "Indicator '${indicator.id}' cannot change producer"
             }
+            indicator.methodologyIds.forEach { newMethodologies.require("methodology", it) }
+        }
+        entries.series.forEach { new ->
+            newIndicators.require("indicator", new.indicatorId)
+            newDatasets.require("dataset", new.datasetId)
+            series[new.id]?.let { requireSameSeries(it, new) }
         }
 
-        histories = data.revisions.groupBy { it.seriesId }.mapValues { (seriesId, revisions) ->
-            val datasetId = series.require("series", seriesId).datasetId
-            revisions.map { entry(it, datasetId) }.groupBy { it.revision.period }
-                .mapValues { ObservationLog(it.value) }.toSortedMap()
-        }
-        histories.forEach { (seriesId, history) ->
-            val starts = history.keys.map { it.start to it.startAt }
-            require(starts.size == starts.toSet().size) { "$seriesId has different periods with the same start" }
-        }
+        sources.putAll(newSources)
+        datasets.putAll(newDatasets)
+        distributions.putAll(newDistributions)
+        methodologies.putAll(newMethodologies)
+        indicators.putAll(newIndicators)
+        series.putAll(newSeries)
     }
 
-    private fun entry(revision: RecordedRevision, datasetId: String): RevisionEntry {
-        revision.methodologyId?.let { methodologies.require("methodology", it) }
-        dateRevision(revision, datasets.getValue(datasetId), retrieval = ::retrieval)
-        return RevisionEntry(revisionId(seed!!.id, revision), revision, seed)
-    }
-
-    private fun retrieval(id: String) = retrievals.require("retrieval", id)
-
-    override suspend fun sources() = sources.values.toList()
+    override suspend fun sources() = lock.withLock { sources.values.toList() }
 
     override suspend fun datasets(publisherId: String?) =
-        datasets.values.filter { publisherId == null || it.publisherId == publisherId }
+        lock.withLock { datasets.values.filter { publisherId == null || it.publisherId == publisherId } }
 
-    override suspend fun indicators(search: String?, limit: Int) = indicators.values
-        .filter { indicator ->
-            search == null || listOfNotNull(indicator.code, indicator.name, indicator.description)
-                .any { it.contains(search, ignoreCase = true) }
-        }
-        .take(limit)
-
-    override suspend fun series(filter: SeriesFilter, limit: Int) = series.values
-        .filter { series ->
-            (filter.indicatorId == null || series.indicatorId == filter.indicatorId) &&
-                (filter.datasetId == null || series.datasetId == filter.datasetId) &&
-                (filter.frequency == null || series.frequency == filter.frequency) &&
-                filter.dimensions.all { wanted ->
-                    series.dimensions.any {
-                        it.dimension == wanted.dimension && it.code == wanted.code &&
-                            (wanted.scheme == null || it.scheme == wanted.scheme)
-                    }
-                }
-        }
-        .take(limit)
-
-    override suspend fun sourcesById(ids: Set<String>) = sources.filterKeys(ids::contains)
-
-    override suspend fun datasetsById(ids: Set<String>) = datasets.filterKeys(ids::contains)
-
-    override suspend fun distributionsById(ids: Set<String>) = distributions.filterKeys(ids::contains)
-
-    override suspend fun indicatorsById(ids: Set<String>) = indicators.filterKeys(ids::contains)
-
-    override suspend fun methodologiesById(ids: Set<String>) = methodologies.filterKeys(ids::contains)
-
-    override suspend fun seriesById(ids: Set<String>) = series.filterKeys(ids::contains)
-
-    override suspend fun retrievalsById(ids: Set<String>) = retrievals.filterKeys(ids::contains)
-
-    override suspend fun observations(query: ObservationQuery): ObservationPage {
-        val matches = histories[query.seriesId].orEmpty().asSequence()
-            .filter { (period, _) ->
-                (query.from == null || period.start >= query.from!!) && (query.to == null || period.start <= query.to!!)
+    override suspend fun indicators(search: String?, limit: Int) = lock.withLock {
+        indicators.values
+            .filter { indicator ->
+                search == null || listOfNotNull(indicator.code, indicator.name, indicator.description)
+                    .any { it.contains(search, ignoreCase = true) }
             }
-            .mapNotNull { (_, log) -> log.observation(query.asOf, query.recordedBy, ::retrieval) }
+            .take(limit)
+    }
+
+    override suspend fun series(filter: SeriesFilter, limit: Int) = lock.withLock {
+        series.values
+            .filter { series ->
+                (filter.indicatorId == null || series.indicatorId == filter.indicatorId) &&
+                    (filter.datasetId == null || series.datasetId == filter.datasetId) &&
+                    (filter.frequency == null || series.frequency == filter.frequency) &&
+                    filter.dimensions.all { wanted ->
+                        series.dimensions.any {
+                            it.dimension == wanted.dimension && it.code == wanted.code &&
+                                (wanted.scheme == null || it.scheme == wanted.scheme)
+                        }
+                    }
+            }
+            .take(limit)
+    }
+
+    override suspend fun sourcesById(ids: Set<String>) = lock.withLock { sources.filterKeys(ids::contains) }
+
+    override suspend fun datasetsById(ids: Set<String>) = lock.withLock { datasets.filterKeys(ids::contains) }
+
+    override suspend fun distributionsById(ids: Set<String>) = lock.withLock { distributions.filterKeys(ids::contains) }
+
+    override suspend fun indicatorsById(ids: Set<String>) = lock.withLock { indicators.filterKeys(ids::contains) }
+
+    override suspend fun methodologiesById(ids: Set<String>) = lock.withLock { methodologies.filterKeys(ids::contains) }
+
+    override suspend fun seriesById(ids: Set<String>) = lock.withLock { series.filterKeys(ids::contains) }
+
+    override suspend fun retrievalsById(ids: Set<String>) =
+        lock.withLock { retrievals.filterKeys(ids::contains).mapValues { it.value.first } }
+
+    // Log
+
+    override suspend fun head(datasetId: String): Long = lock.withLock { headNow(datasetId) }
+
+    private fun headNow(datasetId: String) =
+        commits.lastOrNull { it.second.datasetId == datasetId }?.first?.sequence ?: 0
+
+    override suspend fun commit(batch: PublicationBatch, basedOn: Long, now: Instant): CommitResult =
+        lock.withLock { commitNow(batch, basedOn, now) }
+
+    private fun commitNow(batch: PublicationBatch, basedOn: Long, now: Instant): CommitResult {
+        commits.find { it.second.id == batch.id }?.let { return CommitResult.AlreadyCommitted(it.first) }
+        val head = headNow(batch.datasetId)
+        if (head != basedOn) return CommitResult.Stale(head)
+
+        batch.validate(
+            BatchContext(
+                datasets.require("dataset", batch.datasetId), series, methodologies.keys,
+                retrievals.mapValues { it.value.first }, revisions.mapValues { it.value.revision },
+            ),
+        )
+        batch.revisions.forEach { (_, new) ->
+            val existing = periods[new.seriesId]?.keys?.find { it.start == new.period.start && it.startAt == new.period.startAt }
+            require(existing == null || existing == new.period) { "${new.seriesId} has different periods with the same start" }
+        }
+        batch.retractions.forEach { require(it.revisionId !in retractions) { "Revision '${it.revisionId}' is already retracted" } }
+        batch.groupId?.let { id -> require(groups.any { it.id == id }) { "Unknown retrieval group '$id'" } }
+        batch.cursors.keys.forEach { distributions.require("distribution", it) }
+
+        // Nothing below can fail, so the batch is applied as a whole.
+        val previous = commits.lastOrNull()?.first
+        val commit = Commit(
+            batch.id, (previous?.sequence ?: 0) + 1, nextRecordedAt(previous?.recordedAt, now),
+            batch.interpreter, batch.executionId,
+        )
+        batch.revisions.forEach { (id, revision) ->
+            val entry = RevisionEntry(id, revision, commit)
+            revisions[id] = entry
+            periods.getOrPut(revision.seriesId) { TreeMap() }.getOrPut(revision.period) { mutableListOf() } += entry
+        }
+        batch.evidence.forEach { evidence.getOrPut(it.revisionId) { mutableListOf() } += EvidenceEntry(it.revisionId, it.evidence, commit) }
+        batch.retractions.forEach { retractions[it.revisionId] = RetractionEntry(it.revisionId, it.reason, commit) }
+        commits += commit to batch
+        return CommitResult.Committed(commit)
+    }
+
+    override suspend fun logs(seriesId: String, from: LocalDate?, to: LocalDate?) = lock.withLock { logsNow(seriesId, from, to) }
+
+    private fun logsNow(seriesId: String, from: LocalDate?, to: LocalDate?): Map<ReferencePeriod, ObservationLog> {
+        val datasetId = series[seriesId]?.datasetId
+        val checks = commits.flatMap { (commit, batch) -> batch.checks.filter { it.seriesId == seriesId }.map { CheckEntry(it, commit) } }
+        val meanings = commits.mapNotNull { (commit, batch) ->
+            batch.modificationDateMeaning?.takeIf { batch.datasetId == datasetId }
+                ?.let { DatasetInterpretationEntry(batch.datasetId, it, commit) }
+        }
+        return periods[seriesId].orEmpty()
+            .filterKeys { (from == null || it.start >= from) && (to == null || it.start <= to) }
+            .mapValues { (period, entries) ->
+                ObservationLog(
+                    entries.toList(),
+                    entries.flatMap { evidence[it.id].orEmpty() },
+                    entries.mapNotNull { retractions[it.id] },
+                    checks.filter { it.check.covers(period) },
+                    meanings,
+                )
+            }
+    }
+
+    override suspend fun observations(query: ObservationQuery): ObservationPage = lock.withLock {
+        val matches = logsNow(query.seriesId, query.from, query.to).values.asSequence()
+            .mapNotNull { it.observation(query.asOf, query.recordedBy, ::retrieval) }
             .take(query.limit + 1)
             .toList()
-        val snapshot = seed?.recordedAt?.takeIf { query.recordedBy == null || it <= query.recordedBy!! }
-        return ObservationPage(matches.take(query.limit), truncated = matches.size > query.limit, snapshot)
+        val snapshot = commits.map { it.first.recordedAt }.lastOrNull { query.recordedBy == null || it <= query.recordedBy!! }
+        ObservationPage(matches.take(query.limit), truncated = matches.size > query.limit, snapshot)
     }
 
     override suspend fun observation(
@@ -144,15 +269,77 @@ class InMemoryKnowledgeStore(data: KnowledgeData) : CatalogReader, ObservationRe
         startAt: Instant?,
         asOf: LocalDate?,
         recordedBy: Instant?,
-    ): Observation? = histories[seriesId].orEmpty().entries
-        .find { (period, _) -> period.start == periodStart && period.startAt == startAt }
-        ?.let { (_, log) -> log.observation(asOf, recordedBy, ::retrieval) }
-}
+    ): Observation? = lock.withLock {
+        logsNow(seriesId, periodStart, periodStart).entries.find { it.key.startAt == startAt }
+            ?.value?.observation(asOf, recordedBy, ::retrieval)
+    }
 
-private fun <T> index(kind: String, items: List<T>, id: (T) -> String): SortedMap<String, T> {
-    val byId = items.associateBy(id).toSortedMap()
-    require(byId.size == items.size) { "Duplicate $kind IDs" }
-    return byId
+    private fun retrieval(id: String) = retrievals.require("retrieval", id).first
+
+    // Retrieval, synchronization and quality
+
+    override suspend fun record(retrieval: Retrieval, requestKey: String) = lock.withLock { recordNow(retrieval, requestKey) }
+
+    private fun recordNow(retrieval: Retrieval, requestKey: String) {
+        require(distributions.require("distribution", retrieval.distributionId).datasetId == retrieval.datasetId) {
+            "Retrieval '${retrieval.id}' names a distribution of another dataset"
+        }
+        require(retrieval.id !in retrievals) { "Duplicate retrieval ID '${retrieval.id}'" }
+        retrievals[retrieval.id] = retrieval to requestKey
+    }
+
+    override suspend fun unclaimed(requestKeys: Set<String>, since: Instant) = lock.withLock {
+        val claimed = groups.flatMapTo(mutableSetOf()) { it.retrievalIds }
+        retrievals.values.filter { (it, key) -> key in requestKeys && it.retrievedAt >= since && it.id !in claimed }
+            .sortedBy { it.first.retrievedAt }.associate { (it, key) -> key to it }
+    }
+
+    override suspend fun close(group: RetrievalGroup): Unit = lock.withLock {
+        require(groups.none { it.id == group.id }) { "Duplicate group ID '${group.id}'" }
+        group.retrievalIds.forEach { retrievals.require("retrieval", it) }
+        groups += group
+    }
+
+    override suspend fun groups(datasetId: String) =
+        lock.withLock { groups.filter { it.datasetId == datasetId }.sortedBy { it.capturedAt } }
+
+    override suspend fun uninterpretedGroups(datasetId: String) = lock.withLock {
+        val done = commits.mapNotNullTo(mutableSetOf()) { it.second.groupId }
+        groups.filter { it.datasetId == datasetId && it.id !in done }.sortedBy { it.capturedAt }
+    }
+
+    override suspend fun record(attempt: Attempt): Unit = lock.withLock { attempts += attempt }
+
+    override suspend fun attempts(datasetId: String) = lock.withLock { attempts.filter { it.datasetId == datasetId } }
+
+    override suspend fun checks(seriesId: String) =
+        lock.withLock { commits.flatMap { it.second.checks }.filter { it.seriesId == seriesId } }
+
+    override suspend fun notices(seriesId: String): List<PublicationNotice> =
+        lock.withLock { commits.flatMap { it.second.notices }.filter { it.seriesId == seriesId } }
+
+    override suspend fun cursor(distributionId: String) =
+        lock.withLock { commits.mapNotNull { it.second.cursors[distributionId] }.lastOrNull() }
+
+    override suspend fun open(execution: Execution): Unit = lock.withLock {
+        require(execution.id !in executions) { "Duplicate execution ID '${execution.id}'" }
+        executions[execution.id] = execution
+    }
+
+    override suspend fun finish(execution: Execution): Unit = lock.withLock {
+        require(executions.require("execution", execution.id).finishedAt == null) { "Execution '${execution.id}' already finished" }
+        executions[execution.id] = execution
+    }
+
+    override suspend fun executions(limit: Int) = lock.withLock { executions.values.sortedByDescending { it.startedAt }.take(limit) }
+
+    override suspend fun findings(datasetId: String) = lock.withLock {
+        commits.flatMap { (commit, batch) -> batch.findings.filter { it.datasetId == datasetId }.map { Recorded(it, commit) } }
+    }
+
+    override suspend fun quarantine(datasetId: String) = lock.withLock {
+        commits.flatMap { (commit, batch) -> batch.quarantine.filter { it.datasetId == datasetId }.map { Recorded(it, commit) } }
+    }
 }
 
 private fun <T> Map<String, T>.require(kind: String, id: String): T =
