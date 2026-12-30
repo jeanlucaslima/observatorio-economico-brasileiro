@@ -129,14 +129,22 @@ The other services, each in a file of its own in `connectors`:
 | `BcbRealEstate.kt` | Banco Central, Olinda | Real estate credit and its sources, monthly | 2 |
 | `ComexStat.kt` | MDIC, three workbooks | Exports and imports: total, by state, by economic category | 3, read from the inbox: see below |
 | `Anp.kt`, `AnpPrices.kt` | ANP, one CSV and two workbooks | Monthly fuel sales by state; average retail prices for Brazil and the states | 3 |
+| `AnpProduction.kt` | ANP, six CSVs | Monthly oil, gas and gas-liquids production by state, on and off shore; imports and exports of oil, derivatives and gas | 6 |
+| `BcbPayments.kt` | Banco Central, Olinda | Pix, TED, boleto and cheque by month; cards and withdrawals by quarter; Pix users | 3 |
+| `MapaDeEmpresas.kt` | MEMP, one workbook per month | Companies opened, closed and active, and opening time, by state | 1 page and 1 per month still linked: 7 |
+| `Aneel.kt` | ANEEL, three CSVs | Installed generation capacity by state and by source; the tariff flag's charge | 3 |
+| `Mds.kt` | MDS, the VIS DATA tool's tables | Bolsa Família and Cadastro Único, for Brazil and by state | 10 |
+| `Seade.kt` | Fundação SEADE, CKAN and two workbooks | São Paulo's monthly and quarterly GDP | 4 |
 
 Three things here are not as the engine would have them, and each is deliberate:
 
-- **The states' accounts are ingested on request.** `PortfolioPart.onRequest` keeps a source out of a run that
-  names no series, such as the nightly one. SICONFI answers one state and year per request, and a run may make
-  500 requests in all. Ingest it by naming its series, a span of years at a time:
-  `ops/observatorio.sh ingest <the stn-siconfi-dca series> --from 2020-01-01 --to 2025-12-31`.
-  The same goes for the fiscal management reports, `stn-siconfi-rgf`, which start in 2015.
+- **Some series are ingested on request.** A run that names no series, such as the nightly one, leaves out
+  what the portfolio marks `onRequest` (a whole part) or `seriesOnRequest` (some of a part's series), because a
+  run may make 500 requests in all and the nightly one already plans about 400. These are the states' accounts and
+  fiscal reports from SICONFI (one request per state and year) and the SGS series of credit by state and by
+  modality (one request per series). Ingest them by naming their series, and for SICONFI a span of years at a time:
+  `ops/observatorio.sh ingest <series ids> --from 2020-01-01 --to 2025-12-31`. Nothing refreshes them otherwise.
+  `SiconfiDcaServiceTest` fails if a run that names nothing would plan more than 430 first requests.
 - **The MDIC's workbooks are fetched by `ops/acquire-comex.sh`, not by the engine.** `balanca.mdic.gov.br` sends
   its certificate without the intermediate one, which the JDK does not go and fetch. Certificate checks are
   never turned off. The script downloads with `curl`, which does verify, puts the files in the inbox and
