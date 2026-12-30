@@ -129,3 +129,45 @@ class BcbPixUsersTest : SourceServiceContract() {
         assertEquals(6, result.candidates.size)
     }
 }
+
+class BcbIntrabankOperationsTest : SourceServiceContract() {
+    override val service: SourceService = service("bcb-payments-intrabank")
+    override val need = need("bcb-payments", "bcb-payments-intrabank", "bcb-payments-intrabank-boleto-count")
+    override val retrievedAt: Instant = AT
+
+    // Trimmed from the answer of 2026-12-30.
+    override fun answer(request: SourceRequest) = table(
+        """{"trimestre":20251,"operacao":"Arrecadações governamentais","qtdTransacoes":311602167,"valorTransacoes":1028303148970.12}""",
+        """{"trimestre":20251,"operacao":"Arrecadações não governamentais","qtdTransacoes":390059364,"valorTransacoes":79978851512.92}""",
+        """{"trimestre":20051,"operacao":null,"qtdTransacoes":47991338,"valorTransacoes":28696390358.34}""",
+    )
+
+    @Test
+    fun `reads each operation from its own rows`() {
+        val result = service.interpret(fetch(service.plan(need).single()))
+        assertEquals(emptyList(), result.problems)
+        assertEquals(
+            mapOf("bcb-payments-intrabank-government-collections-count" to "311602167", "bcb-payments-intrabank-other-collections-count" to "390059364"),
+            result.candidates.associate { it.seriesId to it.value!!.toPlainString() },
+        )
+        assertEquals("2025-01-01" to "2025-03-31", result.candidates.first().period.let { "${it.start}" to "${it.end}" })
+    }
+}
+
+class BcbPixMedTest : SourceServiceContract() {
+    override val service: SourceService = service("bcb-pix-med")
+    override val need = need("bcb-pix", "bcb-pix-med", "bcb-pix-med-contested-count")
+    override val retrievedAt: Instant = AT
+
+    /** Synthetic numbers in the shape of the answer. */
+    override fun answer(request: SourceRequest) =
+        table((listOf("\"AnoMes\":202610") + PIX_MED.map { "\"${it.field}\":12.50" }).joinToString(",", "{", "}"))
+
+    @Test
+    fun `reads months written as numbers`() {
+        val result = service.interpret(fetch(service.plan(need).single()))
+        assertEquals(emptyList(), result.problems)
+        assertEquals(21, result.candidates.size)
+        assertEquals("2026-10-01", "${result.candidates.first().period.start}")
+    }
+}
