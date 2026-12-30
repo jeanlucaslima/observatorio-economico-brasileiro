@@ -175,7 +175,20 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
     @Test
     fun `the states' accounts are ingested by name only, never by a run that names nothing`() {
         val portfolio = Portfolio()
-        assertEquals(portfolio.series.filter { it.datasetId == "stn-siconfi-dca" }.map { it.id }.toSet(), portfolio.onRequest)
-        assertEquals(567, portfolio.onRequest.size)
+        val accounts = portfolio.series.filter { it.datasetId == "stn-siconfi-dca" }.map { it.id }.toSet()
+        assertEquals(567, accounts.size)
+        assertEquals(accounts, portfolio.onRequest.filter { it.startsWith("stn-siconfi-") }.toSet())
+        // Credit by state is the one other group asked for by name: one request per series is too many each night.
+        assertEquals(81, (portfolio.onRequest - accounts).count { it.startsWith("bcb-sgs-") })
+        assertEquals(567 + 81, portfolio.onRequest.size)
+        val nightly = portfolio.services.sumOf { service ->
+            service.datasets.sumOf { dataset ->
+                dataset.series.filter { it.seriesId !in portfolio.onRequest }.groupBy { it.distributionId to it.coverage.from }.entries.sumOf { (shared, described) ->
+                    service.plan(SyncNeed(dataset.dataset.id, shared.first, described.map { it.seriesId }, shared.second, LocalDate.parse("2026-12-30"), setOf(NeedReason.REQUESTED))).sumOf { it.requests.size }
+                }
+            }
+        }
+        // First requests only: pages that lead to a file add a few more. A run may make 500.
+        assertTrue(nightly <= 430, "A run that names no series plans $nightly requests")
     }
 }

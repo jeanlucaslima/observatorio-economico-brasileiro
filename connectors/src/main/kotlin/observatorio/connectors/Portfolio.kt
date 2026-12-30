@@ -26,6 +26,8 @@ class PortfolioPart(
     val series: List<Series> = emptyList(),
     val services: List<SourceService> = emptyList(),
     val onRequest: Boolean = false,
+    /** Series of a part that is otherwise in every run, left out of a run that names no series. */
+    val seriesOnRequest: Set<String> = emptySet(),
 )
 
 /**
@@ -53,7 +55,7 @@ class Portfolio(
     val services = parts.flatMap { it.services }
 
     /** Series that only a run naming them ingests. See [PortfolioPart.onRequest]. */
-    val onRequest = parts.filter { it.onRequest }.flatMap { it.series }.mapTo(mutableSetOf()) { it.id }
+    val onRequest = parts.flatMap { part -> if (part.onRequest) part.series.map { it.id } else part.seriesOnRequest }.toSet()
 
     init {
         listOf(sources.map { it.id }, datasets.map { it.id }, distributions.map { it.id }, indicators.map { it.id }, series.map { it.id }).forEach { ids ->
