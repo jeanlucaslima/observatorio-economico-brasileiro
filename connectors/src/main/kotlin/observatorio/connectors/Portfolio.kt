@@ -30,9 +30,14 @@ class PortfolioPart(
  * Each publisher has a file of its own, listed in [parts]. To add a series that an existing service can read,
  * add a line there. Economy refers to series by these IDs.
  */
-class Portfolio(sgsUrl: String = "https://api.bcb.gov.br/dados/serie", sidraUrl: String = "https://apisidra.ibge.gov.br") {
+class Portfolio(
+    sgsUrl: String = "https://api.bcb.gov.br/dados/serie",
+    sidraUrl: String = "https://apisidra.ibge.gov.br",
+    /** Where the MDIC's trade workbooks are read from. A `file:` address of a directory in the inbox when they are acquired by hand. */
+    comexUrl: String = COMEX_PUBLISHED,
+) {
     private val parts = listOf(
-        bcbSgs(sgsUrl), ibgeSidra(sidraUrl), treasury(), treasuryDebt(), treasuryTaxBurden(), receitaFederal(), epe(), worldBank(), bcbRealEstate(), comexStat(), archives(),
+        bcbSgs(sgsUrl), ibgeSidra(sidraUrl), treasury(), treasuryDebt(), treasuryTaxBurden(), receitaFederal(), epe(), worldBank(), bcbRealEstate(), comexStat(readFrom = comexUrl), archives(),
     )
 
     val sources = parts.flatMap { it.sources }.distinct()

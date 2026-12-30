@@ -30,7 +30,8 @@ import observatorio.source.SyncNeed
 class Observatory(
     private val store: IngestionStore,
     home: Path,
-    private val portfolio: Portfolio = Portfolio(),
+    // The MDIC's workbooks are read from the inbox, where `ops/acquire-comex.sh` puts them: see `comexStat`.
+    private val portfolio: Portfolio = Portfolio(comexUrl = home.toAbsolutePath().resolve("inbox/mdic-comex").toUri().toString().trimEnd('/')),
     private val limits: FetchLimits = FetchLimits(),
     private val clock: InstantSource = InstantSource.system(),
     private val http: Fetcher = HttpFetcher(),

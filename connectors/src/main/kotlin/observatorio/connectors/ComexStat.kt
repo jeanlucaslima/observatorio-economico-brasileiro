@@ -149,14 +149,24 @@ internal val COMEX_CGCE = ComexTable(
     code = "CO_CGCE_N3", name = "NO_CGCE_N3",
 )
 
-/** The Foreign Trade Secretariat's monthly merchandise exports and imports. */
-internal fun comexStat(base: String = "https://balanca.mdic.gov.br/balanca/SH"): PortfolioPart {
+/** Where the MDIC publishes the workbooks. */
+internal const val COMEX_PUBLISHED = "https://balanca.mdic.gov.br/balanca/SH"
+
+/**
+ * The Foreign Trade Secretariat's monthly merchandise exports and imports.
+ *
+ * [readFrom] is where the workbooks are asked for, when that is not where they are [published]. On 2026-12-30 the
+ * MDIC's server sent its certificate without the intermediate one that signs it, and the JDK refuses that chain.
+ * Until that changes, or the owner lets the JDK fetch missing intermediates, the workbooks are downloaded by a tool
+ * that completes the chain and are read from the inbox: see `ops/acquire-comex.sh`.
+ */
+internal fun comexStat(published: String = COMEX_PUBLISHED, readFrom: String = published): PortfolioPart {
     val books = listOf(
         Triple(COMEX_TOTAL, "TOTAL.xlsx", "National totals"),
         Triple(COMEX_STATE, "ESTADO.xlsx", "By state"),
         Triple(COMEX_CGCE, "CGCE.xlsx", "By broad economic category"),
     ).map { (table, file, title) ->
-        val distribution = Distribution("mdic-comex-${table.slug}", COMEX.id, "$title, a workbook overwritten each month", "$base/$file")
+        val distribution = Distribution("mdic-comex-${table.slug}", COMEX.id, "$title, a workbook overwritten each month", "$published/$file")
         val series = table.parts.flatMap { part ->
             TradeFlow.entries.flatMap { flow ->
                 TradeMeasure.entries.map { measure ->
@@ -176,7 +186,7 @@ internal fun comexStat(base: String = "https://balanca.mdic.gov.br/balanca/SH"):
                 HistoricalCoverage(table.first.atDay(1)), RevisionPolicy(RevisionScope.Everything, Duration.ofDays(30)), Duration.ofHours(12),
             )
         }
-        Triple(distribution, series, ComexService(COMEX, distribution, descriptors, table, URI("$base/$file")))
+        Triple(distribution, series, ComexService(COMEX, distribution, descriptors, table, URI("$readFrom/$file")))
     }
     return PortfolioPart(
         sources = listOf(SECEX),
