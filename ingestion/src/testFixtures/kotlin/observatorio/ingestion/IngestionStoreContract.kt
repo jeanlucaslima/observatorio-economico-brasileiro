@@ -248,6 +248,25 @@ abstract class IngestionStoreContract {
     }
 
     @Test
+    fun `searches find synonyms in titles and names`() = runBlocking {
+        fun series(id: String, title: String, vararg dimensions: Dimension) =
+            catalog.series.first().copy(id = id, externalCode = id, title = title, dimensions = dimensions.toList())
+        suspend fun find(text: String) = store.searchSeries(text, limit = 10)
+        val saoPaulo = Dimension.geography(GeographyScheme.STATE, "35", "São Paulo")
+        val more = listOf(
+            series("p1", "Unemployment"), series("p2", "Unemployment, São Paulo", saoPaulo), series("p3", "Seguro desemprego", Dimension("kind", "k", "1", "One")),
+            series("p4", "Something", Dimension("kind", "k", "2", "Unemployment")),
+        )
+        store.register(CatalogEntries(series = more))
+        assertEquals(Page(3, listOf("p3", "p1", "p2")), find("desemprego"), "synonyms count in titles only, after the word itself")
+        assertEquals(listOf("p2"), find("desemprego sao paulo").items)
+        assertEquals(listOf("p1", "p2", "p3", "p4"), find("unemployment").items.sorted())
+        store.register(CatalogEntries(indicators = listOf(Indicator("j", "J", "IPCA", "src"), Indicator("k", "K", "Inflação", "src"))))
+        assertEquals(Page(2, listOf("k", "j")), store.searchIndicators("inflacao", 10))
+        assertEquals(Page(1, listOf("j")), store.searchIndicators("ipca", 10))
+    }
+
+    @Test
     fun `repeating a batch has no effect`() = runBlocking {
         val first = store.publish(batch("b1", revision(1, "1")))
         assertEquals(CommitResult.AlreadyCommitted(first), store.commit(batch("b1", revision(1, "1")), 0, NOW.plusSeconds(60)))

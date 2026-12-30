@@ -18,12 +18,16 @@ type Catalog @namespaceType {
   A word may match part of a longer one, in the series title, its external code, its indicator (code, name,
   description), its dataset (code, title), its publisher or producer (code, name), its unit or one of its
   dimension labels. Words are separated by spaces, commas, semicolons, slashes, quotes or brackets.
-  Connecting words such as "de", "do" and "of" are ignored. Nothing is translated: indicator names are in the
-  language of their source, series titles in English.
+  Connecting words such as "de", "do" and "of" are ignored.
 
-  Best matches first: an exact code, then the most words found in the series title or indicator name, then
-  national series before states before municipalities, then the series with the fewest dimensions and the
-  shortest title, then by ID. An empty `text` lists by ID.
+  Some common words also find their synonyms, but only in the series title or indicator name: Portuguese and
+  English terms for the same thing, and everyday words for official ones. "inflação" finds IPCA and INPC,
+  "desemprego" finds "desocupação" and "unemployment". It is a short fixed list. Nothing else is translated:
+  indicator names are in the language of their source, series titles in English.
+
+  Best matches first: an exact code, then the most words found in the series title or indicator name,
+  themselves or through a synonym, then national series before states before municipalities, then the words
+  as typed before mere synonyms, then the series with the fewest dimensions and the shortest title, then by ID. An empty `text` lists by ID.
   """
   search(text: String!, filter: SeriesFilter, limit: Int! = 25, offset: Int! = 0): SeriesPage @resolver
 

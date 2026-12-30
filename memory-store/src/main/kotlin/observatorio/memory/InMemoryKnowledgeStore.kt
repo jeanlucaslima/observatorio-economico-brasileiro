@@ -58,6 +58,7 @@ import observatorio.knowledge.folded
 import observatorio.knowledge.observation
 import observatorio.knowledge.rank
 import observatorio.knowledge.revisionId
+import observatorio.knowledge.searchTerms
 import observatorio.knowledge.searchWords
 
 /** Fixed data to start a store with. */
@@ -198,20 +199,20 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
     }
 
     override suspend fun searchSeries(text: String, filter: SeriesFilter, limit: Int, offset: Int) = lock.withLock {
-        val words = searchWords(text)
+        val terms = searchTerms(text)
         val found = matching(filter)
-        if (words.isEmpty()) return@withLock found.map { it.id }.page(limit, offset)
+        if (terms.isEmpty()) return@withLock found.map { it.id }.page(limit, offset)
         found.mapNotNull {
             val indicator = indicators.getValue(it.indicatorId)
             val dataset = datasets.getValue(it.datasetId)
-            rank(words, it, indicator, sources.getValue(indicator.producerId), dataset, sources.getValue(dataset.publisherId))
+            rank(terms, it, indicator, sources.getValue(indicator.producerId), dataset, sources.getValue(dataset.publisherId))
         }.sorted().map { it.id }.page(limit, offset)
     }
 
     override suspend fun searchIndicators(text: String?, limit: Int, offset: Int) = lock.withLock {
-        val words = searchWords(text)
-        if (words.isEmpty()) return@withLock indicators.keys.toList().page(limit, offset)
-        indicators.values.mapNotNull { rank(words, it, sources.getValue(it.producerId)) }.sorted().map { it.id }.page(limit, offset)
+        val terms = searchTerms(text)
+        if (terms.isEmpty()) return@withLock indicators.keys.toList().page(limit, offset)
+        indicators.values.mapNotNull { rank(terms, it, sources.getValue(it.producerId)) }.sorted().map { it.id }.page(limit, offset)
     }
 
     override suspend fun dimensions(filter: SeriesFilter) = lock.withLock {

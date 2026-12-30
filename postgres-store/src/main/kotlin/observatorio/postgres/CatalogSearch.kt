@@ -8,8 +8,10 @@ import observatorio.knowledge.DimensionValue
 import observatorio.knowledge.GeographyScheme
 import observatorio.knowledge.Page
 import observatorio.knowledge.SearchRank
+import observatorio.knowledge.SearchTerm
 import observatorio.knowledge.SeriesFilter
 import observatorio.knowledge.UNACCENTED
+import observatorio.knowledge.searchTerms
 import observatorio.knowledge.searchWords
 
 /** Part of a statement, with the values of its parameters in order. */
@@ -49,14 +51,29 @@ private fun contains(columns: List<String>, word: String) =
 private fun containsAll(columns: List<String>, words: List<String>) =
     words.map { word -> contains(columns, word).let { Fragment("(${it.sql})", it.parameters) } }.join(" AND ", "true")
 
-/** The columns of [SearchRank] that depend on the words. */
-private fun ranked(codes: List<String>, names: List<String>, words: List<String>): Fragment {
-    val phrase = words.joinToString(" ")
+private fun Fragment.not() = Fragment("(NOT ($sql))::int", parameters)
+
+private fun List<Fragment>.sum(name: String) = join(" + ", "0").let { Fragment("${it.sql} $name", it.parameters) }
+
+/** True if [names] contain the word or a synonym of it. */
+private fun named(names: List<String>, term: SearchTerm) =
+    (listOf(term.word) + term.synonyms).map { contains(names, it) }.join(" OR ", "false")
+
+/** True if every term is found: its word in any of [columns], or a synonym of it in [names]. */
+private fun findsAll(columns: List<String>, names: List<String>, terms: List<SearchTerm>) = terms.map { term ->
+    listOf(contains(columns, term.word), named(names, term)).join(" OR ", "false").let { Fragment("(${it.sql})", it.parameters) }
+}.join(" AND ", "true")
+
+/** The columns of [SearchRank] that depend on the words. [names] are among [columns]. */
+private fun ranked(codes: List<String>, names: List<String>, columns: List<String>, terms: List<SearchTerm>): Fragment {
+    val phrase = terms.joinToString(" ") { it.word }
+    val first = listOf(terms.first().word) + terms.first().synonyms
     val parts = listOf(
         Fragment("NOT (${codes.joinToString(" OR ") { "$it = ?" }}) other_than_code", codes.map { phrase }),
-        words.map { word -> contains(names, word).let { Fragment("(NOT (${it.sql}))::int", it.parameters) } }
-            .join(" + ", "0").let { Fragment("${it.sql} words_elsewhere", it.parameters) },
-        Fragment("NOT (${names.joinToString(" OR ") { "$it LIKE ?" }}) begins_otherwise", names.map { "${literal(words.first())}%" }),
+        terms.map { named(names, it).not() }.sum("words_elsewhere"),
+        terms.map { contains(columns, it.word).not() }.sum("words_through_synonyms"),
+        names.flatMap { name -> first.map { Fragment("$name LIKE ?", "${literal(it)}%") } }.join(" OR ", "false")
+            .let { Fragment("NOT (${it.sql}) begins_otherwise", it.parameters) },
     )
     return parts.join(", ", "")
 }
@@ -68,13 +85,15 @@ private fun Connection.idsOf(hits: Fragment, order: String, limit: Int, offset: 
 ) { Page(it.getInt("total"), it.items<String>("ids")) }.single()
 
 internal fun Connection.findSeriesByText(text: String, filter: SeriesFilter, limit: Int, offset: Int): Page<String> {
-    val words = searchWords(text)
+    val terms = searchTerms(text)
     val selected = matching(filter)
-    if (words.isEmpty()) {
+    if (terms.isEmpty()) {
         return idsOf(Fragment("hits AS (SELECT s.id FROM series s WHERE ${selected.sql})", selected.parameters), "id COLLATE \"C\"", limit, offset)
     }
-    val rank = ranked(listOf("t.code", "i.code"), listOf("t.title", "i.name"), words)
-    val found = containsAll(listOf("t.title", "i.name", "t.code", "i.code", "t.unit", "i.other", "d.other", "v.labels"), words)
+    val names = listOf("t.title", "i.name")
+    val columns = names + listOf("t.code", "i.code", "t.unit", "i.other", "d.other", "v.labels")
+    val rank = ranked(listOf("t.code", "i.code"), names, columns, terms)
+    val found = findsAll(columns, names, terms)
     // Each text is folded once, however many words and series need it.
     val hits = Fragment(
         """
@@ -102,14 +121,16 @@ internal fun Connection.findSeriesByText(text: String, filter: SeriesFilter, lim
         """,
         selected.parameters + rank.parameters + found.parameters,
     )
-    return idsOf(hits, "other_than_code, words_elsewhere, area, dimensions, begins_otherwise, \"length\", id COLLATE \"C\"", limit, offset)
+    return idsOf(hits, "other_than_code, words_elsewhere, area, words_through_synonyms, dimensions, begins_otherwise, \"length\", id COLLATE \"C\"", limit, offset)
 }
 
 internal fun Connection.findIndicatorsByText(text: String?, limit: Int, offset: Int): Page<String> {
-    val words = searchWords(text)
-    if (words.isEmpty()) return idsOf(Fragment("hits AS (SELECT id FROM indicators)"), "id COLLATE \"C\"", limit, offset)
-    val rank = ranked(listOf("i.code"), listOf("i.name"), words)
-    val found = containsAll(listOf("i.name", "i.code", "i.other"), words)
+    val terms = searchTerms(text)
+    if (terms.isEmpty()) return idsOf(Fragment("hits AS (SELECT id FROM indicators)"), "id COLLATE \"C\"", limit, offset)
+    val names = listOf("i.name")
+    val columns = names + listOf("i.code", "i.other")
+    val rank = ranked(listOf("i.code"), names, columns, terms)
+    val found = findsAll(columns, names, terms)
     val hits = Fragment(
         """
         i AS MATERIALIZED (
@@ -120,7 +141,7 @@ internal fun Connection.findIndicatorsByText(text: String?, limit: Int, offset: 
         """,
         rank.parameters + found.parameters,
     )
-    return idsOf(hits, "other_than_code, words_elsewhere, begins_otherwise, \"length\", id COLLATE \"C\"", limit, offset)
+    return idsOf(hits, "other_than_code, words_elsewhere, words_through_synonyms, begins_otherwise, \"length\", id COLLATE \"C\"", limit, offset)
 }
 
 internal fun Connection.findDimensions(filter: SeriesFilter): List<DimensionFacet> {

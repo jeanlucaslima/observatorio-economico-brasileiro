@@ -41,10 +41,10 @@ interface CatalogReader {
 
     suspend fun series(filter: SeriesFilter = SeriesFilter(), limit: Int, offset: Int = 0): List<Series>
 
-    /** IDs of the series that [rank] accepts for the [searchWords] of [text], best first. By ID if there are no words. */
+    /** IDs of the series that [rank] accepts for the [searchTerms] of [text], best first. By ID if there are no words. */
     suspend fun searchSeries(text: String, filter: SeriesFilter = SeriesFilter(), limit: Int, offset: Int = 0): Page<String>
 
-    /** IDs of the indicators that [rank] accepts for the [searchWords] of [text], best first. By ID if there are no words. */
+    /** IDs of the indicators that [rank] accepts for the [searchTerms] of [text], best first. By ID if there are no words. */
     suspend fun searchIndicators(text: String?, limit: Int, offset: Int = 0): Page<String>
 
     /** The dimensions of the series matching [filter], those of most series first, then by dimension and scheme. */

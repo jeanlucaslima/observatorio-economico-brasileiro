@@ -16,7 +16,7 @@ class SearchTest {
         id, "code-$id", title, rate.id, dataset.id, Frequency.MONTHLY, Transformation.NONE, MeasurementUnit("percent", "Percent", "%"), dimensions.toList(),
     )
 
-    private fun rank(text: String, series: Series) = rank(searchWords(text), series, rate, bcb, dataset, bcb)
+    private fun rank(text: String, series: Series) = rank(searchTerms(text), series, rate, bcb, dataset, bcb)
 
     private val brazil = Dimension.geography(GeographyScheme.COUNTRY, "BR", "Brasil")
     private val saoPaulo = Dimension.geography(GeographyScheme.STATE, "35", "São Paulo")
@@ -42,6 +42,26 @@ class SearchTest {
         val series = series("a", "Average interest rate", saoPaulo)
         assertNotNull(rank("juros sao interest central percent lending", series))
         assertNull(rank("juros parana", series))
+    }
+
+    @Test
+    fun `everyday and foreign words find the official ones, in titles and names only`() {
+        val unemployment = series("u", "Unemployment rate", brazil)
+        assertNotNull(rank("desemprego", unemployment))
+        assertNotNull(rank("desemprego brasil", unemployment))
+        assertNotNull(rank("INFLAÇÃO", series("i", "IPCA, monthly change", brazil)))
+        assertNull(rank("ipca", series("i", "INPC, monthly change", brazil)), "one index is not another")
+        assertNull(rank("desemprego", series("x", "Something", brazil.copy(label = "Unemployment"))), "a label is not the subject")
+        assertEquals(listOf(SearchTerm("selic")), searchTerms("Selic"))
+        assertEquals(listOf(SearchTerm("cambio", listOf("exchange rate"))), searchTerms("câmbio"))
+    }
+
+    @Test
+    fun `the word itself comes before a synonym, but a national series before both`() {
+        val typed = series("z", "Seguro desemprego", brazil, brazil.copy(dimension = "x"))
+        val synonym = series("a", "Unemployment", brazil)
+        val state = series("b", "Desemprego", saoPaulo)
+        assertEquals(listOf("z", "a", "b"), listOf(state, synonym, typed).mapNotNull { rank("desemprego", it) }.sorted().map { it.id })
     }
 
     @Test
