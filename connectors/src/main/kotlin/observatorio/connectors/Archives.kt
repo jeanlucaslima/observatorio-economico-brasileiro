@@ -24,6 +24,11 @@ internal fun archives(): PortfolioPart {
         datasets = listOf(mapa),
         distributions = listOf(
             Distribution("memp-mapa-de-empresas-files", mapa.id, "Monthly workbooks linked from the open data page", mapa.url),
+            // The bulletins are the only record of the months before the monthly workbooks. They are PDFs, to be read by a person.
+            Distribution(
+                "memp-mapa-de-empresas-bulletins", mapa.id, "Four-monthly bulletins, as PDF",
+                "https://www.gov.br/empresas-e-negocios/pt-br/mapa-de-empresas/boletins-anteriores",
+            ),
         ),
     )
 }
