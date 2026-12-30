@@ -40,6 +40,9 @@ private val PRICES_OUT = after(5, 15)
 private val ACTIVITY_OUT = after(30, 50)
 private val LABOUR_OUT = after(40, 60)
 private val ACCOUNTS_OUT = after(55, 75)
+// IPCA-15 comes out about a week before its month ends. We can only expect things after a period ends.
+private val PREVIEW_OUT = after(0, 5)
+private val PRODUCER_PRICES_OUT = after(25, 45)
 
 private val RECENT_YEAR = RevisionPolicy(RevisionScope.Latest(13), Duration.ofDays(30))
 private val RECENT_QUARTERS = RevisionPolicy(RevisionScope.Latest(8), Duration.ofDays(30))
@@ -55,6 +58,7 @@ private object SidraUnits {
     val count = MeasurementUnit("count", "Count", "units")
     val index1993 = MeasurementUnit("index-1993-12", "Index, December 1993 = 100", "index")
     val index1995 = MeasurementUnit("index-1995-100", "Index, 1995 average = 100", "index")
+    val index2018 = MeasurementUnit("index-2018-12", "Index, December 2018 = 100", "index")
     val index2022 = MeasurementUnit("index-2022-100", "Index, 2022 average = 100", "index")
 }
 
@@ -86,6 +90,8 @@ private data class Measure(
     val adjustment: Dimension? = null,
     /** If the variable starts later than its table. */
     val from: LocalDate? = null,
+    /** If it ends, such as a single census. */
+    val through: LocalDate? = null,
 )
 
 /** A category of a classification. A [total] is all of the classification, so it is not part of a series' identity. */
@@ -106,12 +112,16 @@ private class Table(
     private val descriptors = mutableListOf<SeriesDescriptor>()
     private val variables = mutableMapOf<String, SidraVariable>()
 
-    fun add(measure: Measure, category: Category? = null, state: Pair<String, String>? = null) {
-        val part = category?.takeUnless { it.total }
-        val id = "${dataset.id}-${measure.code}" + (part?.let { "-c${it.classification}-${it.id}" } ?: "") + (state?.let { "-uf${it.first}" } ?: "")
+    /** A series is narrowed to one of [categories] in each classification of the table. */
+    fun add(measure: Measure, vararg categories: Category, state: Pair<String, String>? = null) {
+        // In the order of their classifications, which is how they are asked for.
+        val ordered = categories.sortedBy { it.classification }
+        val parts = ordered.filterNot { it.total }
+        val id = "${dataset.id}-${measure.code}" + parts.joinToString("") { "-c${it.classification}-${it.id}" } +
+            (state?.let { "-uf${it.first}" } ?: "")
         val place = state?.let { listOf(Dimension.geography(GeographyScheme.STATE, it.first, it.second)) } ?: BRAZIL
-        val classified = part?.let { Dimension("ibge-c${it.classification}", "ibge-sidra-c${it.classification}", "${it.id}", it.name) }
-        val title = listOfNotNull(measure.title, category?.title, state?.second).joinToString(", ")
+        val classified = parts.map { Dimension("ibge-c${it.classification}", "ibge-sidra-c${it.classification}", "${it.id}", it.name) }
+        val title = (listOf(measure.title) + ordered.mapNotNull { it.title } + listOfNotNull(state?.second)).joinToString(", ")
         val (frequency, calendar) = when (period) {
             SidraPeriod.MONTH -> Frequency.MONTHLY to EveryMonths.MONTHLY
             SidraPeriod.QUARTER -> Frequency.QUARTERLY to EveryMonths.QUARTERLY
@@ -120,13 +130,13 @@ private class Table(
         indicators += measure.indicator
         series += Series(
             id, "${measure.code}", title, measure.indicator.id, dataset.id, frequency, measure.transformation, measure.unit,
-            place + listOfNotNull(classified, measure.adjustment),
+            place + classified + listOfNotNull(measure.adjustment),
         )
         descriptors += SeriesDescriptor(
-            id, distribution.id, calendar, publication, HistoricalCoverage(measure.from ?: from), measure.revisions, Duration.ofHours(6),
+            id, distribution.id, calendar, publication, HistoricalCoverage(measure.from ?: from, measure.through), measure.revisions, Duration.ofHours(6),
         )
         variables[id] = SidraVariable(
-            measure.code, measure.sidraUnit, category?.let { mapOf(it.classification to it.id) } ?: emptyMap(), state?.first,
+            measure.code, measure.sidraUnit, ordered.associate { it.classification to it.id }, state?.first,
         )
     }
 
@@ -222,6 +232,43 @@ private fun labour(url: String): List<Table> {
     )
     val bothSexes = Category(2, 6794, "Total", title = null, total = true)
 
+    // Positions nest: an employee "with a formal contract" is also counted in the sector above it.
+    fun position(id: Long, name: String, title: String) = Category(11913, id, name, title)
+    val privateSector = "Empregado no setor privado, exclusive trabalhador doméstico"
+    val domestic = "Trabalhador doméstico"
+    val publicSector = "Empregado no setor público"
+    val publicContract = "$publicSector, exclusive militar e funcionário público estatutário"
+    val positions = listOf(
+        position(31721, privateSector, "private sector employees"),
+        position(31722, "$privateSector - com carteira de trabalho assinada", "private sector employees with a formal contract"),
+        position(31723, "$privateSector - sem carteira de trabalho assinada", "private sector employees without a formal contract"),
+        position(31724, domestic, "domestic workers"),
+        position(31725, "$domestic - com carteira de trabalho assinada", "domestic workers with a formal contract"),
+        position(31726, "$domestic - sem carteira de trabalho assinada", "domestic workers without a formal contract"),
+        position(31727, publicSector, "public sector employees"),
+        position(31728, "$publicContract - com carteira de trabalho assinada", "public sector employees with a formal contract"),
+        position(31729, "$publicContract - sem carteira de trabalho assinada", "public sector employees without a formal contract"),
+        position(31730, "$publicSector - militar e funcionário público estatutário", "military and statutory civil servants"),
+        position(96170, "Empregador", "employers"),
+        position(96171, "Conta própria", "own-account workers"),
+        position(31731, "Trabalhador familiar auxiliar", "contributing family workers"),
+    )
+    val byPosition = dataset(
+        4097,
+        "Pessoas de 14 anos ou mais de idade, ocupadas na semana de referência, por posição na ocupação e categoria do emprego no trabalho principal",
+    )
+
+    fun wageBill(code: Int, id: String, name: String, kind: String) = Measure(
+        code, "Milhões de Reais", Units.brlMillion,
+        indicator(id, name, "Real monthly mass of labour income $kind received from all jobs, deflated by IBGE (PNAD Contínua)"),
+        "Real monthly wage bill $kind received, all jobs", RECENT_QUARTERS,
+    )
+    val wageBills = dataset(
+        5606,
+        "Massa de rendimento mensal real das pessoas de 14 anos ou mais de idade ocupadas na semana de referência com rendimento " +
+            "de trabalho, habitualmente e efetivamente recebidos em todos os trabalhos",
+    )
+
     return listOf(
         quarterly(rates, 4099) {
             add(unemployment)
@@ -231,12 +278,17 @@ private fun labour(url: String): List<Table> {
         quarterly(status, 4093) {
             listOf(participation, employmentLevel, informality, labourForce, employed, unemployed, informalWorkers).forEach { add(it, bothSexes) }
         },
-        quarterly(status, 4093, byState = true) { STATES.forEach { add(informality, bothSexes, it) } },
+        quarterly(status, 4093, byState = true) { STATES.forEach { add(informality, bothSexes, state = it) } },
         quarterly(incomes, 5436) {
             add(usualIncome, bothSexes)
             add(effectiveIncome, bothSexes)
         },
-        quarterly(incomes, 5436, byState = true) { STATES.forEach { add(usualIncome, bothSexes, it) } },
+        quarterly(incomes, 5436, byState = true) { STATES.forEach { add(usualIncome, bothSexes, state = it) } },
+        quarterly(byPosition, 4097) { positions.forEach { add(employed, it) } },
+        quarterly(wageBills, 5606) {
+            add(wageBill(6293, "real-usual-labour-income-mass", "Massa de rendimento real habitualmente recebido", "usually"))
+            add(wageBill(6295, "real-effective-labour-income-mass", "Massa de rendimento real efetivamente recebido", "effectively"))
+        },
     )
 }
 
@@ -283,6 +335,32 @@ private fun nationalAccounts(url: String): List<Table> {
     fun growth(code: Int, title: String, transformation: Transformation, adjustment: Dimension) =
         Measure(code, "%", Units.percent, volume, title, revisions, transformation, adjustment)
 
+    fun account(code: Int, id: String, name: String, title: String) = Measure(
+        code, "Milhões de Reais", Units.brlMillion,
+        indicator(id, name, "$title at current prices, from the quarterly economic accounts (Quarterly National Accounts)"),
+        "$title, quarterly", revisions,
+    )
+    // Variable 933 is GDP, which table 1846 already gives.
+    val accounts = listOf(
+        account(934, "net-compensation-from-abroad", "Salários líquidos recebidos do exterior", "Net compensation of employees from abroad"),
+        account(935, "net-property-income-from-abroad", "Rendas de propriedade líquidas recebidas do exterior", "Net property income from abroad"),
+        account(936, "gross-national-income", "Renda nacional bruta", "Gross national income"),
+        account(
+            937, "net-current-transfers-from-abroad", "Outras transferências correntes líquidas recebidas do exterior",
+            "Net other current transfers from abroad",
+        ),
+        account(938, "gross-national-disposable-income", "Renda nacional disponível bruta", "Gross national disposable income"),
+        account(939, "final-consumption-expenditure", "Despesa de consumo final", "Final consumption expenditure"),
+        account(940, "gross-saving", "Poupança bruta", "Gross saving"),
+        account(941, "gross-capital-formation", "Formação bruta de capital", "Gross capital formation"),
+        account(
+            6596, "net-acquisition-of-non-produced-assets", "Cessão de ativos não financeiros não produzidos (aquisições líquidas)",
+            "Non-produced non-financial assets, net",
+        ),
+        account(942, "net-capital-transfers-from-abroad", "Transferências de capital líquidas recebidas do exterior", "Net capital transfers from abroad"),
+        account(943, "net-lending", "Capacidade ou necessidade líquida de financiamento", "Net lending or borrowing"),
+    )
+
     return listOf(
         quarterly(1846, "Valores a preços correntes") {
             val value = Measure(585, "Milhões de Reais", Units.brlMillion, atCurrentPrices, "Quarterly value at current prices", revisions)
@@ -302,7 +380,17 @@ private fun nationalAccounts(url: String): List<Table> {
         quarterly(5932, "Taxa de variação do índice de volume trimestral") {
             add(growth(6561, "Change on the same quarter a year earlier", Transformation.CHANGE_OVER_12_MONTHS, UNADJUSTED), gdp)
             add(growth(6564, "Change on the previous quarter, seasonally adjusted", Transformation.CHANGE_ON_PREVIOUS_PERIOD, ADJUSTED), gdp)
+            (demand + trade).forEach {
+                add(growth(6561, "Change on the same quarter a year earlier", Transformation.CHANGE_OVER_12_MONTHS, UNADJUSTED), it)
+                // The first quarter of the table has nothing before it.
+                val previous = growth(6564, "Change on the previous quarter, seasonally adjusted", Transformation.CHANGE_ON_PREVIOUS_PERIOD, ADJUSTED)
+                add(previous.copy(from = LocalDate.of(1996, 4, 1)), it)
+            }
         },
+        Table(
+            2072, dataset(2072, "Contas econômicas trimestrais"), url, SidraPeriod.QUARTER, ACCOUNTS_OUT, LocalDate.of(2000, 1, 1),
+            byState = false,
+        ).apply { accounts.forEach { add(it) } },
     )
 }
 
@@ -383,7 +471,7 @@ private fun activity(url: String): List<Table> {
 
     /** States get the seasonally adjusted volume only. */
     fun Table.states(flow: Flow, adjustedCode: Int) =
-        STATES.forEach { add(adjusted(adjustedCode, flow.indicator, flow.title), flow.category, it) }
+        STATES.forEach { add(adjusted(adjustedCode, flow.indicator, flow.title), flow.category, state = it) }
 
     val production = dataset(8888, "Produção Física Industrial, por seções e atividades industriais")
     val retailData = dataset(8880, "Índice e variação da receita nominal e do volume de vendas no comércio varejista (2022 = 100)")
@@ -392,8 +480,70 @@ private fun activity(url: String): List<Table> {
     val retailFrom = LocalDate.of(2000, 1, 1)
     val servicesFrom = LocalDate.of(2011, 1, 1)
 
+    // The states the survey covers. Three of them have no seasonally adjusted index at all, and four start late.
+    fun only(vararg codes: String) = STATES.filter { it.first in codes }
+    val unadjustedOnly = only("21", "24", "50")
+    val surveyed = only("13", "15", "23", "26", "29", "31", "32", "33", "35", "41", "42", "43", "51", "52")
+    fun productionFrom(state: String) = when (state) {
+        "51" -> LocalDate.of(2012, 1, 1)
+        "21", "24", "50" -> LocalDate.of(2022, 1, 1)
+        else -> null
+    }
+
+    fun part(id: Long, name: String, title: String) = Category(85, id, name, title)
+    fun service(id: Long, name: String, title: String) = Category(12355, id, name, title)
+    val since2003 = LocalDate.of(2003, 1, 1)
+    val retailActivities = listOf(
+        part(90671, "Combustíveis e lubrificantes", "fuels and lubricants") to null,
+        part(90672, "Hipermercados, supermercados, produtos alimentícios, bebidas e fumo", "supermarkets, food, beverages and tobacco") to null,
+        part(90673, "Tecidos, vestuário e calçados", "fabrics, clothing and footwear") to null,
+        part(2759, "Móveis e eletrodomésticos", "furniture and home appliances") to null,
+        part(
+            103155, "Artigos farmacêuticos, médicos, ortopédicos, de perfumaria e cosméticos", "pharmaceutical, medical and cosmetic articles",
+        ) to since2003,
+        part(103158, "Outros artigos de uso pessoal e doméstico", "other personal and household articles") to since2003,
+    )
+    // Only the extended trade has these two.
+    val extendedActivities = listOf(
+        part(103159, "Veículos, motocicletas, partes e peças", "vehicles, motorcycles and parts") to null,
+        part(2762, "Material de construção", "building materials") to since2003,
+    )
+    val serviceActivities = listOf(
+        service(106869, "1. Serviços prestados às famílias", "services to households"),
+        service(106874, "2. Serviços de informação e comunicação", "information and communication services"),
+        service(31399, "3. Serviços profissionais, administrativos e complementares", "professional and administrative services"),
+        service(106876, "4. Transportes, serviços auxiliares aos transportes e correio", "transport and mail services"),
+        service(31426, "5. Outros serviços", "other services"),
+    )
+
+    /** The volume of each activity, unadjusted and adjusted. */
+    fun Table.activities(flow: Flow, activities: List<Pair<Category, LocalDate?>>, unadjustedCode: Int, adjustedCode: Int) =
+        activities.forEach { (activity, from) ->
+            add(unadjusted(unadjustedCode, flow.indicator, flow.title).copy(from = from), flow.category, activity)
+            add(adjusted(adjustedCode, flow.indicator, flow.title).copy(from = from), flow.category, activity)
+        }
+
+    val retailByActivity = dataset(8882, "Índice e variação da receita nominal e do volume de vendas no comércio varejista, por atividades (2022 = 100)")
+    val extendedByActivity = dataset(
+        8883, "Índice e variação da receita nominal e do volume de vendas no comércio varejista ampliado, por atividades (2022 = 100)",
+    )
+    val servicesByActivity = dataset(
+        8688, "Índice e variação da receita nominal e do volume de serviços, por atividades de serviços e suas subdivisões (2022 = 100)",
+    )
+
     return listOf(
         monthly(production, 8888, LocalDate.of(2002, 1, 1)) { industries.forEach { category -> industryMeasures.forEach { add(it, category) } } },
+        monthly(production, 8888, LocalDate.of(2002, 1, 1), byState = true) {
+            val (raw, smoothed) = industryMeasures
+            val general = industries.first()
+            (surveyed + unadjustedOnly).forEach { add(raw.copy(from = productionFrom(it.first)), general, state = it) }
+            surveyed.forEach { add(smoothed.copy(from = productionFrom(it.first)), general, state = it) }
+        },
+        monthly(retailByActivity, 8882, retailFrom) { activities(retail.first(), retailActivities, 7169, 7170) },
+        monthly(extendedByActivity, 8883, retailFrom) { activities(extended.first(), extendedActivities, 7169, 7170) },
+        monthly(servicesByActivity, 8688, servicesFrom) {
+            activities(services.first(), serviceActivities.map { it to null }, 7167, 7168)
+        },
         monthly(retailData, 8880, retailFrom) { national(retail, 7169, 7170) },
         monthly(retailData, 8880, retailFrom, byState = true) { states(retail.first(), 7170) },
         monthly(extendedData, 8881, LocalDate.of(2003, 1, 1)) { national(extended, 7169, 7170) },
@@ -403,8 +553,10 @@ private fun activity(url: String): List<Table> {
 }
 
 private fun prices(url: String): List<Table> {
-    fun monthly(dataset: Dataset, number: Int, from: LocalDate, fill: Table.() -> Unit) =
-        Table(number, dataset, url, SidraPeriod.MONTH, PRICES_OUT, from, byState = false).apply(fill)
+    fun monthly(
+        dataset: Dataset, number: Int, from: LocalDate, publication: AfterPeriodEnds = PRICES_OUT, byState: Boolean = false,
+        fill: Table.() -> Unit,
+    ) = Table(number, dataset, url, SidraPeriod.MONTH, publication, from, byState).apply(fill)
 
     fun change(code: Int, indicator: Indicator, title: String, transformation: Transformation) =
         Measure(code, "%", Units.percent, indicator, title, RECENT_YEAR, transformation)
@@ -434,7 +586,53 @@ private fun prices(url: String): List<Table> {
         Category(315, 7786, "9.Comunicação", "communication"),
     )
 
+    val ipca15 = indicator("ipca-15", "IPCA-15", "Consumer price inflation measured from mid-month to mid-month, a preview of the IPCA")
+    val producer = indicator(
+        "ipp", "Índice de Preços ao Produtor",
+        "Producer prices at the factory gate, extractive and manufacturing industries (IPP)",
+    )
+    // General and extractive industry start in December 2013, manufacturing four years earlier. Before that IBGE serves "-".
+    fun industry(id: Long, name: String, title: String, total: Boolean = false) = Category(842, id, name, title, total)
+    val producers = listOf(
+        industry(46608, "Indústria Geral", "general industry", total = true) to LocalDate.of(2013, 12, 1),
+        industry(46609, "B Indústrias Extrativas", "mining and quarrying") to LocalDate.of(2013, 12, 1),
+        industry(46610, "C Indústrias de Transformação", "manufacturing") to LocalDate.of(2009, 12, 1),
+    )
+    val cost = level(48, construction, "Construction cost per square metre", "Reais", SidraUnits.reaisPerSquareMetre)
+    val costChange = change(1196, construction, "Construction cost per square metre, monthly change", Transformation.CHANGE_ON_PREVIOUS_PERIOD)
+    val constructionData = dataset(2296, "Custo médio m² em moeda corrente e variações percentuais no mês, no ano e em doze meses")
+
     return listOf(
+        monthly(
+            dataset(
+                3065,
+                "IPCA15 - Série histórica com número-índice, variação mensal e variações acumuladas em 3 meses, em 6 meses, no ano " +
+                    "e em 12 meses (a partir de maio/2000)",
+            ),
+            3065, LocalDate.of(2000, 5, 1), PREVIEW_OUT,
+        ) {
+            add(change(355, ipca15, "IPCA-15, monthly change", Transformation.CHANGE_ON_PREVIOUS_PERIOD))
+            add(change(1120, ipca15, "IPCA-15, 12-month change", Transformation.CHANGE_OVER_12_MONTHS))
+            add(change(356, ipca15, "IPCA-15, year-to-date change", Transformation.CHANGE_YEAR_TO_DATE))
+            add(level(1117, ipca15, "IPCA-15, index level", "Número-índice", SidraUnits.index1993))
+        },
+        monthly(
+            dataset(
+                6903,
+                "Índice de Preços ao Produtor, por tipo de índice, indústria geral, indústrias extrativas e indústrias de " +
+                    "transformação e atividades (dezembro de 2018 = 100)",
+            ),
+            6903, LocalDate.of(2009, 12, 1), PRODUCER_PRICES_OUT,
+        ) {
+            producers.forEach { (category, indexFrom) ->
+                val index = level(10008, producer, "Producer price index", "Número-índice", SidraUnits.index2018)
+                val monthly = change(1396, producer, "Producer prices, monthly change", Transformation.CHANGE_ON_PREVIOUS_PERIOD)
+                val yearly = change(1394, producer, "Producer prices, 12-month change", Transformation.CHANGE_OVER_12_MONTHS)
+                add(index.copy(from = indexFrom), category)
+                add(monthly.copy(from = indexFrom.plusMonths(1)), category)
+                add(yearly.copy(from = indexFrom.plusMonths(12)), category)
+            }
+        },
         monthly(dataset(1737, "IPCA: série histórica"), 1737, LocalDate.of(1979, 12, 1)) {
             add(change(2265, IPCA, "IPCA, 12-month change", Transformation.CHANGE_OVER_12_MONTHS))
             add(change(63, IPCA, "IPCA, monthly change", Transformation.CHANGE_ON_PREVIOUS_PERIOD))
@@ -467,10 +665,20 @@ private fun prices(url: String): List<Table> {
         ) {
             add(change(44, inpc, "INPC, monthly change", Transformation.CHANGE_ON_PREVIOUS_PERIOD))
             add(change(2292, inpc, "INPC, 12-month change", Transformation.CHANGE_OVER_12_MONTHS))
+            // The year 1979 is served without year-to-date changes.
+            add(change(68, inpc, "INPC, year-to-date change", Transformation.CHANGE_YEAR_TO_DATE).copy(from = LocalDate.of(1980, 1, 1)))
+            add(level(2289, inpc, "INPC, index level", "Número-índice", SidraUnits.index1993))
         },
-        monthly(dataset(2296, "Custo médio m² em moeda corrente e variações percentuais no mês, no ano e em doze meses"), 2296, LocalDate.of(1986, 3, 1)) {
-            add(level(48, construction, "Construction cost per square metre", "Reais", SidraUnits.reaisPerSquareMetre))
-            add(change(1196, construction, "Construction cost per square metre, monthly change", Transformation.CHANGE_ON_PREVIOUS_PERIOD))
+        monthly(constructionData, 2296, LocalDate.of(1986, 3, 1)) {
+            add(cost)
+            add(costChange)
+        },
+        // States are served as "..." until September 2012.
+        monthly(constructionData, 2296, LocalDate.of(2012, 9, 1), byState = true) {
+            STATES.forEach {
+                add(cost, state = it)
+                add(costChange, state = it)
+            }
         },
     )
 }
@@ -502,6 +710,19 @@ private fun yearly(url: String): List<Table> {
         code, sidraUnit, unit, indicator(id, name, "$title in the Central Register of Enterprises (CEMPRE)"), title, ALL_EVERY_90_DAYS,
     )
 
+    // One census, not a yearly series: it ends with the year it was taken.
+    val census = Measure(
+        93, "Pessoas", SidraUnits.people,
+        indicator("census-population", "População residente no Censo Demográfico", "Resident population counted by the 2022 census"),
+        "Census resident population", ALL_EVERY_90_DAYS, through = LocalDate.of(2022, 12, 31),
+    )
+    val everyone = arrayOf(
+        Category(2, 6794, "Total", title = null, total = true),
+        Category(286, 113635, "Total", title = null, total = true),
+        Category(287, 100362, "Total", title = null, total = true),
+    )
+    val counted = dataset(9514, "População residente, por sexo, idade e forma de declaração da idade")
+
     // The source has no estimates for 2007, 2010, 2022 and 2023.
     val estimates = dataset(6579, "População residente estimada")
     val regional = dataset(
@@ -516,6 +737,10 @@ private fun yearly(url: String): List<Table> {
     )
 
     return listOf(
+        table(counted, 9514, LocalDate.of(2022, 1, 1), after(150, 400)) { add(census, *everyone) },
+        table(counted, 9514, LocalDate.of(2022, 1, 1), after(150, 400), byState = true) {
+            STATES.forEach { add(census, *everyone, state = it) }
+        },
         table(estimates, 6579, LocalDate.of(2001, 1, 1), populationOut) { add(population) },
         table(estimates, 6579, LocalDate.of(2001, 1, 1), populationOut, byState = true) { STATES.forEach { add(population, state = it) } },
         table(regional, 5938, LocalDate.of(2002, 1, 1), accountsOut) { add(gdp) },

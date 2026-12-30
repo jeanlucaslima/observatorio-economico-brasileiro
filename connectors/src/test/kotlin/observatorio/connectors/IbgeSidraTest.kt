@@ -16,9 +16,9 @@ private const val SIDRA = "https://apisidra.ibge.gov.br/values"
 
 private fun sample(name: String): ByteArray = checkNotNull(object {}.javaClass.getResource("/recorded/$name")) { name }.readBytes()
 
-private val QUARTERLY_TABLES = setOf(4099, 4093, 5436, 1846, 1621, 1620, 5932)
-private val MONTHLY_TABLES = setOf(8888, 8880, 8881, 5906, 1737, 7060, 1736, 2296)
-private val YEARLY_TABLES = setOf(6579, 5938, 9509)
+private val QUARTERLY_TABLES = setOf(4099, 4093, 5436, 4097, 5606, 1846, 1621, 1620, 5932, 2072)
+private val MONTHLY_TABLES = setOf(8888, 8880, 8881, 8882, 8883, 5906, 8688, 3065, 6903, 1737, 7060, 1736, 2296)
+private val YEARLY_TABLES = setOf(6579, 5938, 9509, 9514)
 
 /** The configured tables. Samples were recorded on 2026-12-30 from the requests that the tests expect. */
 class IbgeSidraTest {
@@ -45,19 +45,23 @@ class IbgeSidraTest {
     }
 
     @Test
-    fun `state series come for all 27 states`() {
+    fun `state series come for all 27 states, or those the industrial survey covers`() {
         val families = series.filter { "-uf" in it.id }.groupBy { it.id.substringBefore("-uf") }
         assertEquals(
             setOf(
                 "ibge-sidra-4099-4099", "ibge-sidra-4093-12466", "ibge-sidra-5436-5933", "ibge-sidra-8880-7170-c11046-56734",
-                "ibge-sidra-5906-7168-c11046-56726", "ibge-sidra-6579-9324", "ibge-sidra-5938-37",
+                "ibge-sidra-5906-7168-c11046-56726", "ibge-sidra-6579-9324", "ibge-sidra-5938-37", "ibge-sidra-2296-48",
+                "ibge-sidra-2296-1196", "ibge-sidra-9514-93", "ibge-sidra-8888-12606", "ibge-sidra-8888-12607",
             ),
             families.keys,
         )
+        val adjusted = setOf("13", "15", "23", "26", "29", "31", "32", "33", "35", "41", "42", "43", "51", "52")
+        val surveyed = mapOf("ibge-sidra-8888-12606" to adjusted + setOf("21", "24", "50"), "ibge-sidra-8888-12607" to adjusted)
         families.forEach { (family, members) ->
             val codes = members.map { it.dimensions.single { d -> d.dimension == Dimension.GEOGRAPHY }.code }
-            assertEquals(SidraTable.STATES, codes.toSet(), family)
-            assertEquals(27, members.size, family)
+            val expected = surveyed[family] ?: SidraTable.STATES
+            assertEquals(expected, codes.toSet(), family)
+            assertEquals(expected.size, members.size, family)
         }
     }
 
