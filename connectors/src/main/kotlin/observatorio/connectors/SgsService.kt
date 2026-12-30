@@ -3,6 +3,7 @@ package observatorio.connectors
 import java.math.BigDecimal
 import java.net.URI
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import observatorio.knowledge.Dataset
@@ -31,13 +32,15 @@ import observatorio.source.SyncNeed
  * - A window without values gets status 404 with "Value(s) not found".
  * - Nothing is said about units, publication or revision dates.
  *
- * [codes] gives the SGS code of each described series.
+ * [codes] gives the SGS code of each described series. A series named in [monthly] carries one value per
+ * month, dated the first of the month; its periods are whole months. Any other series is daily.
  */
 class SgsService(
     dataset: Dataset,
     private val distribution: Distribution,
     series: List<SeriesDescriptor>,
     private val codes: Map<String, Int>,
+    private val monthly: Set<String> = emptySet(),
 ) : SourceService {
     override val interpreter = Interpreter("bcb-sgs", "1")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
@@ -45,6 +48,7 @@ class SgsService(
 
     init {
         require(seriesByCode.size == codes.size && codes.keys == series.map { it.seriesId }.toSet()) { "Each series needs its own SGS code" }
+        require(monthly.all { it in codes }) { "Monthly series not among the codes: ${monthly - codes.keys}" }
     }
 
     override fun plan(need: SyncNeed): List<RequestGroup> = need.seriesIds.flatMap { series ->
@@ -60,6 +64,7 @@ class SgsService(
         val artifact = artifacts.single()
         val (code, first, last) = checkNotNull(ADDRESS.find(artifact.retrieval.requestUrl)) { "Not an SGS request" }.destructured
         val series = seriesByCode.getValue(code.toInt())
+        val monthlySeries = series in monthly
         val window = LocalDate.parse(first, DATE)..LocalDate.parse(last, DATE)
         val covers = listOf(StatedCoverage(series, window.start, window.endInclusive))
         val root = artifact.json()
@@ -75,6 +80,8 @@ class SgsService(
             when {
                 date == null -> problem("bcb-sgs.date", artifact, "No readable date: ${row.toString().take(200)}", "/$i", series)
                 date !in window -> problem("bcb-sgs.window", artifact, "$date was not asked for", "/$i", series, date)
+                monthlySeries && date.dayOfMonth != 1 ->
+                    problem("bcb-sgs.monthly", artifact, "A monthly value must be dated the first of the month: $date", "/$i", series, date)
                 number(row.path("valor").asText()) == null ->
                     problem("bcb-sgs.value", artifact, "No readable value: ${row.toString().take(200)}", "/$i/valor", series, date)
                 else -> null
@@ -82,8 +89,10 @@ class SgsService(
         }
         val unreadable = problems.mapTo(mutableSetOf()) { it.evidence.single().locator!!.split("/")[1].toInt() }
         val candidates = root.withIndex().filter { it.index !in unreadable }.map { (i, row) ->
+            val date = LocalDate.parse(row["data"].asText(), DATE)
             ObservationCandidate(
-                series, ReferencePeriod.day(LocalDate.parse(row["data"].asText(), DATE)), number(row["valor"].asText()), ValueKind.OBSERVED,
+                series, if (monthlySeries) ReferencePeriod.month(YearMonth.from(date)) else ReferencePeriod.day(date),
+                number(row["valor"].asText()), ValueKind.OBSERVED,
                 listOf(Evidence(artifact.retrieval.id, EvidenceClaim.OBSERVATION_VALUE, "/$i/valor")),
             )
         }

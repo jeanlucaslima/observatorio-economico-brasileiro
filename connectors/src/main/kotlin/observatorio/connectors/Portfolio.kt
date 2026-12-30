@@ -40,6 +40,8 @@ class Portfolio(sgsUrl: String = "https://api.bcb.gov.br/dados/serie", sidraUrl:
         Indicator("selic-effective", "SELIC_EFFECTIVE", "Taxa Selic efetiva", "bcb", "Effective overnight interest rate"),
         Indicator("ipca", "IPCA", "Índice Nacional de Preços ao Consumidor Amplo", "ibge", "Consumer price inflation"),
         Indicator("exchange-rate-brl-usd", "EXCHANGE_RATE_BRL_USD", "Taxa de câmbio R$/US$ (venda)", "bcb", "Exchange rate, reais per US dollar (PTAX selling)"),
+        Indicator("household-debt-to-income", "HOUSEHOLD_DEBT_TO_INCOME", "Endividamento das famílias", "bcb", "Household debt as a share of 12-month income"),
+        Indicator("household-debt-service", "HOUSEHOLD_DEBT_SERVICE", "Comprometimento de renda das famílias", "bcb", "Household debt service as a share of income"),
     )
     private val brazil = listOf(Dimension.geography(GeographyScheme.COUNTRY, "BR", "Brasil"))
     val series = listOf(
@@ -63,6 +65,14 @@ class Portfolio(sgsUrl: String = "https://api.bcb.gov.br/dados/serie", sidraUrl:
             "bcb-sgs-1", "1", "BRL/USD exchange rate (selling)", "exchange-rate-brl-usd", sgs.id, Frequency.BUSINESS_DAILY,
             Transformation.NONE, MeasurementUnit("brl-per-usd", "Brazilian reais per US dollar", "R$/US$"), brazil,
         ),
+        Series(
+            "bcb-sgs-29037", "29037", "Household debt to income", "household-debt-to-income", sgs.id, Frequency.MONTHLY,
+            Transformation.NONE, MeasurementUnit("percent", "Percent", "%"), brazil,
+        ),
+        Series(
+            "bcb-sgs-29034", "29034", "Household debt service ratio", "household-debt-service", sgs.id, Frequency.MONTHLY,
+            Transformation.NONE, MeasurementUnit("percent", "Percent", "%"), brazil,
+        ),
     )
 
     // The delays and revision habits below are our estimates. Neither source documents them.
@@ -82,9 +92,20 @@ class Portfolio(sgsUrl: String = "https://api.bcb.gov.br/dados/serie", sidraUrl:
         "bcb-sgs-1", sgsApi.id, BankHolidays.businessDays, AfterPeriodEnds(Duration.ZERO, Duration.ofDays(2), KNOWLEDGE_ZONE),
         HistoricalCoverage(LocalDate.of(1994, 7, 1)), RevisionPolicy(RevisionScope.None, Duration.ofDays(7)), Duration.ofHours(6),
     )
+    // BCB's household series are monthly, dated the first of each month, released with roughly two months' delay
+    // and revised for a while afterwards. The delays and lookback below are estimates, as elsewhere.
+    private val householdDebt = SeriesDescriptor(
+        "bcb-sgs-29037", sgsApi.id, EveryMonths.MONTHLY, AfterPeriodEnds(Duration.ofDays(50), Duration.ofDays(95), KNOWLEDGE_ZONE),
+        HistoricalCoverage(LocalDate.of(2005, 1, 1)), RevisionPolicy(RevisionScope.Latest(6), Duration.ofDays(30)), Duration.ofHours(6),
+    )
+    private val householdDebtService = householdDebt.copy(seriesId = "bcb-sgs-29034", coverage = HistoricalCoverage(LocalDate.of(2005, 3, 1)))
 
     val services = listOf(
-        SgsService(sgs, sgsApi, listOf(selic, dollar), mapOf("bcb-sgs-11" to 11, "bcb-sgs-1" to 1)),
+        SgsService(
+            sgs, sgsApi, listOf(selic, dollar, householdDebt, householdDebtService),
+            mapOf("bcb-sgs-11" to 11, "bcb-sgs-1" to 1, "bcb-sgs-29037" to 29037, "bcb-sgs-29034" to 29034),
+            monthly = setOf("bcb-sgs-29037", "bcb-sgs-29034"),
+        ),
         SidraService(
             listOf(
                 SidraTable(

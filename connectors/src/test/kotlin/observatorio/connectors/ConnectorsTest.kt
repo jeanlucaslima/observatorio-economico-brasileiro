@@ -92,6 +92,30 @@ class SgsServiceTest : SourceServiceContract() {
     }
 
     @Test
+    fun `reads a monthly series as whole months`() {
+        val monthly = need("bcb-sgs-api", "bcb-sgs", "bcb-sgs-29037", "2026-01-01", "2026-12-31")
+        val url = service.plan(monthly).single().requests.single().uri.toString()
+        val result = service.interpret(listOf(Artifact(Retrieval("r", "bcb-sgs", "bcb-sgs-api", AT, url, "h", httpStatus = 200), recorded("sgs-29037-2026.json"))))
+        assertEquals(10, result.candidates.size)
+        assertEquals(emptyList(), result.problems)
+        val october = result.candidates.last()
+        assertEquals("bcb-sgs-29037", october.seriesId)
+        assertEquals("50.14", october.value!!.toPlainString())
+        assertEquals("2026-10-01" to "2026-10-31", october.period.start.toString() to october.period.end.toString())
+    }
+
+    @Test
+    fun `a monthly value not dated the first of the month is refused`() {
+        val monthly = need("bcb-sgs-api", "bcb-sgs", "bcb-sgs-29037", "2026-01-01", "2026-12-31")
+        val url = service.plan(monthly).single().requests.single().uri.toString()
+        val rows = """[{"data":"01/01/2026","valor":"49.92"},{"data":"15/02/2026","valor":"49.81"}]"""
+        val result = service.interpret(listOf(Artifact(Retrieval("r", "bcb-sgs", "bcb-sgs-api", AT, url, "h", httpStatus = 200), rows.toByteArray())))
+        assertEquals(1, result.candidates.size)
+        assertEquals("bcb-sgs.monthly", result.problems.single().ruleId)
+        assertEquals(LocalDate.parse("2026-02-15"), result.problems.single().periodStart)
+    }
+
+    @Test
     fun `the holiday calendar matches ten years of published days`() {
         val days = ObjectMapper().readTree(recorded("sgs-11-2017-2026.json"))
             .map { LocalDate.parse(it["data"].asText(), DateTimeFormatter.ofPattern("dd/MM/yyyy")) }
