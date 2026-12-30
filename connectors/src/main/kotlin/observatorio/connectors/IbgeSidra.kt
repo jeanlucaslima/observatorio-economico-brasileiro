@@ -19,9 +19,9 @@ import observatorio.source.RevisionPolicy
 import observatorio.source.RevisionScope
 import observatorio.source.SeriesDescriptor
 
-/** IBGE's tables, read through the SIDRA API. Each table is a dataset, with a distribution of its own for states. */
+/** IBGE's tables, read through the SIDRA API. Each table is a dataset, with a distribution of its own for states or municipalities. */
 internal fun ibgeSidra(url: String): PortfolioPart {
-    val tables = labour(url) + nationalAccounts(url) + activity(url) + prices(url) + yearly(url)
+    val tables = labour(url) + nationalAccounts(url) + activity(url) + prices(url) + yearly(url) + income(url) + surveys(url)
     return PortfolioPart(
         sources = listOf(IBGE),
         datasets = tables.map { it.dataset }.distinct(),
@@ -40,6 +40,8 @@ private val PRICES_OUT = after(5, 15)
 private val ACTIVITY_OUT = after(30, 50)
 private val LABOUR_OUT = after(40, 60)
 private val ACCOUNTS_OUT = after(55, 75)
+private val HOUSEHOLD_INCOME_OUT = after(100, 150)
+private val SURVEYS_OUT = after(480, 620)
 // IPCA-15 comes out about a week before its month ends. We can only expect things after a period ends.
 private val PREVIEW_OUT = after(0, 5)
 private val PRODUCER_PRICES_OUT = after(25, 45)
@@ -61,6 +63,7 @@ private object SidraUnits {
     val index2018 = MeasurementUnit("index-2018-12", "Index, December 2018 = 100", "index")
     val index2022 = MeasurementUnit("index-2022-100", "Index, 2022 average = 100", "index")
     val reaisMillion1995 = MeasurementUnit("brl-million-1995", "Millions of reais at 1995 prices", "R$ mi (1995)")
+    val gini = MeasurementUnit("gini", "Gini coefficient, from 0 to 1", "Gini")
 }
 
 internal val ADJUSTED = Dimension("adjustment", "observatorio-adjustment", "seasonally-adjusted", "Seasonally adjusted")
@@ -72,6 +75,16 @@ internal val STATES = listOf(
     "27" to "Alagoas", "28" to "Sergipe", "29" to "Bahia", "31" to "Minas Gerais", "32" to "Espírito Santo", "33" to "Rio de Janeiro",
     "35" to "São Paulo", "41" to "Paraná", "42" to "Santa Catarina", "43" to "Rio Grande do Sul", "50" to "Mato Grosso do Sul",
     "51" to "Mato Grosso", "52" to "Goiás", "53" to "Distrito Federal",
+)
+
+/** The capitals of the states, in the order of [STATES]. */
+internal val CAPITALS = listOf(
+    "1100205" to "Porto Velho", "1200401" to "Rio Branco", "1302603" to "Manaus", "1400100" to "Boa Vista", "1501402" to "Belém",
+    "1600303" to "Macapá", "1721000" to "Palmas", "2111300" to "São Luís", "2211001" to "Teresina", "2304400" to "Fortaleza",
+    "2408102" to "Natal", "2507507" to "João Pessoa", "2611606" to "Recife", "2704302" to "Maceió", "2800308" to "Aracaju",
+    "2927408" to "Salvador", "3106200" to "Belo Horizonte", "3205309" to "Vitória", "3304557" to "Rio de Janeiro",
+    "3550308" to "São Paulo", "4106902" to "Curitiba", "4205407" to "Florianópolis", "4314902" to "Porto Alegre",
+    "5002704" to "Campo Grande", "5103403" to "Cuiabá", "5208707" to "Goiânia", "5300108" to "Brasília",
 )
 
 private fun indicator(id: String, name: String, description: String) =
@@ -106,23 +119,29 @@ private class Table(
     val publication: AfterPeriodEnds,
     val from: LocalDate,
     byState: Boolean,
+    capitals: Boolean = false,
 ) {
-    val distribution = Distribution("${dataset.id}-api${if (byState) "-uf" else ""}", dataset.id, if (byState) "SIDRA API, states" else "SIDRA API", url)
+    val distribution = Distribution(
+        "${dataset.id}-api${if (byState) "-uf" else if (capitals) "-mun" else ""}", dataset.id,
+        if (byState) "SIDRA API, states" else if (capitals) "SIDRA API, state capitals" else "SIDRA API", url,
+    )
     val series = mutableListOf<Series>()
     val indicators = mutableListOf<Indicator>()
     private val descriptors = mutableListOf<SeriesDescriptor>()
     private val variables = mutableMapOf<String, SidraVariable>()
 
     /** A series is narrowed to one of [categories] in each classification of the table. */
-    fun add(measure: Measure, vararg categories: Category, state: Pair<String, String>? = null) {
+    fun add(measure: Measure, vararg categories: Category, state: Pair<String, String>? = null, capital: Pair<String, String>? = null) {
         // In the order of their classifications, which is how they are asked for.
         val ordered = categories.sortedBy { it.classification }
         val parts = ordered.filterNot { it.total }
         val id = "${dataset.id}-${measure.code}" + parts.joinToString("") { "-c${it.classification}-${it.id}" } +
-            (state?.let { "-uf${it.first}" } ?: "")
-        val place = state?.let { listOf(Dimension.geography(GeographyScheme.STATE, it.first, it.second)) } ?: BRAZIL
+            (state?.let { "-uf${it.first}" } ?: "") + (capital?.let { "-mun${it.first}" } ?: "")
+        val place = state?.let { listOf(Dimension.geography(GeographyScheme.STATE, it.first, it.second)) }
+            ?: capital?.let { listOf(Dimension.geography(GeographyScheme.MUNICIPALITY, it.first, it.second)) }
+            ?: BRAZIL
         val classified = parts.map { Dimension("ibge-c${it.classification}", "ibge-sidra-c${it.classification}", "${it.id}", it.name) }
-        val title = (listOf(measure.title) + ordered.mapNotNull { it.title } + listOfNotNull(state?.second)).joinToString(", ")
+        val title = (listOf(measure.title) + ordered.mapNotNull { it.title } + listOfNotNull(state?.second, capital?.second)).joinToString(", ")
         val (frequency, calendar) = when (period) {
             SidraPeriod.MONTH -> Frequency.MONTHLY to EveryMonths.MONTHLY
             SidraPeriod.QUARTER -> Frequency.QUARTERLY to EveryMonths.QUARTERLY
@@ -137,7 +156,7 @@ private class Table(
             id, distribution.id, calendar, publication, HistoricalCoverage(measure.from ?: from, measure.through), measure.revisions, Duration.ofHours(6),
         )
         variables[id] = SidraVariable(
-            measure.code, measure.sidraUnit, ordered.associate { it.classification to it.id }, state?.first,
+            measure.code, measure.sidraUnit, ordered.associate { it.classification to it.id }, state?.first, capital?.first,
         )
     }
 
@@ -169,6 +188,23 @@ private fun labour(url: String): List<Table> {
         ),
         "Composite labour underutilisation rate",
     )
+    val underemployment = rate(
+        4114,
+        indicator(
+            "unemployment-and-underemployment-rate", "Taxa combinada de desocupação e de subocupação por insuficiência de horas",
+            "Unemployed and time-underemployed as a share of the labour force, aged 14 or over (PNAD Contínua)",
+        ),
+        "Combined rate of unemployment and time-related underemployment",
+    )
+    val potential = rate(
+        4116,
+        indicator(
+            "unemployment-and-potential-labour-force-rate", "Taxa combinada de desocupação e força de trabalho potencial",
+            "Unemployed and potential labour force as a share of the extended labour force, aged 14 or over (PNAD Contínua)",
+        ),
+        "Combined rate of unemployment and potential labour force",
+    )
+    val slack = listOf(unemployment, underutilisation, underemployment, potential)
     // Informality is only published from the fourth quarter of 2015. Earlier quarters are served as "...".
     // Table 4093, which is by sex, serves "..." from the second quarter of 2020 to the first of 2022 for the states,
     // for every variable. Table 4099 has the states' rates for those quarters.
@@ -274,14 +310,14 @@ private fun labour(url: String): List<Table> {
             "de trabalho, habitualmente e efetivamente recebidos em todos os trabalhos",
     )
 
+    val bills = listOf(
+        wageBill(6293, "real-usual-labour-income-mass", "Massa de rendimento real habitualmente recebido", "usually"),
+        wageBill(6295, "real-effective-labour-income-mass", "Massa de rendimento real efetivamente recebido", "effectively"),
+    )
+
     return listOf(
-        quarterly(rates, 4099) {
-            add(unemployment)
-            add(underutilisation)
-        },
-        quarterly(rates, 4099, byState = true) {
-            listOf(unemployment, underutilisation).forEach { measure -> STATES.forEach { add(measure, state = it) } }
-        },
+        quarterly(rates, 4099) { slack.forEach { add(it) } },
+        quarterly(rates, 4099, byState = true) { slack.forEach { measure -> STATES.forEach { add(measure, state = it) } } },
         quarterly(status, 4093) { statuses.forEach { add(it, bothSexes) } },
         quarterly(status, 4093, byState = true) { statuses.forEach { measure -> STATES.forEach { add(measure, bothSexes, state = it) } } },
         quarterly(incomes, 5436) {
@@ -292,10 +328,8 @@ private fun labour(url: String): List<Table> {
             listOf(usualIncome, effectiveIncome).forEach { measure -> STATES.forEach { add(measure, bothSexes, state = it) } }
         },
         quarterly(byPosition, 4097) { positions.forEach { add(employed, it) } },
-        quarterly(wageBills, 5606) {
-            add(wageBill(6293, "real-usual-labour-income-mass", "Massa de rendimento real habitualmente recebido", "usually"))
-            add(wageBill(6295, "real-effective-labour-income-mass", "Massa de rendimento real efetivamente recebido", "effectively"))
-        },
+        quarterly(wageBills, 5606) { bills.forEach { add(it) } },
+        quarterly(wageBills, 5606, byState = true) { bills.forEach { measure -> STATES.forEach { add(measure, state = it) } } },
     )
 }
 
@@ -889,6 +923,10 @@ private fun yearly(url: String): List<Table> {
         table(regional, 5938, LocalDate.of(2002, 1, 1), accountsOut, byState = true) {
             (listOf(gdp) + valueAddedBySector + shareOfBrazil).forEach { measure -> STATES.forEach { add(measure, state = it) } }
         },
+        // The table has every municipality. We ask for the capitals. It has no GDP per capita.
+        Table(5938, regional, url, SidraPeriod.YEAR, accountsOut, LocalDate.of(2002, 1, 1), byState = false, capitals = true).apply {
+            (listOf(gdp) + valueAddedBySector).forEach { measure -> CAPITALS.forEach { add(measure, capital = it) } }
+        },
         table(
             dataset(6784, "Produto Interno Bruto, Produto Interno Bruto per capita, População residente e Deflator"),
             6784, LocalDate.of(1996, 1, 1), after(300, 750),
@@ -905,5 +943,160 @@ private fun yearly(url: String): List<Table> {
             )
             add(register(707, "Pessoas", SidraUnits.people, "register-employed-persons", "Pessoal ocupado total", "Persons employed"))
         },
+    )
+}
+
+/** Income from all sources, from the yearly visits of the PNAD Contínua. */
+private fun income(url: String): List<Table> {
+    val perCapita = Measure(
+        10816, "Reais", SidraUnits.reais,
+        indicator(
+            "household-income-per-capita", "Rendimento médio mensal real domiciliar per capita",
+            "Real average monthly household income per person, from all sources, at average prices of the latest year (PNAD Contínua)",
+        ),
+        // Each new year moves the prices that all years are stated in.
+        "Real average monthly household income per capita, at the latest year's prices", ALL_EVERY_90_DAYS,
+    )
+    val gini = Measure(
+        10681, "Índice", SidraUnits.gini,
+        indicator(
+            "household-income-gini", "Índice de Gini do rendimento domiciliar per capita",
+            "Gini index of household income per person, from all sources (PNAD Contínua)",
+        ),
+        "Gini index of household income per capita", ALL_EVERY_90_DAYS,
+    )
+    val everyone = Category(1019, 49243, "Total", title = null, total = true)
+
+    fun both(number: Int, title: String, measure: Measure, vararg categories: Category): List<Table> {
+        val data = dataset(number, title)
+        fun table(byState: Boolean) = Table(number, data, url, SidraPeriod.YEAR, HOUSEHOLD_INCOME_OUT, LocalDate.of(2012, 1, 1), byState)
+        return listOf(
+            table(byState = false).apply { add(measure, *categories) },
+            table(byState = true).apply { STATES.forEach { add(measure, *categories, state = it) } },
+        )
+    }
+
+    return both(
+        7533,
+        "Rendimento médio mensal real domiciliar per capita, a preços médios do último ano, por classes simples de percentual " +
+            "das pessoas em ordem crescente de rendimento domiciliar per capita",
+        perCapita, everyone,
+    ) + both(7435, "Índice de Gini do rendimento domiciliar per capita, a preços médios do ano", gini)
+}
+
+/**
+ * The annual surveys of industry (PIA), services (PAS) and trade (PAC). IBGE began a "série nova" of each with 2024,
+ * in tables of its own. They are not spliced with the tables that end in 2023.
+ */
+private fun surveys(url: String): List<Table> {
+    fun survey(data: Dataset, number: Int, from: Int, byState: Boolean, fill: Table.() -> Unit) =
+        Table(number, data, url, SidraPeriod.YEAR, SURVEYS_OUT, LocalDate.of(from, 1, 1), byState).apply(fill)
+
+    val oldEnd = LocalDate.of(2023, 12, 31)
+
+    fun measure(code: Int, sidraUnit: String, unit: MeasurementUnit, indicator: Indicator, title: String) =
+        Measure(code, sidraUnit, unit, indicator, title, ALL_EVERY_90_DAYS)
+    fun money(code: Int, indicator: Indicator, title: String) = measure(code, "Mil Reais", SidraUnits.reaisThousand, indicator, title)
+
+    val industry = money(
+        811,
+        indicator(
+            "industrial-transformation-value", "Valor da transformação industrial",
+            "Value of industrial transformation of local units of industrial enterprises with 5 or more people employed (PIA-Empresa)",
+        ),
+        "Value of industrial transformation",
+    )
+
+    fun services(id: String, name: String, what: String) = indicator(id, name, "$what, non-financial business services (PAS)")
+    val serviceEnterprises = measure(
+        630, "Unidades", SidraUnits.count, services("services-enterprises", "Número de empresas de serviços", "Enterprises"),
+        "Service enterprises",
+    )
+    val serviceWorkers = measure(
+        631, "Pessoas", SidraUnits.people,
+        services("services-employed-persons", "Pessoal ocupado nas empresas de serviços", "People employed on 31 December"),
+        "People employed in services",
+    )
+    val serviceRevenue = money(
+        672, services("services-gross-revenue", "Receita bruta de serviços", "Gross revenue from services"), "Gross service revenue",
+    )
+    val serviceWages = services("services-wages", "Salários, retiradas e outras remunerações nos serviços", "Wages and other pay")
+
+    fun trade(id: String, name: String, what: String) = indicator(id, name, "$what, trade enterprises (PAC)")
+    val traders = measure(
+        310, "Unidades", SidraUnits.count, trade("trade-enterprises", "Número de empresas comerciais", "Enterprises"), "Trade enterprises",
+    )
+    val tradeMeasures = listOf(
+        measure(
+            368, "Unidades", SidraUnits.count,
+            trade("trade-local-units", "Número de unidades locais com receita de revenda", "Local units with revenue from resale"),
+            "Trade local units",
+        ),
+        measure(
+            312, "Pessoas", SidraUnits.people,
+            trade("trade-employed-persons", "Pessoal ocupado nas empresas comerciais", "People employed on 31 December"),
+            "People employed in trade",
+        ),
+        money(314, trade("trade-wages", "Salários, retiradas e outras remunerações no comércio", "Wages and other pay"), "Wages in trade"),
+        money(503, trade("trade-margin", "Margem de comercialização", "Trade margin"), "Trade margin"),
+        money(866, trade("trade-gross-resale-revenue", "Receita bruta de revenda de mercadorias", "Gross revenue from resale"), "Gross resale revenue"),
+    )
+
+    val industryBefore = dataset(
+        5603,
+        "Dados gerais das unidades locais industriais de empresas industriais com 5 ou mais pessoas ocupadas, segundo as " +
+            "Grandes Regiões e as Unidades da Federação (CNAE 2.0)",
+    )
+    val industryNow = dataset(
+        10455,
+        "Dados gerais das unidades locais industriais de empresas industriais com 5 ou mais pessoas ocupadas, segundo as " +
+            "Grandes Regiões e as Unidades da Federação (CNAE 2.0) (série nova)",
+    )
+    val servicesBefore = dataset(
+        2715,
+        "Dados regionalizados do segmento empresarial não-financeiro, segundo as grandes regiões, as unidades da federação e " +
+            "as atividades - CNAE 2.0",
+    )
+    val servicesNow = dataset(
+        10762,
+        "Dados regionalizados do segmento empresarial não-financeiro, segundo as grandes regiões, as unidades da federação e " +
+            "as atividades - CNAE 2.0 (série nova)",
+    )
+    val tradeBefore = dataset(
+        1407,
+        "Dados gerais das empresas comerciais por grandes regiões e unidades da federação de atuação das empresas e divisão " +
+            "de comércio e grupo de atividade",
+    )
+    val tradeNow = dataset(
+        10653,
+        "Dados gerais das empresas comerciais por grandes regiões e unidades da federação de atuação das empresas e divisão " +
+            "de comércio e grupo de atividade (série nova)",
+    )
+
+    // The tables that end have the states as a classification, not as a territorial level. Only Brazil is read from them.
+    val brazil = Category(12354, 106802, "Brasil", title = null, total = true)
+    val allServices = Category(12355, 107071, "Total", title = null, total = true)
+    val allTrade = Category(11066, 90071, "1. Total", title = null, total = true)
+
+    val servicesMeasuresBefore = listOf(serviceEnterprises, serviceWorkers, serviceRevenue, money(673, serviceWages, "Wages in services"))
+    // The new table has another code for wages.
+    val servicesMeasuresNow = listOf(serviceEnterprises, serviceWorkers, serviceRevenue, money(857, serviceWages, "Wages in services"))
+
+    fun Table.states(measures: List<Measure>, vararg categories: Category) =
+        measures.forEach { measure -> STATES.forEach { add(measure, *categories, state = it) } }
+
+    return listOf(
+        survey(industryBefore, 5603, 2007, byState = false) { add(industry.copy(through = oldEnd)) },
+        survey(industryBefore, 5603, 2007, byState = true) { states(listOf(industry.copy(through = oldEnd))) },
+        survey(industryNow, 10455, 2024, byState = false) { add(industry) },
+        survey(industryNow, 10455, 2024, byState = true) { states(listOf(industry)) },
+        survey(servicesBefore, 2715, 2007, byState = false) {
+            servicesMeasuresBefore.forEach { add(it.copy(through = oldEnd), brazil, allServices) }
+        },
+        survey(servicesNow, 10762, 2024, byState = false) { servicesMeasuresNow.forEach { add(it, allServices) } },
+        survey(servicesNow, 10762, 2024, byState = true) { states(servicesMeasuresNow, allServices) },
+        survey(tradeBefore, 1407, 2007, byState = false) { tradeMeasures.forEach { add(it.copy(through = oldEnd), brazil, allTrade) } },
+        survey(tradeNow, 10653, 2024, byState = false) { (listOf(traders) + tradeMeasures).forEach { add(it, allTrade) } },
+        survey(tradeNow, 10653, 2024, byState = true) { states(listOf(traders) + tradeMeasures, allTrade) },
     )
 }

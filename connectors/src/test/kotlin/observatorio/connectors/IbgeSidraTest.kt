@@ -18,7 +18,7 @@ private fun sample(name: String): ByteArray = checkNotNull(object {}.javaClass.g
 
 private val QUARTERLY_TABLES = setOf(4099, 4093, 5436, 4097, 5606, 1846, 1621, 1620, 5932, 2072, 6612, 6613)
 private val MONTHLY_TABLES = setOf(8888, 8880, 8881, 8882, 8883, 5906, 8688, 3065, 6903, 1737, 7060, 1736, 2296, 7063, 8887)
-private val YEARLY_TABLES = setOf(6579, 5938, 6784, 9509, 9514)
+private val YEARLY_TABLES = setOf(6579, 5938, 6784, 9509, 9514, 7533, 7435, 5603, 10455, 2715, 1407, 10762, 10653)
 
 /** The configured tables. Samples were recorded on 2026-12-30 from the requests that the tests expect. */
 class IbgeSidraTest {
@@ -56,7 +56,10 @@ class IbgeSidraTest {
                 "ibge-sidra-4093-4092", "ibge-sidra-4093-4723", "ibge-sidra-5436-5935", "ibge-sidra-8880-7169-c11046-56734",
                 "ibge-sidra-8881-7169-c11046-56736", "ibge-sidra-8881-7170-c11046-56736", "ibge-sidra-5906-7167-c11046-56726",
                 "ibge-sidra-5938-498", "ibge-sidra-5938-513", "ibge-sidra-5938-517", "ibge-sidra-5938-6575", "ibge-sidra-5938-525",
-                "ibge-sidra-5938-496",
+                "ibge-sidra-5938-496", "ibge-sidra-4099-4114", "ibge-sidra-4099-4116", "ibge-sidra-5606-6293", "ibge-sidra-5606-6295",
+                "ibge-sidra-7533-10816", "ibge-sidra-7435-10681", "ibge-sidra-5603-811", "ibge-sidra-10455-811", "ibge-sidra-10762-630",
+                "ibge-sidra-10762-631", "ibge-sidra-10762-672", "ibge-sidra-10762-857", "ibge-sidra-10653-310", "ibge-sidra-10653-312",
+                "ibge-sidra-10653-314", "ibge-sidra-10653-368", "ibge-sidra-10653-503", "ibge-sidra-10653-866",
             ),
             families.keys,
         )
@@ -222,5 +225,29 @@ class IbgeSidraTest {
         )
         assertEquals(54, values.size)
         assertEquals(true, "ibge-sidra-8881-7169-c11046-56736-uf35 2004-01-01 52.53519" in values)
+    }
+
+    @Test
+    fun `reads the capitals, which the request lists`() {
+        val capitals = "1100205,1200401,1302603,1400100,1501402,1600303,1721000,2111300,2211001,2304400,2408102,2507507,2611606," +
+            "2704302,2800308,2927408,3106200,3205309,3304557,3550308,4106902,4205407,4314902,5002704,5103403,5208707,5300108"
+        val values = read(
+            "ibge-sidra-5938-37-mun3550308", "2021-01-01", "2022-12-31",
+            "/t/5938/n6/$capitals/v/37,513/p/2021-2022", "sidra-5938-yearly-n6-capitals.json",
+            "ibge-sidra-5938-513-mun3550308",
+        )
+        assertEquals(108, values.size)
+        assertEquals(true, "ibge-sidra-5938-37-mun3550308 2021-01-01 828980747" in values)
+        assertEquals(true, "ibge-sidra-5938-513-mun3550308 2022-01-01 null" in values)
+    }
+
+    @Test
+    fun `reads the Gini index`() {
+        val values = read(
+            "ibge-sidra-7435-10681", "2012-01-01", "2025-12-31",
+            "/t/7435/n1/all/v/10681/p/2012-2025", "sidra-7435-yearly-n1.json",
+        )
+        assertEquals(14, values.size)
+        assertEquals("ibge-sidra-7435-10681 2012-01-01 0.540", values.first())
     }
 }

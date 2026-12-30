@@ -53,11 +53,25 @@ enum class SidraPeriod(internal val months: Int, internal val label: String) {
 
 /**
  * One series of a table: a variable, narrowed to one category of each classification in [categories]
- * (classification to category) and to one [state] (IBGE's two digits), or to Brazil if that is null.
+ * (classification to category) and to one [state] (IBGE's two digits) or [municipality] (seven digits),
+ * or to Brazil if both are null.
  *
  * [unit] is what the source calls its unit, checked on every value.
  */
-data class SidraVariable(val code: Int, val unit: String, val categories: Map<Int, Long> = emptyMap(), val state: String? = null)
+data class SidraVariable(
+    val code: Int,
+    val unit: String,
+    val categories: Map<Int, Long> = emptyMap(),
+    val state: String? = null,
+    val municipality: String? = null,
+) {
+    /** IBGE's number for the territorial level. */
+    internal val level get() = when {
+        municipality != null -> 6
+        state != null -> 3
+        else -> 1
+    }
+}
 
 /**
  * One way to ask for a SIDRA table. [variables] gives what is behind each described series.
@@ -73,17 +87,24 @@ data class SidraTable(
     val variables: Map<String, SidraVariable>,
     val period: SidraPeriod = SidraPeriod.MONTH,
 ) {
-    internal val byState = variables.values.any { it.state != null }
+    /** 1 for Brazil, 3 for states and 6 for municipalities. */
+    internal val level = variables.values.maxOfOrNull { it.level } ?: 1
+
+    /** The municipalities a request lists. States and Brazil are asked for with `all`. */
+    internal val municipalities = variables.values.mapNotNull { it.municipality }.toSortedSet()
 
     init {
         require(variables.keys == series.map { it.seriesId }.toSet()) { "Each series needs its variable" }
         require(variables.values.distinctBy { it.copy(unit = "") }.size == variables.size) { "Two series share a variable" }
         require(variables.values.distinctBy { it.categories.keys }.size <= 1) { "All series of a table need the same classifications" }
-        require(variables.values.all { (it.state != null) == byState }) { "National series and states need a table each" }
+        require(variables.values.all { it.level == level }) { "National series, states and municipalities need a table each" }
+        require(variables.values.all { it.state == null || it.municipality == null }) { "A series has one place" }
+        require(municipalities.all { MUNICIPALITY.matches(it) }) { "Not a municipality among $municipalities" }
         require(variables.values.all { it.state == null || it.state in STATES }) { "Not a state: ${variables.values.mapNotNull { it.state } - STATES}" }
     }
 
     internal companion object {
+        val MUNICIPALITY = Regex("""\d{7}""")
         val STATES = setOf(
             "11", "12", "13", "14", "15", "16", "17", "21", "22", "23", "24", "25", "26", "27", "28", "29",
             "31", "32", "33", "35", "41", "42", "43", "50", "51", "52", "53",
@@ -92,11 +113,11 @@ data class SidraTable(
 }
 
 /**
- * Monthly, quarterly and yearly series from IBGE's SIDRA API, for Brazil or its states.
+ * Monthly, quarterly and yearly series from IBGE's SIDRA API, for Brazil, its states or some municipalities.
  *
  * - The first row names the columns. It is checked, because moving quarters look exactly like months otherwise.
  * - A window without values gets only that row.
- * - The answer has every combination of what was asked for, and all states. Those that are not a series are skipped.
+ * - The answer has every combination of what was asked for, and all states or all listed municipalities. Those that are not a series are skipped.
  * - Values may be symbols: `...` not available, `..` not applicable, `X` withheld, `-` nothing to count.
  */
 class SidraService(private val tables: List<SidraTable>) : SourceService {
@@ -114,14 +135,19 @@ class SidraService(private val tables: List<SidraTable>) : SourceService {
         val table = tables.single { it.distribution.id == need.distributionId }
         val selection = Selection.of(need.seriesIds.map { requireNotNull(table.variables[it]) { "Unknown series '$it'" } })
         val series = (need.seriesIds + table.variables.filterValues(selection::includes).keys).distinct()
-        val perPeriod = selection.combinations * if (table.byState) SidraTable.STATES.size else 1
+        val perPeriod = selection.combinations * when (table.level) {
+            3 -> SidraTable.STATES.size
+            6 -> table.municipalities.size
+            else -> 1
+        }
+        val places = if (table.level == 6) table.municipalities.joinToString(",") else "all"
         require(perPeriod <= MAX_VALUES) { "One period of table ${table.number} already has $perPeriod values" }
         val months = MAX_VALUES / perPeriod * table.period.months
 
         val last = table.period.containing(need.to)
         return generateSequence(table.period.containing(need.from)) { it.plusMonths(months) }.takeWhile { it <= last }.map { from ->
             val to = minOf(last, from.plusMonths(months - table.period.months))
-            val uri = "${table.distribution.url}/values/t/${table.number}/n${if (table.byState) 3 else 1}/all/v/${selection.variables.joinToString(",")}" +
+            val uri = "${table.distribution.url}/values/t/${table.number}/n${table.level}/$places/v/${selection.variables.joinToString(",")}" +
                 "/p/${table.period.code(from)}-${table.period.code(to)}" +
                 selection.categories.entries.joinToString("") { (classification, categories) -> "/c$classification/${categories.joinToString(",")}" }
             RequestGroup(series, from.atDay(1), table.period.reference(to).end, listOf(SourceRequest(table.distribution.id, URI(uri))))
@@ -131,14 +157,19 @@ class SidraService(private val tables: List<SidraTable>) : SourceService {
     override fun interpret(artifacts: List<Artifact>): Interpretation {
         val artifact = artifacts.single()
         val table = tables.single { it.distribution.id == artifact.retrieval.distributionId }
-        val (number, level, codes, first, last, filters) =
+        val (number, level, places, codes, first, last, filters) =
             checkNotNull(ADDRESS.find(artifact.retrieval.requestUrl)) { "Not a SIDRA request" }.destructured
         val selection = Selection(
             codes.split(",").mapTo(linkedSetOf()) { it.toInt() },
             FILTER.findAll(filters).associate { it.groupValues[1].toInt() to it.groupValues[2].split(",").mapTo(linkedSetOf()) { id -> id.toLong() } },
         )
-        val asked = table.variables.filterValues(selection::includes)
-        check(number.toInt() == table.number && (level == "3") == table.byState && Selection.of(asked.values) == selection) {
+        // Municipalities are listed in the request, so only those are asked for.
+        val listed = if (places == "all") emptySet() else places.split(",").toSet()
+        val asked = table.variables.filterValues { selection.includes(it) && (it.municipality == null || it.municipality in listed) }
+        check(
+            number.toInt() == table.number && level.toInt() == table.level && (table.level == 6) == listed.isNotEmpty() &&
+                Selection.of(asked.values) == selection,
+        ) {
             "Not a request for the series of ${table.distribution.id}"
         }
         val window = checkNotNull(table.period.parse(first))..checkNotNull(table.period.parse(last))
@@ -148,11 +179,11 @@ class SidraService(private val tables: List<SidraTable>) : SourceService {
             ?: return unusable("ibge-sidra.layout", artifact, "Not a ${table.period.name.lowercase()}ly table with the expected columns")
 
         val seriesByKey = asked.entries.associate { (id, variable) -> variable.copy(unit = "") to id }
-        val symbols = if (table.period == SidraPeriod.MONTH && !table.byState && selection.categories.isEmpty()) SYMBOLS else SYMBOLS + NOTHING
+        val symbols = if (table.period == SidraPeriod.MONTH && table.level == 1 && selection.categories.isEmpty()) SYMBOLS else SYMBOLS + NOTHING
         val candidates = mutableListOf<ObservationCandidate>()
         val problems = mutableListOf<Finding>()
         rows.drop(1).forEachIndexed { i, row ->
-            val key = columns.key(row, table, selection)
+            val key = columns.key(row, table, selection, listed)
             val series = seriesByKey[key]
             val start = table.period.parse(row.path(columns.period).asText())
             val text = row.path("V").asText()
@@ -195,14 +226,19 @@ class SidraService(private val tables: List<SidraTable>) : SourceService {
     /** Where to find each coordinate of a row. */
     private class Columns(val territory: String, val variable: String, val period: String, val classifications: Map<Int, String>) {
         /** The coordinates of [row] as a series without unit, or null if one of them was not asked for. */
-        fun key(row: JsonNode, table: SidraTable, selection: Selection): SidraVariable? {
+        fun key(row: JsonNode, table: SidraTable, selection: Selection, listed: Set<String>): SidraVariable? {
             val place = row.path(territory).asText()
-            if (place !in if (table.byState) SidraTable.STATES else BRAZIL) return null
+            val expected = when (table.level) {
+                3 -> SidraTable.STATES
+                6 -> listed
+                else -> BRAZIL
+            }
+            if (place !in expected) return null
             val code = selection.variables.find { it.toString() == row.path(variable).asText() } ?: return null
             val categories = classifications.mapValues { (classification, column) ->
                 selection.categories.getValue(classification).find { it.toString() == row.path(column).asText() } ?: return null
             }
-            return SidraVariable(code, "", categories, place.takeIf { table.byState })
+            return SidraVariable(code, "", categories, place.takeIf { table.level == 3 }, place.takeIf { table.level == 6 })
         }
 
         companion object {
@@ -212,7 +248,12 @@ class SidraService(private val tables: List<SidraTable>) : SourceService {
              */
             fun of(header: JsonNode, table: SidraTable, selection: Selection): Columns? {
                 val columns = header.properties().associate { it.value.asText() to it.key }
-                val territory = columns[if (table.byState) "Unidade da Federação (Código)" else "Brasil (Código)"] ?: return null
+                val heading = when (table.level) {
+                    3 -> "Unidade da Federação (Código)"
+                    6 -> "Município (Código)"
+                    else -> "Brasil (Código)"
+                }
+                val territory = columns[heading] ?: return null
                 val variable = columns["Variável (Código)"] ?: return null
                 val period = columns[table.period.label] ?: return null
                 val others = header.properties().mapNotNull { DIMENSION.matchEntire(it.key) }.sortedBy { it.groupValues[1].toInt() }.map { it.value } -
@@ -226,7 +267,7 @@ class SidraService(private val tables: List<SidraTable>) : SourceService {
     private companion object {
         /** Per request. IBGE's own limit is not verified, and others report failures above 50,000. */
         const val MAX_VALUES = 20_000L
-        val ADDRESS = Regex("""/values/t/(\d+)/n([13])/all/v/(\d+(?:,\d+)*)/p/(\d+)-(\d+)((?:/c\d+/\d+(?:,\d+)*)*)$""")
+        val ADDRESS = Regex("""/values/t/(\d+)/n([136])/(all|\d+(?:,\d+)*)/v/(\d+(?:,\d+)*)/p/(\d+)-(\d+)((?:/c\d+/\d+(?:,\d+)*)*)$""")
         val FILTER = Regex("""/c(\d+)/([\d,]+)""")
         val DIMENSION = Regex("""D(\d+)C""")
         val BRAZIL = setOf("1")
