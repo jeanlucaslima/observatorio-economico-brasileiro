@@ -13,6 +13,7 @@ import observatorio.knowledge.MeasurementUnit
 import observatorio.knowledge.Series
 import observatorio.knowledge.Transformation
 import observatorio.source.AfterPeriodEnds
+import observatorio.source.EveryDay
 import observatorio.source.EveryMonths
 import observatorio.source.HistoricalCoverage
 import observatorio.source.RevisionPolicy
@@ -39,6 +40,8 @@ internal class SgsEntry(
     val dimensions: List<Dimension> = emptyList(),
     /** Where the series measures: the country, unless it is of one state. */
     val geography: List<Dimension> = BRAZIL,
+    /** The source also lists days that have not come. See [SgsService]. */
+    val scheduled: Boolean = false,
 ) {
     val id = "bcb-sgs-$code"
 }
@@ -191,6 +194,12 @@ internal val SGS_SERIES: List<SgsEntry> = listOf(
     daily(
         11, indicator("selic-effective", "Taxa Selic efetiva", "Effective overnight interest rate"), "Effective Selic", Units.percentPerDay, "1986-06-04",
         RevisionPolicy(RevisionScope.Latest(20), Duration.ofDays(7)),
+    ),
+    // The target holds every calendar day, and the source lists it up to the next Copom meeting. The last 60 days are read
+    // again so that a day first seen as scheduled is seen again once it has come. Ids and names are those the sample uses.
+    SgsEntry(
+        432, Indicator("selic-target", "SELIC_TARGET", "Meta Selic", BCB.id, "Policy interest rate set by Copom"), "Selic target", Units.percentPerYear,
+        LocalDate.parse("1999-03-05"), Frequency.DAILY, 0, 2, RevisionPolicy(RevisionScope.Latest(60), Duration.ofDays(1)), scheduled = true,
     ),
     // The selling US-dollar rate is published each business day and, like Selic, is not revised afterwards.
     daily(
@@ -397,7 +406,12 @@ internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): Portfoli
     val api = Distribution("bcb-sgs-api", sgs.id, "SGS API", url)
     val descriptors = entries.map {
         SeriesDescriptor(
-            it.id, api.id, if (it.frequency == Frequency.MONTHLY) EveryMonths.MONTHLY else BankHolidays.businessDays,
+            it.id, api.id,
+            when (it.frequency) {
+                Frequency.MONTHLY -> EveryMonths.MONTHLY
+                Frequency.DAILY -> EveryDay
+                else -> BankHolidays.businessDays
+            },
             AfterPeriodEnds(Duration.ofDays(it.earliest), Duration.ofDays(it.latest), KNOWLEDGE_ZONE), HistoricalCoverage(it.from), it.revisions, Duration.ofHours(6),
         )
     }
@@ -408,7 +422,10 @@ internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): Portfoli
         indicators = entries.map { it.indicator }.distinct(),
         series = entries.map { Series(it.id, it.code.toString(), it.title, it.indicator.id, sgs.id, it.frequency, it.transformation, it.unit, it.geography + it.dimensions) },
         services = listOf(
-            SgsService(sgs, api, descriptors, entries.associate { it.id to it.code }, entries.filter { it.frequency == Frequency.MONTHLY }.mapTo(mutableSetOf()) { it.id }),
+            SgsService(
+                sgs, api, descriptors, entries.associate { it.id to it.code }, entries.filter { it.frequency == Frequency.MONTHLY }.mapTo(mutableSetOf()) { it.id },
+                entries.filter { it.scheduled }.mapTo(mutableSetOf()) { it.id },
+            ),
         ),
     )
 }

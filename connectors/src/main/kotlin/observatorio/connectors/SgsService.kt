@@ -13,6 +13,7 @@ import observatorio.knowledge.EvidenceClaim
 import observatorio.knowledge.Interpreter
 import observatorio.knowledge.ReferencePeriod
 import observatorio.knowledge.ValueKind
+import observatorio.knowledge.knowledgeDate
 import observatorio.source.Artifact
 import observatorio.source.DatasetDescriptor
 import observatorio.source.DistributionDescriptor
@@ -34,6 +35,10 @@ import observatorio.source.SyncNeed
  *
  * [codes] gives the SGS code of each described series. A series named in [monthly] carries one value per
  * month, dated the first of the month; its periods are whole months. Any other series is daily.
+ *
+ * A series named in [scheduled] also lists days that have not come: the Selic target is given up to the next Copom
+ * meeting. Those days are asked for too, and a day after the one the answer was retrieved on is `SCHEDULED`, never
+ * `OBSERVED`: it is what has been decided, and a later answer may change it.
  */
 class SgsService(
     dataset: Dataset,
@@ -41,6 +46,7 @@ class SgsService(
     series: List<SeriesDescriptor>,
     private val codes: Map<String, Int>,
     private val monthly: Set<String> = emptySet(),
+    private val scheduled: Set<String> = emptySet(),
 ) : SourceService {
     override val interpreter = Interpreter("bcb-sgs", "1")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
@@ -49,6 +55,7 @@ class SgsService(
     init {
         require(seriesByCode.size == codes.size && codes.keys == series.map { it.seriesId }.toSet()) { "Each series needs its own SGS code" }
         require(monthly.all { it in codes }) { "Monthly series not among the codes: ${monthly - codes.keys}" }
+        require(scheduled.all { it in codes && it !in monthly }) { "Scheduled series must be daily series among the codes: $scheduled" }
     }
 
     /**
@@ -58,8 +65,9 @@ class SgsService(
     override fun plan(need: SyncNeed): List<RequestGroup> = need.seriesIds.flatMap { series ->
         val code = requireNotNull(codes[series]) { "Unknown series '$series'" }
         val years = if (series in monthly) MONTHLY_MAX_YEARS else MAX_YEARS
-        generateSequence(need.from) { it.plusYears(years) }.takeWhile { it <= need.to }.map { from ->
-            val to = minOf(need.to, from.plusYears(years).minusDays(1))
+        val end = if (series in scheduled) need.to.plusDays(SCHEDULE_HORIZON_DAYS) else need.to
+        generateSequence(need.from) { it.plusYears(years) }.takeWhile { it <= end }.map { from ->
+            val to = minOf(end, from.plusYears(years).minusDays(1))
             val uri = "${distribution.url}/bcdata.sgs.$code/dados?formato=json&dataInicial=${from.format(DATE)}&dataFinal=${to.format(DATE)}"
             RequestGroup(listOf(series), from, to, listOf(SourceRequest(distribution.id, URI(uri), answers = setOf(200, 404))))
         }.toList()
@@ -71,8 +79,16 @@ class SgsService(
         val series = seriesByCode.getValue(code.toInt())
         val monthlySeries = series in monthly
         val window = LocalDate.parse(first, DATE)..LocalDate.parse(last, DATE)
-        val covers = listOf(StatedCoverage(series, window.start, window.endInclusive))
         val root = artifact.json()
+        val retrievedOn = artifact.retrieval.retrievedAt.knowledgeDate()
+        // An answer says nothing of days to come beyond the last one it lists.
+        val covered = if (series in scheduled) {
+            val listed = root?.takeIf { it.isArray }?.mapNotNull { row -> runCatching { LocalDate.parse(row.path("data").asText(), DATE) }.getOrNull() }?.maxOrNull()
+            minOf(window.endInclusive, maxOf(retrievedOn, listed ?: retrievedOn))
+        } else {
+            window.endInclusive
+        }
+        val covers = if (covered < window.start) emptyList() else listOf(StatedCoverage(series, window.start, covered))
 
         if (artifact.retrieval.httpStatus == 404) {
             val empty = root?.path("erro")?.path("detail")?.asText().orEmpty().endsWith("Value(s) not found")
@@ -97,7 +113,7 @@ class SgsService(
             val date = LocalDate.parse(row["data"].asText(), DATE)
             ObservationCandidate(
                 series, if (monthlySeries) ReferencePeriod.month(YearMonth.from(date)) else ReferencePeriod.day(date),
-                number(row["valor"].asText()), ValueKind.OBSERVED,
+                number(row["valor"].asText()), if (series in scheduled && date > retrievedOn) ValueKind.SCHEDULED else ValueKind.OBSERVED,
                 listOf(Evidence(artifact.retrieval.id, EvidenceClaim.OBSERVATION_VALUE, "/$i/valor")),
             )
         }
@@ -107,6 +123,9 @@ class SgsService(
     private companion object {
         const val MAX_YEARS = 10L
         const val MONTHLY_MAX_YEARS = 200L
+
+        /** How far past the asked window a scheduled series is asked for. The next Copom meeting is at most some seven weeks away. */
+        const val SCHEDULE_HORIZON_DAYS = 90L
         val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT)
         val ADDRESS = Regex("""bcdata\.sgs\.(\d+)/dados\?formato=json&dataInicial=([\d/]+)&dataFinal=([\d/]+)$""")
     }

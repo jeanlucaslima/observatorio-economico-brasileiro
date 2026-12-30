@@ -55,6 +55,23 @@ class SgsServiceTest : SourceServiceContract() {
     }
 
     @Test
+    fun `asks past today for a series that lists days to come, and calls those days scheduled`() {
+        val target = need("bcb-sgs-api", "bcb-sgs", "bcb-sgs-432", "2026-12-20", "2026-12-30")
+        val request = service.plan(target).single().requests.single()
+        assertContains(request.uri.toString(), "bcdata.sgs.432/dados?formato=json&dataInicial=20/12/2026&dataFinal=30/03/2027")
+        // The answer of 2026-12-30, shortened: the target is listed up to the Copom meeting of January.
+        val answer = """[{"data":"29/12/2026","valor":"13.75"},{"data":"30/12/2026","valor":"13.75"},{"data":"31/12/2026","valor":"13.75"},{"data":"27/01/2027","valor":"13.75"}]"""
+        val at = java.time.Instant.parse("2026-12-30T12:00:00Z")
+        val result = service.interpret(listOf(Artifact(Retrieval("r", "bcb-sgs", "bcb-sgs-api", at, request.uri.toString(), "h", httpStatus = 200), answer.toByteArray())))
+        assertEquals(emptyList(), result.problems)
+        assertEquals(listOf("OBSERVED", "OBSERVED", "SCHEDULED", "SCHEDULED"), result.candidates.map { it.kind.name })
+        // Nothing is claimed about the days after the last one listed.
+        assertEquals(LocalDate.parse("2026-12-20") to LocalDate.parse("2027-01-27"), result.covers.single().let { it.from to it.to })
+        // A series that lists no days to come is asked up to today only, and all its days are observed.
+        assertContains(service.plan(need).single().requests.single().uri.toString(), "dataFinal=31/12/2026")
+    }
+
+    @Test
     fun `the real 404 for an empty window is an answer, any other 404 is not`() {
         val empty = read(recorded("sgs-11-empty.json"), 404)
         assertEquals(1 to 0, empty.covers.size to empty.candidates.size + empty.problems.size)
