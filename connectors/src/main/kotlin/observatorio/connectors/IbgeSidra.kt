@@ -21,15 +21,16 @@ import observatorio.source.SeriesDescriptor
 
 /** IBGE's tables, read through the SIDRA API. Each table is a dataset, with a distribution of its own for states or municipalities. */
 internal fun ibgeSidra(url: String): PortfolioPart {
-    val tables = labour(url) + nationalAccounts(url) + activity(url) + prices(url) + yearly(url) + income(url) + surveys(url)
+    val tables = labour(url) + nationalAccounts(url) + activity(url) + prices(url) + yearly(url) + income(url) + surveys(url) + construction(url)
     return PortfolioPart(
         sources = listOf(IBGE),
         datasets = tables.map { it.dataset }.distinct(),
         distributions = tables.map { it.distribution },
         indicators = tables.flatMap { it.indicators }.distinct(),
         series = tables.flatMap { it.series },
-        // The municipal price tables that have ended never change, and a run has few requests to spare.
-        seriesOnRequest = tables.filter { it.through != null }.flatMap { table -> table.series.map { it.id } }.toSet(),
+        // A run has few requests to spare. Tables that have ended never change, and others are asked for by name.
+        seriesOnRequest = tables.filter { it.onRequest || it.through != null }.flatMap { table -> table.series.map { it.id } }.toSet() +
+            tables.flatMap { it.namedOnly },
         services = listOf(SidraService(tables.map { it.sidra() })),
     )
 }
@@ -124,18 +125,25 @@ private class Table(
     capitals: Boolean = false,
     /** The last day of a table that has ended. Its series are ingested by name only. */
     val through: LocalDate? = null,
+    /** All its series are ingested by name only. */
+    val onRequest: Boolean = false,
 ) {
     val distribution = Distribution(
         "${dataset.id}-api${if (byState) "-uf" else if (capitals) "-mun" else ""}", dataset.id,
         if (byState) "SIDRA API, states" else if (capitals) "SIDRA API, state capitals" else "SIDRA API", url,
     )
     val series = mutableListOf<Series>()
+    /** Series ingested by name only, in a table whose others are not. */
+    val namedOnly = mutableSetOf<String>()
     val indicators = mutableListOf<Indicator>()
     private val descriptors = mutableListOf<SeriesDescriptor>()
     private val variables = mutableMapOf<String, SidraVariable>()
 
     /** A series is narrowed to one of [categories] in each classification of the table. */
-    fun add(measure: Measure, vararg categories: Category, state: Pair<String, String>? = null, capital: Pair<String, String>? = null) {
+    fun add(
+        measure: Measure, vararg categories: Category, state: Pair<String, String>? = null, capital: Pair<String, String>? = null,
+        byName: Boolean = false,
+    ) {
         // In the order of their classifications, which is how they are asked for.
         val ordered = categories.sortedBy { it.classification }
         val parts = ordered.filterNot { it.total }
@@ -151,6 +159,7 @@ private class Table(
             SidraPeriod.QUARTER -> Frequency.QUARTERLY to EveryMonths.QUARTERLY
             SidraPeriod.YEAR -> Frequency.YEARLY to EveryMonths.YEARLY
         }
+        if (byName) namedOnly += id
         indicators += measure.indicator
         series += Series(
             id, "${measure.code}", title, measure.indicator.id, dataset.id, frequency, measure.transformation, measure.unit,
@@ -319,7 +328,18 @@ private fun labour(url: String): List<Table> {
         wageBill(6295, "real-effective-labour-income-mass", "Massa de rendimento real efetivamente recebido", "effectively"),
     )
 
+    // Calendar quarters of the capitals. The moving quarters are other tables, which are not read.
+    fun capitals(data: Dataset, number: Int, onRequest: Boolean, fill: Table.() -> Unit) = Table(
+        number, data, url, SidraPeriod.QUARTER, LABOUR_OUT, LocalDate.of(2012, 1, 1), byState = false, capitals = true, onRequest = onRequest,
+    ).apply(fill)
+
     return listOf(
+        // Rates and levels of the second quarter of 2020 to the first of 2022 are served as "..." for the capitals.
+        capitals(rates, 4099, onRequest = false) { CAPITALS.forEach { add(unemployment, capital = it) } },
+        capitals(status, 4093, onRequest = true) {
+            listOf(participation, employmentLevel).forEach { measure -> CAPITALS.forEach { add(measure, bothSexes, capital = it) } }
+        },
+        capitals(incomes, 5436, onRequest = true) { CAPITALS.forEach { add(usualIncome, bothSexes, capital = it) } },
         quarterly(rates, 4099) { slack.forEach { add(it) } },
         quarterly(rates, 4099, byState = true) { slack.forEach { measure -> STATES.forEach { add(measure, state = it) } } },
         quarterly(status, 4093) { statuses.forEach { add(it, bothSexes) } },
@@ -860,6 +880,27 @@ private fun prices(url: String): List<Table> {
         monthly(constructionData, 2296, LocalDate.of(1986, 3, 1)) {
             add(cost)
             add(costChange)
+            // Served as "..." until September 2012.
+            val since = LocalDate.of(2012, 9, 1)
+            fun component(code: Int, id: String, name: String, title: String) = level(
+                code,
+                indicator(id, name, "Average construction cost per square metre of $title in current reais (SINAPI)"),
+                "Construction cost per square metre, $title", "Reais", SidraUnits.reaisPerSquareMetre,
+            ).copy(from = since)
+            listOf(
+                component(
+                    2119, "construction-material-cost-per-m2", "Custo médio da construção por metro quadrado, componente material (SINAPI)",
+                    "materials",
+                ),
+                component(
+                    2120, "construction-labour-cost-per-m2", "Custo médio da construção por metro quadrado, componente mão de obra (SINAPI)",
+                    "labour",
+                ),
+                change(1197, construction, "Construction cost per square metre, year-to-date change", Transformation.CHANGE_YEAR_TO_DATE)
+                    .copy(from = since),
+                change(1198, construction, "Construction cost per square metre, 12-month change", Transformation.CHANGE_OVER_12_MONTHS)
+                    .copy(from = since),
+            ).forEach { add(it, byName = true) }
         },
         // States are served as "..." until September 2012.
         monthly(constructionData, 2296, LocalDate.of(2012, 9, 1), byState = true) {
@@ -1152,5 +1193,57 @@ private fun surveys(url: String): List<Table> {
         survey(tradeBefore, 1407, 2007, byState = false) { tradeMeasures.forEach { add(it.copy(through = oldEnd), brazil, allTrade) } },
         survey(tradeNow, 10653, 2024, byState = false) { (listOf(traders) + tradeMeasures).forEach { add(it, allTrade) } },
         survey(tradeNow, 10653, 2024, byState = true) { states(listOf(traders) + tradeMeasures, allTrade) },
+    )
+}
+
+/**
+ * The annual survey of the construction industry (PAIC). Its "série nova" begins with 2024, in a table of its own that
+ * is not spliced with the one of 2007 to 2023. States are those of the head office, and have values only for enterprises
+ * with 5 or more people employed. With the smaller ones included they are served as "-", so Brazil is read both ways.
+ */
+private fun construction(url: String): List<Table> {
+    fun measure(code: Int, sidraUnit: String, unit: MeasurementUnit, id: String, name: String, title: String, what: String) = Measure(
+        code, sidraUnit, unit, indicator(id, name, "$what, construction enterprises (PAIC)"), title, ALL_EVERY_90_DAYS,
+    )
+    val measures = listOf(
+        // Variable 630, all enterprises and not only the active ones, is served as "..." after 2008.
+        measure(
+            410, "Unidades", SidraUnits.count, "construction-enterprises", "Número de empresas de construção ativas",
+            "Active construction enterprises", "Active enterprises",
+        ),
+        measure(
+            631, "Pessoas", SidraUnits.people, "construction-employed-persons", "Pessoal ocupado nas empresas de construção",
+            "People employed in construction", "People employed on 31 December",
+        ),
+        measure(
+            673, "Mil Reais", SidraUnits.reaisThousand, "construction-wages",
+            "Salários, retiradas e outras remunerações na construção", "Wages in construction", "Wages and other pay",
+        ),
+        measure(
+            1241, "Mil Reais", SidraUnits.reaisThousand, "construction-value-of-works",
+            "Valor das incorporações, obras e/ou serviços da construção", "Value of construction developments, works and services",
+            "Value of developments, works and services",
+        ),
+    )
+    val everyone = Category(319, 104029, "Total", title = null, total = true)
+    val fiveOrMore = Category(319, 104030, "5 ou mais pessoas", "enterprises with 5 or more people employed")
+
+    fun vintage(data: Dataset, number: Int, from: Int, through: LocalDate?): List<Table> {
+        fun table(byState: Boolean) = Table(
+            number, data, url, SidraPeriod.YEAR, SURVEYS_OUT, LocalDate.of(from, 1, 1), byState, through = through, onRequest = true,
+        )
+        val ending = measures.map { it.copy(through = through) }
+        return listOf(
+            table(byState = false).apply { ending.forEach { add(it, everyone); add(it, fiveOrMore) } },
+            table(byState = true).apply { ending.forEach { measure -> STATES.forEach { add(measure, fiveOrMore, state = it) } } },
+        )
+    }
+
+    return vintage(
+        dataset(1757, "Dados gerais das empresas de construção, segundo as faixas de pessoal ocupado"),
+        1757, 2007, LocalDate.of(2023, 12, 31),
+    ) + vintage(
+        dataset(10441, "Dados gerais das empresas de construção, segundo as faixas de pessoal ocupado (série nova)"),
+        10441, 2024, through = null,
     )
 }

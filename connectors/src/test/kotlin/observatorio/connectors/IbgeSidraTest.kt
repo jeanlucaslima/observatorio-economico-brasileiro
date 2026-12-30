@@ -18,7 +18,7 @@ private fun sample(name: String): ByteArray = checkNotNull(object {}.javaClass.g
 
 private val QUARTERLY_TABLES = setOf(4099, 4093, 5436, 4097, 5606, 1846, 1621, 1620, 5932, 2072, 6612, 6613)
 private val MONTHLY_TABLES = setOf(8888, 8880, 8881, 8882, 8883, 5906, 8688, 3065, 6903, 1737, 7060, 1736, 2296, 7063, 8887, 1419, 1100)
-private val YEARLY_TABLES = setOf(6579, 5938, 6784, 9509, 9514, 7533, 7435, 5603, 10455, 2715, 1407, 10762, 10653)
+private val YEARLY_TABLES = setOf(6579, 5938, 6784, 9509, 9514, 7533, 7435, 5603, 10455, 2715, 1407, 10762, 10653, 1757, 10441)
 
 /** The configured tables. Samples were recorded on 2026-12-30 from the requests that the tests expect. */
 class IbgeSidraTest {
@@ -60,6 +60,9 @@ class IbgeSidraTest {
                 "ibge-sidra-7533-10816", "ibge-sidra-7435-10681", "ibge-sidra-5603-811", "ibge-sidra-10455-811", "ibge-sidra-10762-630",
                 "ibge-sidra-10762-631", "ibge-sidra-10762-672", "ibge-sidra-10762-857", "ibge-sidra-10653-310", "ibge-sidra-10653-312",
                 "ibge-sidra-10653-314", "ibge-sidra-10653-368", "ibge-sidra-10653-503", "ibge-sidra-10653-866",
+                "ibge-sidra-1757-410-c319-104030", "ibge-sidra-1757-631-c319-104030", "ibge-sidra-1757-673-c319-104030",
+                "ibge-sidra-1757-1241-c319-104030", "ibge-sidra-10441-410-c319-104030", "ibge-sidra-10441-631-c319-104030",
+                "ibge-sidra-10441-673-c319-104030", "ibge-sidra-10441-1241-c319-104030",
             ),
             families.keys,
         )
@@ -280,5 +283,46 @@ class IbgeSidraTest {
         )
         assertEquals("$SIDRA/t/1419/n6/$cities/v/63/p/201201-201912/c315/7169", service.plan(need).single().requests.single().uri.toString())
         assertEquals(true, general.seriesId in portfolio.onRequest)
+    }
+
+    private val allCapitals = CAPITALS.joinToString(",") { it.first }
+
+    @Test
+    fun `reads unemployment of the capitals, nightly, with the quarters they lack as missing`() {
+        val values = read(
+            "ibge-sidra-4099-4099-mun3550308", "2022-01-01", "2022-06-30",
+            "/t/4099/n6/$allCapitals/v/4099/p/202201-202202", "sidra-4099-quarterly-n6.json",
+        )
+        assertEquals(54, values.size)
+        assertEquals(true, "ibge-sidra-4099-4099-mun3550308 2022-01-01 null" in values)
+        assertEquals(true, "ibge-sidra-4099-4099-mun3550308 2022-04-01 8.7" in values)
+        assertEquals(false, "ibge-sidra-4099-4099-mun3550308" in portfolio.onRequest)
+        assertEquals(true, "ibge-sidra-5436-5933-mun3550308" in portfolio.onRequest)
+        assertEquals(
+            "Unemployment rate, municipality of São Paulo",
+            series.single { it.id == "ibge-sidra-4099-4099-mun3550308" }.title,
+        )
+    }
+
+    @Test
+    fun `reads the construction survey of the states, which counts enterprises with 5 or more people`() {
+        val values = read(
+            "ibge-sidra-1757-1241-c319-104030-uf35", "2023-01-01", "2026-12-31",
+            "/t/1757/n3/all/v/1241/p/2023-2023/c319/104030", "sidra-1757-yearly-n3.json",
+        )
+        assertEquals(27, values.size)
+        assertEquals(true, "ibge-sidra-1757-1241-c319-104030-uf35 2023-01-01 135531141" in values)
+    }
+
+    @Test
+    fun `reads the parts of the construction cost, which are asked for by name`() {
+        val values = read(
+            "ibge-sidra-2296-2119", "2012-09-01", "2012-09-30",
+            "/t/2296/n1/all/v/2119,2120/p/201209-201209", "sidra-2296-monthly-n1-components.json",
+            "ibge-sidra-2296-2120",
+        )
+        assertEquals(listOf("ibge-sidra-2296-2119 2012-09-01", "ibge-sidra-2296-2120 2012-09-01"), values.map { it.substringBeforeLast(" ") })
+        assertEquals(true, "ibge-sidra-2296-2119" in portfolio.onRequest)
+        assertEquals(false, "ibge-sidra-2296-48" in portfolio.onRequest)
     }
 }

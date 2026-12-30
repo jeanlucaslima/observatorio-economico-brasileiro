@@ -191,12 +191,13 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(252, portfolio.onRequest.count { it.startsWith("senatran-") })
         // And the social security yearbooks, which come out once a year.
         assertEquals(156, portfolio.onRequest.count { it.startsWith("mps-benefits-") })
-        // And the municipal price tables of 2012 to 2019, which have ended.
-        val ended = portfolio.onRequest.count { it.startsWith("ibge-sidra-") }
-        assertEquals(144, ended)
+        // And SIDRA's 144 ended municipal price series, the labour survey of the capitals but for unemployment (81),
+        // the parts of the construction cost (4) and the construction survey (232).
+        val sidra = portfolio.onRequest.count { it.startsWith("ibge-sidra-") }
+        assertEquals(144 + 81 + 4 + 232, sidra)
         // And the MDIC's trade with each partner: a workbook for each flow and partner.
         assertEquals(32, portfolio.onRequest.count { it.startsWith("mdic-comex-") })
-        assertEquals(567 + 270 + capitals.size + 81 + 47 + 131 + 32 + 22 + 252 + 156 + ended + 32, portfolio.onRequest.size)
+        assertEquals(567 + 270 + capitals.size + 81 + 47 + 131 + 32 + 22 + 252 + 156 + sidra + 32, portfolio.onRequest.size)
         // As the run plans it: needs of one distribution that ask for the same addresses are asked for once.
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->
