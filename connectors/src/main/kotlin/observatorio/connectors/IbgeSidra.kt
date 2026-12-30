@@ -1154,7 +1154,7 @@ private fun censuses(url: String): List<Table> {
     )
     val households = indicator(
         "census-households-by-tenure", "Domicílios particulares permanentes ocupados, por condição de ocupação",
-        "Occupied permanent private households by tenure, counted by the 2022 census",
+        "Occupied permanent private households by tenure, counted by the 2022 census. The categories nest (owned and lent each have parts of their own), so they must not all be added",
     )
 
     fun situation(classification: Long, name: String, title: String?, total: Boolean = false) = Category(1, classification, name, title, total)
