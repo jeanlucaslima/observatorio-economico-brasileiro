@@ -6,6 +6,7 @@ import java.nio.file.Path
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.system.exitProcess
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
 import observatorio.ingestion.AnotherWriter
 import observatorio.ingestion.CaptureRequest
@@ -24,6 +25,8 @@ private const val USAGE = """Commands:
   verify                                          check every stored artifact against its hash
   query GRAPHQL                                   ask the graph, on the database
   sample GRAPHQL                                  ask the graph, on the built-in sample
+  serve [--port N] [--web DIR]                    GraphQL over HTTP and the browser client, on 127.0.0.1 only,
+                                                  read-only; port 8787 and web/dist by default
 
 Settings, from the environment:
   OBSERVATORIO_DATABASE_URL   JDBC URL without a password, which belongs in ~/.pgpass
@@ -31,6 +34,9 @@ Settings, from the environment:
 Exit status: 0 done, 1 failed, 2 wrong usage, 3 partly done, 4 another ingestion is running"""
 
 fun main(args: Array<String>) {
+    // Each read holds a connection of its own and runs on Dispatchers.IO, so this bounds the connections of a
+    // server. It is read when coroutines are first used, which `run` does.
+    if (args.firstOrNull() == "serve") System.setProperty("kotlinx.coroutines.io.parallelism", "16")
     val status = try {
         run(args.toList())
     } catch (e: AnotherWriter) {
@@ -115,8 +121,28 @@ private fun run(args: List<String>): Int = runBlocking {
         }
         "query" -> store().let { ask(KnowledgeRuntime(it, it), rest) }
         "sample" -> InMemoryKnowledgeStore(SampleKnowledge.data).let { ask(KnowledgeRuntime(it, it), rest) }
+        "serve" -> serve(rest)
         else -> throw IllegalArgumentException(if (command == null) "No command given" else "Unknown command '$command'")
     }
+}
+
+/** Serves until the process is told to stop. */
+private fun serve(arguments: List<String>): Int {
+    require(arguments.size % 2 == 0) { "Each option needs a value" }
+    val options = arguments.chunked(2).associate { (name, value) ->
+        require(name == "--port" || name == "--web") { "Unknown option '$name'" }
+        name to value
+    }
+    val port = options["--port"]?.let { requireNotNull(it.toIntOrNull()?.takeIf { n -> n in 0..65535 }) { "Not a port: '$it'" } } ?: 8787
+    val web = Path.of(options["--web"] ?: "web/dist")
+    val store = PostgresKnowledgeStore.open(readOnlyUrl(setting("OBSERVATORIO_DATABASE_URL"), 10.seconds))
+    val runtime = KnowledgeRuntime(store, store)
+    val service = HttpService(port, web, { query, variables, operationName -> runtime.execute(query, variables, operationName) })
+    Runtime.getRuntime().addShutdownHook(Thread(service::close))
+    service.start()
+    println("Listening on http://127.0.0.1:${service.port}, browser client from ${web.toAbsolutePath()}")
+    Thread.currentThread().join()
+    return 0
 }
 
 private suspend fun ask(runtime: KnowledgeRuntime, arguments: List<String>): Int {
