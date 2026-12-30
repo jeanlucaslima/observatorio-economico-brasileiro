@@ -49,12 +49,11 @@ class Observatory(
         require(known.containsAll(series)) { "Unknown series ${series - known}. Known: $known" }
         val tasks = portfolio.services.flatMap { service ->
             service.datasets.flatMap { dataset ->
-                dataset.series.filter { series.isEmpty() || it.seriesId in series }.map {
-                    val need = SyncNeed(
-                        dataset.dataset.id, it.distributionId, listOf(it.seriesId), from ?: it.coverage.from, to ?: today, setOf(NeedReason.REQUESTED),
-                    )
-                    IngestionTask(service, need)
-                }
+                // Series that share a distribution and a window are one need, so a file or a table is asked for once.
+                dataset.series.filter { series.isEmpty() || it.seriesId in series }.groupBy { it.distributionId to (from ?: it.coverage.from) }
+                    .map { (shared, described) ->
+                        IngestionTask(service, SyncNeed(dataset.dataset.id, shared.first, described.map { it.seriesId }, shared.second, to ?: today, setOf(NeedReason.REQUESTED)))
+                    }
             }
         }
         return try {

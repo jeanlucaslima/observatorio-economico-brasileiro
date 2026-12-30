@@ -72,7 +72,7 @@ class KilledProcessTest {
             val body = if ("sgs" in exchange.requestURI.path) {
                 """[{"data":"27/11/2026","valor":"0.050788"},{"data":"30/11/2026","valor":"0.050788"}]"""
             } else {
-                """[{"V":"Valor","MN":"Unidade de Medida","D2C":"Variável (Código)","D3C":"Mês (Código)"},{"V":"4.82","MN":"%","D2C":"2265","D3C":"202611"}]"""
+                """[{"V":"Valor","MN":"Unidade de Medida","D1C":"Brasil (Código)","D2C":"Variável (Código)","D3C":"Mês (Código)"},{"V":"4.82","MN":"%","D1C":"1","D2C":"2265","D3C":"202611"}]"""
             }.toByteArray()
             exchange.sendResponseHeaders(200, body.size.toLong())
             exchange.responseBody.use { it.write(body) }
