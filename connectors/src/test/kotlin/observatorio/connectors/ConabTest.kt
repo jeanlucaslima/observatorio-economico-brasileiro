@@ -78,9 +78,9 @@ class ConabServiceTest : SourceServiceContract() {
         assertEquals(ValueKind.ESTIMATED to ReleaseStage.PROVISIONAL, state(2026))
         assertEquals(ValueKind.FORECAST to ReleaseStage.PROVISIONAL, state(2027))
         assertEquals("181627.1", result.of("conab-soja-production", 2027).value!!.toPlainString())
-        // Once 2026 has ended in Brazil.
+        // Once 2026 has ended in Brazil it is still CONAB's estimate, while the year after it is a forecast.
         val later = read("conab-soja-production", recorded("soja"), Instant.parse("2027-01-01T12:00:00Z"))
-        assertEquals(ValueKind.OBSERVED to ReleaseStage.UNSPECIFIED, state(2026, later))
+        assertEquals(ValueKind.ESTIMATED to ReleaseStage.PROVISIONAL, state(2026, later))
     }
 
     @Test
@@ -110,7 +110,8 @@ class ConabServiceTest : SourceServiceContract() {
         val result = read("conab-soja-area", workbook())
         assertEquals(emptyList(), result.problems)
         assertEquals(198, result.candidates.size)
-        assertEquals(listOf(ValueKind.OBSERVED, ValueKind.FORECAST), listOf(1977, 1978).map { result.of("conab-soja-area", it).kind })
+        // The year before a forecast is the estimate still being revised.
+        assertEquals(listOf(ValueKind.ESTIMATED, ValueKind.FORECAST), listOf(1977, 1978).map { result.of("conab-soja-area", it).kind })
     }
 
     @Test

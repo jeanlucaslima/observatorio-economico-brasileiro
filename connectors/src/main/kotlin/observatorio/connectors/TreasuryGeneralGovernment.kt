@@ -128,7 +128,11 @@ private fun sectorText(level: CtbLevel) = when (level.key) {
 } + if (level.key == "general-government") "" else "; transfers to other levels of government not eliminated"
 
 private const val ACCOUNTING = "GFSM 2014 as compiled by the National Treasury: revenue on a cash basis except interest (accrued), expenditure on an accrual basis (liquidated). "
-private const val NOT_OTHERS = "Not the RTN's primary result, not the Banco Central's consolidated public sector, not the federal public debt"
+private const val NOT_OTHERS = "Until 2019 the central government's interest, and so its expense, expenditure and net lending and the general " +
+    "government's, include the Banco Central's results on reserves and currency derivatives; from 2020 they do not (the workbook's note 7). " +
+    "Interest between levels of government stays in each level's figures, dependent state-owned companies are inside the state governments, and " +
+    "income tax withheld by states and municipalities counts as central. " +
+    "Not the RTN's primary result, not the Banco Central's consolidated public sector, not the federal public debt"
 private const val BASIS = "${ACCOUNTING}R$ million at current prices. $NOT_OTHERS"
 private const val SHARE_BASIS = "${ACCOUNTING}Yearly share of GDP as the Treasury states it, kept as the fraction the workbook holds (0.25 is 25% of GDP). $NOT_OTHERS"
 

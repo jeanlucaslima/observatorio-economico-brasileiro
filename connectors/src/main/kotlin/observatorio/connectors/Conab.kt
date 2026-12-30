@@ -91,9 +91,9 @@ internal val CONAB_FILES_READ = listOf(
     ),
     file("soja", "soja/sojaseriehist.xls", "SOJA - BRASIL", "Soybeans", "Soybeans"),
     file("milho", "milho/milhototalseriehist.xls", "MILHO TOTAL (1ª, 2ª E 3ª SAFRA) - BRASIL", "Maize, all harvests", "Maize, the three harvests of the crop year together"),
-    file("milho-1a", "milho/milho1aseriehist.xls", "MILHO 1ª SAFRA - BRASIL", "Maize, first harvest", "Maize of the first harvest (1ª safra) of the crop year"),
-    file("milho-2a", "milho/milho2aseriehist.xls", "MILHO 2ª SAFRA - BRASIL", "Maize, second harvest", "Maize of the second harvest (2ª safra) of the crop year"),
-    file("milho-3a", "milho/milho3aseriehist.xls", "MILHO 3ª SAFRA - BRASIL", "Maize, third harvest", "Maize of the third harvest (3ª safra) of the crop year"),
+    file("milho-1a", "milho/milho1aseriehist.xls", "MILHO 1ª SAFRA - BRASIL", "Maize, first harvest", "Maize of the first harvest (1ª safra) of the crop year. In 2018/19 CONAB moved harvests between these files: maize of Sergipe, Alagoas and Bahia went from the second harvest to the third, and Paraíba's from the first to the second, so each harvest breaks there and only the total of the three does not"),
+    file("milho-2a", "milho/milho2aseriehist.xls", "MILHO 2ª SAFRA - BRASIL", "Maize, second harvest", "Maize of the second harvest (2ª safra) of the crop year. In 2018/19 CONAB moved harvests between these files: maize of Sergipe, Alagoas and Bahia went from the second harvest to the third, and Paraíba's from the first to the second, so each harvest breaks there and only the total of the three does not"),
+    file("milho-3a", "milho/milho3aseriehist.xls", "MILHO 3ª SAFRA - BRASIL", "Maize, third harvest", "Maize of the third harvest (3ª safra) of the crop year. In 2018/19 CONAB moved harvests between these files: maize of Sergipe, Alagoas and Bahia went from the second harvest to the third, and Paraíba's from the first to the second, so each harvest breaks there and only the total of the three does not. Before 2018/19 the file is filled with zeros, which are given no value: the harvest was not counted apart"),
     file("arroz", "arroz/arroztotalseriehist.xls", "ARROZ - BRASIL", "Rice", "Rice, irrigated and upland together"),
     file("feijao", "feijao/feijaototalseriehist.xls", "FEIJÃO TOTAL (1ª, 2ª e 3ª SAFRA) - BRASIL", "Beans, all harvests", "Beans, the three harvests of the crop year together"),
     ConabFile("trigo", "trigo/trigoseriehist.xls", "TRIGO - BRASIL", "Wheat", "Wheat, a winter crop that CONAB states by calendar year", winter = true),
@@ -199,7 +199,7 @@ internal class ConabService(
     series: List<SeriesDescriptor>,
     private val url: String,
 ) : SourceService {
-    override val interpreter = Interpreter("conab-grain-series", "2")
+    override val interpreter = Interpreter("conab-grain-series", "3")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
 
     private fun ids(file: ConabFile) = ConabMeasure.entries.flatMap { measure -> CONAB_PLACES.map { conabSeriesId(file, measure, it) } }
@@ -248,9 +248,15 @@ internal class ConabService(
                     // A yield of zero where the file states no area is no measurement: nothing was planted to yield.
                     val unplanted = measure == ConabMeasure.YIELD && cell.value.signum() == 0 &&
                         sheets.getValue(ConabMeasure.AREA).values[place]?.get(column.year)?.value?.signum().let { it == null || it == 0 }
-                    val kind = if (unplanted) ValueKind.MISSING else column.mark ?: if (ended) ValueKind.OBSERVED else ValueKind.ESTIMATED
+                    // The third harvest of maize was not counted apart before 2018/19: its zeros until then say nothing.
+                    val uncounted = file.slug == "milho-3a" && column.year < THIRD_HARVEST_FROM && cell.value.signum() == 0
+                    val unstated = unplanted || uncounted
+                    // CONAB goes on revising a crop year after the calendar year ends. While the next column is still a
+                    // forecast, the last unmarked one is its estimate, not a settled figure.
+                    val settled = ended && years.getOrNull(years.indexOf(column) + 1)?.mark != ValueKind.FORECAST
+                    val kind = if (unstated) ValueKind.MISSING else column.mark ?: if (settled) ValueKind.OBSERVED else ValueKind.ESTIMATED
                     candidates += ObservationCandidate(
-                        id, period(column.year), cell.value.takeUnless { unplanted }, kind,
+                        id, period(column.year), cell.value.takeUnless { unstated }, kind,
                         listOf(Evidence(artifact.retrieval.id, EvidenceClaim.OBSERVATION_VALUE, cell.locator)),
                         if (kind == ValueKind.OBSERVED || kind == ValueKind.MISSING) ReleaseStage.UNSPECIFIED else ReleaseStage.PROVISIONAL,
                     )
@@ -344,10 +350,15 @@ internal class ConabService(
                 val product = hectares.value.multiply(kilograms.value).movePointLeft(3)
                 val tolerance = (stated.value.abs() * RELATIVE_TOLERANCE).max(BigDecimal.ONE)
                 if ((product - stated.value).abs() <= tolerance) continue
-                warn(
-                    "conab.identity", "Area times yield is ${product.stripTrailingZeros().toPlainString()} thousand tonnes, but the production says ${stated.value}",
-                    conabSeriesId(file, ConabMeasure.PRODUCTION, place), year, stated.locator,
-                )
+                // Any of the three cells may be the wrong one, so each series carries the warning at its own cell.
+                for ((measure, cell) in listOf(ConabMeasure.PRODUCTION to stated, ConabMeasure.AREA to hectares, ConabMeasure.YIELD to kilograms)) {
+                    warn(
+                        "conab.identity",
+                        "Area (${hectares.value}) times yield (${kilograms.value}) is ${product.stripTrailingZeros().toPlainString()} thousand tonnes, " +
+                            "but the production says ${stated.value}",
+                        conabSeriesId(file, measure, place), year, cell.locator,
+                    )
+                }
             }
         }
         val brazil = CONAB_PLACES.first()
@@ -369,6 +380,9 @@ internal class ConabService(
         val LABEL_HEADINGS = setOf("REGIÃO/UF", "UF/REGIÃO")
         val NOTES = listOf("Legenda", "Fonte")
         val COLUMN = Regex("""(\d{4})(?:/(\d{2}))?(?: (Previsão|Estimativa))?(?: \(.\))?""")
+        /** The harvest year of 2018/19, the first with a third harvest of maize in the file. */
+        const val THIRD_HARVEST_FROM = 2019
+
         val MARKS = mapOf("Previsão" to ValueKind.FORECAST, "Estimativa" to ValueKind.ESTIMATED)
 
         /** Half a percent, or a thousand tonnes: above what the rounding of area and yield gives. */

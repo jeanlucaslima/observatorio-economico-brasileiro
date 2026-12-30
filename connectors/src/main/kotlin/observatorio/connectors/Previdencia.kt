@@ -79,18 +79,18 @@ private val VALUE_GRANTED = "Valor mensal de benefícios concedidos"
 
 internal val AEPS_MEASURES = listOf(
     AepsMeasure(
-        "emitted-count", "Benefits paid out (emitidos), number", BENEFITS, "B.7", "SB07", "B.16", "SB16", "QUANTIDADE MENSAL DE BENEFÍCIOS EMITIDOS",
-        BENEFITS_EMITTED, "$EMITTED. Counts include maintenance payments (pensões alimentícias) and each share of a split survivor pension. $NO_SPECIES_16",
+        "emitted-count", "Benefits in payment in the month (emitidos), number", BENEFITS, "B.7", "SB07", "B.16", "SB16", "QUANTIDADE MENSAL DE BENEFÍCIOS EMITIDOS",
+        BENEFITS_EMITTED, "$EMITTED. A position of each month, not a flow: months must not be added. Counts include maintenance payments (pensões alimentícias) and each share of a split survivor pension. $NO_SPECIES_16",
     ),
     AepsMeasure(
-        "emitted-value", "Benefits paid out (emitidos), value", Units.brlThousand, "B.8", "SB08", "B.17", "SB17", "VALOR MENSAL DE BENEFÍCIOS EMITIDOS (R$ Mil)",
+        "emitted-value", "Benefits in payment in the month (emitidos), value paid", Units.brlThousand, "B.8", "SB08", "B.17", "SB17", "VALOR MENSAL DE BENEFÍCIOS EMITIDOS (R$ Mil)",
         VALUE_EMITTED, "$EMITTED. Net value: the benefit and its complements less discounts, payroll loans among them, in current reais. " +
-            "Months that carry the annual thirteenth payment are much higher. The yearbook says August and November, but the figures of " +
-            "some years rise in other months, such as April and May of 2025. $NO_SPECIES_16",
+            "Months that carry the annual thirteenth payment are much higher: August and November in 2018 and 2019, April and May in " +
+            "2020, 2022, 2024 and 2025, May and June in 2021 and 2023, as the figures show (the yearbook's note names only August and November). $NO_SPECIES_16",
     ),
     AepsMeasure(
         "granted-count", "Benefits granted (concedidos), number", BENEFITS, "A.8", "SA08", "A.16", "SA16", "QUANTIDADE MENSAL DE BENEFÍCIOS CONCEDIDOS",
-        BENEFITS_GRANTED, "$GRANTED. Counts leave out maintenance payments and the shares of a split survivor pension. $NO_SPECIES_16",
+        BENEFITS_GRANTED, "$GRANTED. By state, the state is the one the yearbook books the grant in, which is not shown to be where the person lives: the Federal District has about 1% of the benefits in payment and, from 2019, 12% to 16% of the grants. Counts leave out maintenance payments and the shares of a split survivor pension. $NO_SPECIES_16",
     ),
     AepsMeasure(
         "granted-value", "Benefits granted (concedidos), initial monthly value", Units.brlThousand, "A.9", "SA09", "A.17", "SA17",

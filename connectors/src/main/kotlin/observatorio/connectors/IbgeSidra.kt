@@ -260,8 +260,8 @@ private fun labour(url: String): List<Table> {
 
     fun income(code: Int, id: String, name: String, kind: String) = Measure(
         code, "Reais", SidraUnits.reais,
-        indicator(id, name, "Real average monthly labour income $kind received from all jobs, in reais deflated by IBGE (PNAD Contínua)"),
-        "Real average monthly income $kind received, all jobs", RECENT_QUARTERS,
+        indicator(id, name, "Real average monthly labour income $kind received from all jobs, in reais deflated by IBGE (PNAD Contínua). IBGE restates the whole history at the prices of the newest quarter with each release, so every release revises every quarter"),
+        "Real average monthly income $kind received, all jobs", ALL_EVERY_30_DAYS,
     )
     val usualIncome = income(5933, "real-usual-labour-income", "Rendimento médio real habitualmente recebido", "usually")
     val effectiveIncome = income(5935, "real-effective-labour-income", "Rendimento médio real efetivamente recebido", "effectively")
@@ -314,8 +314,8 @@ private fun labour(url: String): List<Table> {
 
     fun wageBill(code: Int, id: String, name: String, kind: String) = Measure(
         code, "Milhões de Reais", Units.brlMillion,
-        indicator(id, name, "Real monthly mass of labour income $kind received from all jobs, deflated by IBGE (PNAD Contínua)"),
-        "Real monthly wage bill $kind received, all jobs", RECENT_QUARTERS,
+        indicator(id, name, "Real monthly mass of labour income $kind received from all jobs, deflated by IBGE (PNAD Contínua). IBGE restates the whole history at the prices of the newest quarter with each release, so every release revises every quarter"),
+        "Real monthly wage bill $kind received, all jobs", ALL_EVERY_30_DAYS,
     )
     val wageBills = dataset(
         5606,

@@ -69,6 +69,9 @@ private fun bndesSeries(id: String, column: String, title: String, dimensions: L
 )
 
 /** One of the CSV files: a line per month, and after the year and the month a column for each series. */
+/** The first month from which the class of small companies is filled every month. */
+private val SMALL_COMPANIES_FROM = YearMonth.of(1998, 4)
+
 internal class BndesTable(val slug: String, val path: String, val series: List<Pair<String, Series>>) {
     /** As the file writes it, every name between quotes. */
     val header = (listOf("ano", "mes") + series.map { it.first }).joinToString(";") { "\"$it\"" }
@@ -159,7 +162,7 @@ internal class BndesService(
     series: List<SeriesDescriptor>,
     private val table: BndesTable,
 ) : SourceService {
-    override val interpreter = Interpreter("$DISBURSEMENTS-${table.slug}", "1")
+    override val interpreter = Interpreter("$DISBURSEMENTS-${table.slug}", "2")
     override val datasets = listOf(DatasetDescriptor(BNDES_DISBURSEMENTS, listOf(DistributionDescriptor(distribution)), series))
     private val seriesIds = series.map { it.seriesId }
 
@@ -217,8 +220,13 @@ internal class BndesService(
                     refuse("value", "No readable value: ${cell.take(200)}")
                     continue
                 }
+                val value = BigDecimal(written.replace(',', '.'))
+                // Until March 1998 the file has no disbursement to small companies in any month but three, while the
+                // other sizes go on and the totals of the three files agree: the class was not in use, and its zeros
+                // are no measurement.
+                val unclassified = series.id == "bndes-disbursements-size-pequena" && value.signum() == 0 && month < SMALL_COMPANIES_FROM
                 candidates += ObservationCandidate(
-                    series.id, ReferencePeriod.month(month), BigDecimal(written.replace(',', '.')), ValueKind.OBSERVED,
+                    series.id, ReferencePeriod.month(month), value.takeUnless { unclassified }, if (unclassified) ValueKind.MISSING else ValueKind.OBSERVED,
                     listOf(Evidence(artifact.retrieval.id, EvidenceClaim.OBSERVATION_VALUE, locator)),
                 )
             }
