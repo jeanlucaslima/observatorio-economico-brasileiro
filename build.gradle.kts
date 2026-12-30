@@ -27,6 +27,12 @@ tasks.test {
     useJUnitPlatform()
 }
 
+tasks.register("fullTest") {
+    description = "Builds and tests everything, including the tests that need PostgreSQL."
+    group = "verification"
+    dependsOn(subprojects.filter { it.buildFile.exists() }.map { "${it.path}:build" }, "build", ":postgres-store:integrationTest")
+}
+
 application {
     mainClass.set("observatorio.MainKt")
 }

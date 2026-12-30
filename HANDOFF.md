@@ -19,16 +19,13 @@ Not allowed yet: real connectors, continuous scheduling, HTTP serving, MCP, fron
 
 ### PostgreSQL
 
-- Postgres.app 18.4 on `localhost:5432`, databases `observatorio_dev` (empty) and `observatorio_test`.
-- Connect as the role `observatorio`. It owns both databases and can reach no others. Its password is
-  only in `~/.pgpass`, which JDBC and `psql` read on their own.
-- Its access rules are at the top of the server's `pg_hba.conf`. The previous file is beside it, as
-  `pg_hba.conf.before-observatorio-20261229`.
-- Do not connect from Java as the operating system user. Postgres.app then shows a permission dialog
-  for every connection.
-- Do not touch the server's other databases, roles or configuration.
-- Tests create a throwaway schema each. `OBSERVATORIO_TEST_DATABASE_URL` points them elsewhere.
-- Before real data or deployment, split the role in two: one that migrates, one that only reads and adds.
+Read [the local setup](docs/postgresql.md) first. In short:
+
+- Connect as `observatorio`, never as the operating system user. Its password is only in `~/.pgpass`.
+- Do not change the server's configuration, roles or other databases without approval.
+- **Before any real source:** split the role into a migration owner and a restricted application role, as
+  planned in that document. The database side needs approval.
+- Add no connection pool, infrastructure or optimization without a demonstrated need.
 
 ## What the sources returned on 2026-12-29
 
@@ -42,9 +39,10 @@ Not allowed yet: real connectors, continuous scheduling, HTTP serving, MCP, fron
 
 ## Working here
 
-- `mise install` provides Java 21. `./gradlew build` runs all tests, and needs PostgreSQL. The README shows how to query.
+- `mise install` provides Java 21. `./gradlew fullTest` runs everything and needs PostgreSQL.
+  `./gradlew build` leaves out the PostgreSQL tests. The README shows how to query.
 - Do not upgrade Kotlin past 2.3: Viaduct 3.0.0 accepts only 2.2 or 2.3.
 - Use the Viaduct docs from the `v3.0.0` tag of `airbnb/viaduct`.
 - Keep the memory settings in `gradle.properties`. Repeated builds fail without them.
 - Viaduct checks at startup that every `@resolver` has an implementation. Keep it that way.
-- Make one small commit per finished task, with the build passing. Do not push unless asked.
+- Make one small commit per finished task, with `fullTest` passing. Do not push unless asked.

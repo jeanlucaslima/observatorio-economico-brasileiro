@@ -3,14 +3,27 @@ plugins {
     `java-library`
 }
 
+// Everything that needs a running PostgreSQL. Not part of `build` or `check`: see `fullTest`.
+val integrationTest: SourceSet by sourceSets.creating
+
 dependencies {
     api(project(":ingestion"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
     implementation("org.postgresql:postgresql:42.7.15")
 
-    testImplementation(testFixtures(project(":ingestion")))
+    "integrationTestImplementation"(project(":postgres-store"))
+    "integrationTestImplementation"(testFixtures(project(":ingestion")))
+    "integrationTestImplementation"("org.postgresql:postgresql:42.7.15")
 }
 
-tasks.test {
+kotlin.target.compilations.getByName("integrationTest").associateWith(kotlin.target.compilations.getByName("main"))
+
+tasks.register<Test>("integrationTest") {
+    description = "Runs the storage tests against PostgreSQL."
+    group = "verification"
+    testClassesDirs = integrationTest.output.classesDirs
+    classpath = integrationTest.runtimeClasspath
     useJUnitPlatform()
+    // The database is not an input Gradle can see, so an earlier success proves nothing.
+    outputs.upToDateWhen { false }
 }

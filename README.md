@@ -6,13 +6,22 @@ connectors yet. The data is a small sample of Selic and IPCA captured on 2026-12
 
 ## Run
 
-Needs Java 21, which `mise install` provides. The tests also need PostgreSQL: see the
-[handoff](HANDOFF.md#postgresql).
+Needs Java 21, which `mise install` provides.
 
 ```shell
 ./gradlew build
 ./gradlew -q run --args="'{ economy { exPostRealInterestRate(month: \"2026-11-01\") { realPercent } } }'"
 ```
+
+## Test
+
+```shell
+./gradlew build                            # everything that needs no database
+./gradlew :postgres-store:integrationTest  # only the PostgreSQL tests
+./gradlew fullTest                         # both; run this before committing
+```
+
+The PostgreSQL tests need the [local setup](docs/postgresql.md).
 
 ## Documentation
 
@@ -20,4 +29,5 @@ Needs Java 21, which `mise install` provides. The tests also need PostgreSQL: se
 - [Temporal and evidence semantics](docs/temporal-and-evidence.md)
 - [Decisions, limitations and open questions](docs/decisions.md)
 - [Ingestion architecture](docs/ingestion.md)
+- [Local PostgreSQL setup and rollback](docs/postgresql.md)
 - [Handoff for the next session](HANDOFF.md)
