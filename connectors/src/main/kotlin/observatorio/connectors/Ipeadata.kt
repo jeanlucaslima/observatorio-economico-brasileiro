@@ -228,7 +228,7 @@ private fun capital(code: String, name: String, indicator: Indicator, title: Str
 private fun survey(
     code: String, name: String, indicator: Indicator, title: String, unit: IpeaUnit, adjustment: Dimension,
 ) = IpeaEntry(
-    code, name, indicator, "$title, monthly estimate, ${if (adjustment == ADJUSTED) "seasonally adjusted" else "not seasonally adjusted"}",
+    code, name, indicator, "$title, Ipea's unofficial monthly estimate from IBGE's quarterly survey, ${if (adjustment == ADJUSTED) "seasonally adjusted" else "not seasonally adjusted"}",
     unit, listOf(adjustment), "2012-01", lag = 25L..80L,
 )
 
@@ -385,7 +385,7 @@ internal class IpeadataService(
     series: List<SeriesDescriptor>,
     private val entries: List<IpeaEntry>,
 ) : SourceService {
-    override val interpreter = Interpreter("ipeadata", "1")
+    override val interpreter = Interpreter("ipeadata", "2")
     override val datasets = listOf(DatasetDescriptor(dataset, listOf(DistributionDescriptor(distribution)), series))
 
     private fun metadata(entry: IpeaEntry) = URI("${distribution.url}/Metadados('${entry.code}')")
@@ -443,7 +443,7 @@ internal class IpeadataService(
                     "ipeadata.value", figures, "Not a number: ${rows[i].toString().take(200)}", "/value/$i/VALVALOR", entry.id, period.start,
                 )
                 else -> candidates += ObservationCandidate(
-                    entry.id, period, value.decimalValue(), ValueKind.OBSERVED,
+                    entry.id, period, value.decimalValue(), if (entry.code.startsWith("PNADC12_")) ValueKind.ESTIMATED else ValueKind.OBSERVED,
                     listOf(Evidence(figures.retrieval.id, EvidenceClaim.OBSERVATION_VALUE, "/value/$i/VALVALOR")),
                 )
             }

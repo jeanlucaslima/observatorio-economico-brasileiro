@@ -1127,7 +1127,7 @@ private fun companies(url: String): List<Table> {
 
     // The table has no section of its own for the active enterprises: they are served as "-" below the total.
     val sectionMeasures = totals - active
-    val closed = totals.map { it.copy(through = oldEnd) }
+    val closed = totals.map { it.copy(through = oldEnd, title = "${it.title} (series closed in 2021, not comparable with the one from 2022)") }
 
     return listOf(
         // Brazil's totals share one request, which the nightly run already made for three of them.
@@ -1155,7 +1155,9 @@ private fun companies(url: String): List<Table> {
 private fun censuses(url: String): List<Table> {
     val residents = indicator(
         "census-population-by-situation", "População residente nos Censos Demográficos, por situação do domicílio",
-        "Resident population counted by a demographic census, in all and in urban or rural households",
+        "Resident population counted by a demographic census, in all and in urban or rural households. A state has the territory it had at each census: " +
+            "in 1970 Rio de Janeiro is without Guanabara, which the table does not serve among today's states, so the states of 1970 add to less than Brazil; " +
+            "Mato Grosso includes Mato Grosso do Sul until it appears in 1980, and Goiás includes Tocantins until 1991",
     )
     val households = indicator(
         "census-households-by-tenure", "Domicílios particulares permanentes ocupados, por condição de ocupação",
@@ -1198,14 +1200,14 @@ private fun censuses(url: String): List<Table> {
         )
     }
 
-    fun persons(end: LocalDate) =
-        Measure(93, "Pessoas", SidraUnits.people, residents, "Census resident population", ALL_EVERY_90_DAYS, through = end)
+    fun persons(end: LocalDate, censuses: String) =
+        Measure(93, "Pessoas", SidraUnits.people, residents, "Census resident population, $censuses", ALL_EVERY_90_DAYS, through = end)
 
     // A state that did not yet exist is served as "..." by table 202.
     return both(202, "População residente, por sexo e situação do domicílio", 1970, 2010) { state, end ->
-        situations(all = 0).forEach { add(persons(end), it, bothSexes, state = state) }
+        situations(all = 0).forEach { add(persons(end, "censuses of 1970 to 2010"), it, bothSexes, state = state) }
     } + both(9923, "População residente, por situação do domicílio", 2022, 2022) { state, end ->
-        situations(all = 6795).forEach { add(persons(end), it, state = state) }
+        situations(all = 6795).forEach { add(persons(end, "census of 2022"), it, state = state) }
     } + both(
         9929,
         "Domicílios particulares permanentes ocupados, por condição de ocupação do domicílio, segundo o número de moradores " +

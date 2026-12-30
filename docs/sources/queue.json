@@ -52,7 +52,7 @@
     "implemented": {
       "status": "Integration verified",
       "asOf": "2026-12-30",
-      "note": "476 series (round four adds credit by sector, borrower size and lender control, cost of credit, terms, payroll loans, six more currencies, exchange flows, external debt, capital ratios; 131 of them on request): rates incl. the Selic target with scheduled days, money, credit (totals, modality, state), delinquency, spreads, fiscal by level, external, reserves, IBC-Br, IBCR, core inflation, IC-Br, formal-job stocks republished from Novo CAGED. Credit by state and by modality are ingested on request."
+      "note": "715 series (rounds four to seven add credit by sector, borrower size and lender control, cost of credit, terms, payroll loans, new credit granted by modality, six more currencies, exchange flows, external debt, capital ratios, the public sector's borrowing and net debt by level of government, the balance of payments by component; 498 of them on request): rates incl. the Selic target with scheduled days, money, credit (totals, modality, state), delinquency, spreads, fiscal by level, external, reserves, IBC-Br, IBCR, core inflation, IC-Br, formal-job stocks republished from Novo CAGED. Credit by state and by modality are ingested on request."
     }
   },
   {
@@ -80,7 +80,7 @@
     "implemented": {
       "status": "Integration verified",
       "asOf": "2026-12-30",
-      "note": "National tables for prices (IPCA, IPCA-15, INPC, IPP), activity (PIM, PMC, PMS), labour (true-quarter PNAD tables), quarterly and annual national accounts, annual surveys of industry, trade, services and construction. Moving-quarter tables not read (owner decision)."
+      "note": "National tables for prices (IPCA, IPCA-15, INPC, IPP), activity (PIM, PMC, PMS), labour (true-quarter PNAD tables), quarterly and annual national accounts, annual surveys of industry, trade, services and construction, quarterly livestock surveys. Moving-quarter tables not read (owner decision)."
     }
   },
   {

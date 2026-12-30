@@ -92,7 +92,7 @@ private val GENERAL_GOVERNMENT = sector("general-government", "Governo geral")
 private val CENTRAL_BANK = sector("central-bank", "Banco Central")
 
 private val CREDIT_BALANCE = indicator("credit-balance", "Saldo de crédito do SFN", "Outstanding credit of the financial system")
-private val NEW_LENDING = indicator("credit-new-lending", "Concessões de crédito", "New credit granted in the month")
+private val NEW_LENDING = indicator("credit-new-lending", "Concessões de crédito", "New credit granted in the month: a flow, not a balance. The non-earmarked totals and their borrower totals leave out revolving and instalment credit on cards, while the card totals include them, so modalities do not add to the totals. Seasonally adjusted series are adjusted one by one and do not add either")
 private val CREDIT_RATE = indicator("credit-interest-rate", "Taxa média de juros das operações de crédito", "Average interest rate on credit operations")
 private val CREDIT_SPREAD = indicator("credit-spread", "Spread médio das operações de crédito", "Average spread on credit operations")
 private val DELINQUENCY = indicator("credit-delinquency", "Inadimplência da carteira de crédito", "Delinquency rate of the credit portfolio")
@@ -389,7 +389,7 @@ private val NEW_LENDING_DETAIL: List<SgsEntry> = listOf(
     granted(20634, "New non-earmarked lending", FREE),
     granted(20686, "New earmarked lending to legal entities", CORPORATIONS, EARMARKED),
     grantedToCompanies(28163, "non-revolving credit", NON_REVOLVING),
-    grantedToCompanies(28164, "revolving credit", REVOLVING),
+    grantedToCompanies(28164, "revolving credit (overdraft, guaranteed account and card purchases paid in full; not card revolving credit)", REVOLVING),
     grantedToCompanies(20637, "cheque discount", CHEQUE_DISCOUNT),
     grantedToCompanies(20638, "advance on credit card receivables", CARD_RECEIVABLES_ADVANCE),
     grantedToCompanies(20639, "working capital up to 365 days", WORKING_CAPITAL_UP_TO_A_YEAR),
@@ -413,8 +413,8 @@ private val NEW_LENDING_DETAIL: List<SgsEntry> = listOf(
     grantedToCompanies(20660, "external onlending", EXTERNAL_ONLENDING),
     grantedToCompanies(20661, "other non-earmarked credit", OTHER_FREE),
     grantedToIndividuals(20663, "non-revolving credit", NON_REVOLVING),
-    grantedToIndividuals(20664, "revolving credit", REVOLVING),
-    grantedToIndividuals(20667, "personal credit not deducted from payroll, tied to debt renegotiation", DEBT_COMPOSITION),
+    grantedToIndividuals(20664, "revolving credit (overdraft and card purchases paid in full; not card revolving credit)", REVOLVING),
+    grantedToIndividuals(20667, "personal credit not deducted from payroll, tied to debt renegotiation (part of personal credit not deducted from payroll)", DEBT_COMPOSITION),
     grantedToIndividuals(20672, "personal credit, total", PERSONAL_TOTAL),
     grantedToIndividuals(20674, "purchase of other goods", OTHER_GOODS),
     grantedToIndividuals(20675, "purchase of goods, total", GOODS_TOTAL),
@@ -431,8 +431,8 @@ private val NEW_LENDING_DETAIL: List<SgsEntry> = listOf(
     earmarkedToCompanies(20693, "working capital with BNDES funds", BNDES_WORKING_CAPITAL),
     earmarkedToCompanies(20694, "investment financing with BNDES funds", BNDES_INVESTMENT),
     earmarkedToCompanies(20695, "agroindustrial financing with BNDES funds", BNDES_AGROINDUSTRY),
-    earmarkedToCompanies(20697, "other earmarked credit", OTHER_EARMARKED),
-    granted(29969, "New lending, programmes for micro, small and medium companies, legal entities (earmarked)", CORPORATIONS, EARMARKED, SMALL_COMPANY_PROGRAMMES, from = "2025-11-01"),
+    earmarkedToCompanies(20697, "other earmarked credit (from November 2025 without the programmes for smaller companies, stated apart)", OTHER_EARMARKED),
+    granted(29969, "New lending, programmes for micro, small and medium companies, legal entities (earmarked; inside other earmarked credit until October 2025)", CORPORATIONS, EARMARKED, SMALL_COMPANY_PROGRAMMES, from = "2025-11-01"),
     earmarkedToIndividuals(20699, "rural credit at market rates", RURAL_MARKET),
     earmarkedToIndividuals(20700, "rural credit at regulated rates", RURAL_REGULATED),
     earmarkedToIndividuals(20702, "real estate financing at market rates", REAL_ESTATE_MARKET),
@@ -501,7 +501,7 @@ private val RATES_AND_SAVINGS: List<SgsEntry> = listOf(
 
 private val SERVICES_BALANCE = indicator("services-balance", "Balanço de Pagamentos - Serviços - líquido", "Services, net, monthly")
 private val PRIMARY_INCOME_BALANCE = indicator("primary-income-balance", "Balanço de Pagamentos - Renda primária - líquido", "Primary income, net, monthly")
-private val PORTFOLIO_NET = indicator("portfolio-investment-net", "Balanço de Pagamentos - Investimentos em carteira - líquido", "Portfolio investment, net, monthly")
+private val PORTFOLIO_NET = indicator("portfolio-investment-net", "Balanço de Pagamentos - Investimentos em carteira - líquido", "Portfolio investment, net, monthly (assets less liabilities: positive is a net outflow)")
 private val DIRECT_ABROAD = indicator("direct-investment-abroad", "Investimentos diretos no exterior - IDE - líquido", "Direct investment abroad, net, monthly")
 private val DIRECT_IN_BRAZIL = indicator("direct-investment-in-brazil", "Investimentos diretos no país - IDP - líquido", "Direct investment in Brazil, net, monthly")
 
@@ -527,7 +527,7 @@ private val BALANCE_OF_PAYMENTS: List<SgsEntry> = listOf(
         "Secondary income, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
     ),
     of(
-        22863, indicator("financial-account-balance", "Balanço de Pagamentos - Conta financeira - líquido", "Financial account, net, monthly"),
+        22863, indicator("financial-account-balance", "Balanço de Pagamentos - Conta financeira - líquido", "Financial account, net, monthly (assets less liabilities: positive is a net outflow)"),
         "Financial account, net, monthly", Units.usdMillion, "1995-01-01", EXTERNAL,
     ),
     of(
@@ -1029,8 +1029,8 @@ private val PRIMARY_INCOME_DEBIT = indicator("primary-income-debit", "Balanço d
 private val SECONDARY_INCOME_CREDIT = indicator("secondary-income-credit", "Balanço de Pagamentos - Renda secundária - receita", "Secondary income, credits, monthly")
 private val SECONDARY_INCOME_DEBIT = indicator("secondary-income-debit", "Balanço de Pagamentos - Renda secundária - despesa", "Secondary income, debits, monthly")
 private val DIRECT_NET = indicator("direct-investment-net", "Balanço de Pagamentos - Investimento direto - líquido", "Direct investment, net (assets less liabilities), monthly")
-private val OTHER_INVESTMENT_NET = indicator("other-investment-net", "Balanço de Pagamentos - Outros investimentos - líquido", "Other investment, net (assets less liabilities), monthly")
-private val DERIVATIVES_NET = indicator("financial-derivatives-net", "Balanço de Pagamentos - Derivativos - líquido", "Financial derivatives, net (assets less liabilities), monthly")
+private val OTHER_INVESTMENT_NET = indicator("other-investment-net", "Balanço de Pagamentos - Outros investimentos - líquido", "Other investment, net (assets less liabilities), monthly: positive is a net outflow. A liabilities component is positive when liabilities rise and is subtracted, not added")
+private val DERIVATIVES_NET = indicator("financial-derivatives-net", "Balanço de Pagamentos - Derivativos - líquido", "Financial derivatives, net (assets less liabilities), monthly: positive is a net outflow. A liabilities component is positive when liabilities rise and is subtracted, not added")
 private val RESERVE_TRANSACTIONS = indicator("reserve-assets-transactions", "Balanço de Pagamentos - Ativos de reserva", "Transactions in reserve assets (not the stock of reserves), monthly. A positive value is a net acquisition")
 private val CAPITAL_ACCOUNT = indicator("capital-account-balance", "Balanço de Pagamentos - Conta capital - saldo", "Capital account, balance, monthly")
 private val ERRORS_OMISSIONS = indicator("errors-and-omissions", "Balanço de Pagamentos - Erros e omissões", "Errors and omissions, monthly: financial account less current and capital accounts")
@@ -1099,8 +1099,8 @@ private val BALANCE_OF_PAYMENTS_DETAIL: List<SgsEntry> = listOf(
     external(22942, PORTFOLIO_NET, "Portfolio investment liabilities, debt securities traded in Brazil, net incurrence", LIABILITIES, DEBT_SECURITIES, ISSUED_IN_BRAZIL),
     external(22945, PORTFOLIO_NET, "Portfolio investment liabilities, debt securities traded abroad, net incurrence", LIABILITIES, DEBT_SECURITIES, ISSUED_ABROAD),
     external(22966, DERIVATIVES_NET, "Financial derivatives, net (assets less liabilities)"),
-    external(22967, DERIVATIVES_NET, "Financial derivatives, assets", ASSETS),
-    external(22968, DERIVATIVES_NET, "Financial derivatives, liabilities", LIABILITIES),
+    external(22967, DERIVATIVES_NET, "Financial derivatives, assets (net acquisition in the month)", ASSETS),
+    external(22968, DERIVATIVES_NET, "Financial derivatives, liabilities (net incurrence in the month)", LIABILITIES),
     external(22969, OTHER_INVESTMENT_NET, "Other investment, net (assets less liabilities)"),
     external(22970, OTHER_INVESTMENT_NET, "Other investment assets, net acquisition", ASSETS),
     external(22971, OTHER_INVESTMENT_NET, "Other investment liabilities, net incurrence", LIABILITIES),
