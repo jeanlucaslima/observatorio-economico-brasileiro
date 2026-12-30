@@ -187,11 +187,13 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         // The ANP's available gas waits for its meaning to be known.
         assertEquals(22, portfolio.onRequest.count { it.startsWith("anp-gas-available-") })
         assertEquals(567 + 270 + 81 + 47 + 32 + 22, portfolio.onRequest.size)
+        // As the run plans it: needs of one distribution that ask for the same addresses are asked for once.
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->
-                dataset.series.filter { it.seriesId !in portfolio.onRequest }.groupBy { it.distributionId to it.coverage.from }.entries.sumOf { (shared, described) ->
-                    service.plan(SyncNeed(dataset.dataset.id, shared.first, described.map { it.seriesId }, shared.second, LocalDate.parse("2026-12-30"), setOf(NeedReason.REQUESTED))).sumOf { it.requests.size }
-                }
+                dataset.series.filter { it.seriesId !in portfolio.onRequest }.groupBy { it.distributionId to it.coverage.from }.entries.map { (shared, described) ->
+                    shared.first to service.plan(SyncNeed(dataset.dataset.id, shared.first, described.map { it.seriesId }, shared.second, LocalDate.parse("2026-12-30"), setOf(NeedReason.REQUESTED)))
+                        .map { group -> group.requests.map { it.uri } }
+                }.distinct().sumOf { (_, asked) -> asked.sumOf { it.size } }
             }
         }
         // First requests only: pages that lead to a file add a few more. A run may make 500.
