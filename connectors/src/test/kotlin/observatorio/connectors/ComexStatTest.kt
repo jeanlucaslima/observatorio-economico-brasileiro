@@ -180,3 +180,93 @@ class ComexStatServiceTest : SourceServiceContract() {
         assertEquals("mdic-comex.layout", read("state", book(COMEX_STATE, STATE_ROWS.dropLast(1))).problems.single().ruleId)
     }
 }
+
+private const val CHINA_TITLE = "Exportações Brasileiras - Destino China - Valor em US$ FOB Milhões"
+private val PARTNER_HEADER = listOf("Data", "Valor", "Var. (%) Igual Período do Ano Anterior", "Part. (%) no Total Brasil")
+
+/** A partner's sheet: the title in A4, the header in row 6, the months from row 7 and the line of the source after them. */
+private fun partnerBook(
+    months: List<Pair<String, String?>>,
+    title: String = CHINA_TITLE,
+    header: List<String> = PARTNER_HEADER,
+    footer: String? = "Fonte: Secretaria de Comércio Exterior",
+): ByteArray {
+    val xml = StringBuilder("""<row r="4">${text("A4", title)}</row>""")
+    xml.append("""<row r="6">${header.mapIndexed { i, label -> text(Xlsx.columnLetters(i + 1) + "6", label) }.joinToString("")}</row>""")
+    months.forEachIndexed { i, (month, value) ->
+        val row = i + 7
+        val cell = value?.let { if (it.toBigDecimalOrNull() != null) number("B$row", it) else text("B$row", it) }.orEmpty()
+        xml.append("""<row r="$row">${text("A$row", month)}$cell${number("C$row", "0")}</row>""")
+    }
+    footer?.let { xml.append("""<row r="${months.size + 7}">${text("A${months.size + 7}", it)}</row>""") }
+    return sheetWorkbook("Sheet 1", xml.toString())
+}
+
+/** Newest first, as the MDIC's sheet is. */
+private val PARTNER_MONTHS = listOf("03/1997" to "57.074072", "02/1997" to "38.420366", "01/1997" to "52.695254")
+
+private fun partner(flow: String, slug: String) =
+    Portfolio().services.filterIsInstance<ComexPartnerService>().single { it.interpreter.serviceId == "mdic-comex-partner-$flow-$slug" }
+
+private fun readChina(bytes: ByteArray) = partner("exports", "chn").interpret(
+    listOf(Artifact(Retrieval("r", "mdic-comex-monthly", "mdic-comex-partner-exports-chn", Instant.parse("2026-12-30T04:00:00Z"), "https://balanca.mdic.gov.br/x.xlsx", "h"), bytes)),
+)
+
+class ComexPartnerServiceTest : SourceServiceContract() {
+    override val service: SourceService = partner("exports", "chn")
+    override val need = SyncNeed("mdic-comex-monthly", "mdic-comex-partner-exports-chn", listOf("mdic-comex-exports-fob-usd-million-partner-chn"), LocalDate.parse("1997-01-01"), LocalDate.parse("2026-12-30"), setOf(NeedReason.REQUESTED))
+    override val retrievedAt: Instant = Instant.parse("2026-12-30T04:00:00Z")
+
+    override fun answer(request: SourceRequest) = partnerBook(PARTNER_MONTHS)
+
+    @Test
+    fun `asks the published address, or our own name in the inbox`() {
+        val published = partner("imports", "european-union").plan(need).single().requests.single().uri.toString()
+        assertEquals("$COMEX_SERIES_PUBLISHED/IMP_MENSAL_UNI%C3%83O%20EUROPEIA%20-%20UE.xlsx", published)
+        val inbox = Portfolio(comexUrl = "file:///home/inbox/mdic-comex").services.filterIsInstance<ComexPartnerService>()
+        assertEquals(32, inbox.size)
+        assertEquals("file:///home/inbox/mdic-comex/partner-exports-chn.xlsx", inbox.first().plan(need).single().requests.single().uri.toString())
+    }
+
+    @Test
+    fun `a partner is a dimension of its own, and the unit is the workbook's`() {
+        val series = Portfolio().series.associateBy { it.id }.getValue("mdic-comex-imports-fob-usd-million-partner-usa")
+        assertEquals(
+            BRAZIL + Dimension("trade-partner", "iso-3166-1-alpha-3", "USA", "Estados Unidos") + Dimension("trade-flow", "observatorio-trade-flow", "imports", "Imports"),
+            series.dimensions,
+        )
+        assertEquals("usd-million", series.unit.code)
+    }
+
+    @Test
+    fun `reads each month exactly as stored, and says where`() {
+        val result = readChina(partnerBook(PARTNER_MONTHS))
+        assertEquals(emptyList(), result.problems)
+        assertEquals(listOf("52.695254", "38.420366", "57.074072"), result.candidates.map { it.value!!.toPlainString() })
+        assertEquals(listOf("Sheet 1!B9", "Sheet 1!B8", "Sheet 1!B7"), result.candidates.map { it.evidence.single().locator })
+        assertEquals(listOf(LocalDate.parse("1997-01-01") to LocalDate.parse("1997-03-01")), result.covers.map { it.from to it.to })
+        // An empty cell is no value.
+        assertEquals(2, readChina(partnerBook(listOf(PARTNER_MONTHS[0], "02/1997" to null, PARTNER_MONTHS[2]))).candidates.size)
+    }
+
+    @Test
+    fun `refuses another partner, unit or layout, and records nothing`() {
+        listOf(
+            partnerBook(PARTNER_MONTHS, title = CHINA_TITLE.replace("China", "Chile")),
+            partnerBook(PARTNER_MONTHS, title = CHINA_TITLE.replace("Milhões", "Mil")),
+            partnerBook(PARTNER_MONTHS, header = listOf("Data", "Quantidade") + PARTNER_HEADER.drop(2)),
+            partnerBook(PARTNER_MONTHS, footer = null),
+            partnerBook(listOf(PARTNER_MONTHS[0], PARTNER_MONTHS[2])),
+            partnerBook(PARTNER_MONTHS.take(2)),
+            partnerBook(PARTNER_MONTHS + PARTNER_MONTHS[2]),
+            partnerBook(listOf("Total" to "1") + PARTNER_MONTHS),
+            partnerBook(listOf("04/1997" to "n.d.") + PARTNER_MONTHS),
+            partnerBook(emptyList()),
+            "<?php".toByteArray(),
+        ).forEach {
+            val result = readChina(it)
+            assertEquals(0 to 0, result.candidates.size to result.covers.size)
+            assertEquals(listOf("mdic-comex.layout" to Severity.ERROR), result.problems.map { p -> p.ruleId to p.severity })
+        }
+    }
+}

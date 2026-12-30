@@ -194,7 +194,9 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         // And the municipal price tables of 2012 to 2019, which have ended.
         val ended = portfolio.onRequest.count { it.startsWith("ibge-sidra-") }
         assertEquals(144, ended)
-        assertEquals(567 + 270 + capitals.size + 81 + 47 + 131 + 32 + 22 + 252 + 156 + ended, portfolio.onRequest.size)
+        // And the MDIC's trade with each partner: a workbook for each flow and partner.
+        assertEquals(32, portfolio.onRequest.count { it.startsWith("mdic-comex-") })
+        assertEquals(567 + 270 + capitals.size + 81 + 47 + 131 + 32 + 22 + 252 + 156 + ended + 32, portfolio.onRequest.size)
         // As the run plans it: needs of one distribution that ask for the same addresses are asked for once.
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->

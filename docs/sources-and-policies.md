@@ -127,7 +127,7 @@ The other services, each in a file of its own in `connectors`:
 | `Ons.kt` | ONS, one CSV per year and dataset | Daily load and stored energy by subsystem; on request only, daily natural inflow energy and the weekly marginal operation cost, averaged and by load level | 2 per year: 54. On request, 50 more |
 | `WorldBank.kt` | World Bank, the Pink Sheet's monthly workbook | Commodity prices and indices | 1 |
 | `BcbRealEstate.kt` | Banco Central, Olinda | Real estate credit and its sources, monthly | 2 |
-| `ComexStat.kt` | MDIC, three workbooks | Exports and imports: total, by state, by economic category | 3, read from the inbox: see below |
+| `ComexStat.kt` | MDIC, three workbooks and one per flow and partner | Exports and imports: total, by state, by economic category; FOB value in US$ million with 10 countries and 6 blocs | 35, read from the inbox: see below |
 | `Anp.kt`, `AnpPrices.kt` | ANP, one CSV and two workbooks | Monthly fuel sales by state; average retail prices for Brazil and the states | 3 |
 | `AnpProduction.kt` | ANP, ten CSVs | Monthly oil, gas and gas-liquids production by state, on and off shore; gas reinjected, flared and lost, used by the producers and available; imports and exports of oil, derivatives and gas | 10 |
 | `BcbPayments.kt` | Banco Central, Olinda | Pix, TED, boleto and cheque by month; cards and withdrawals by quarter; Pix users | 3 |
@@ -149,7 +149,7 @@ Three things here are not as the engine would have them, and each is deliberate:
   run may make 500 requests in all and the nightly one already plans 424 first requests. These are the states' accounts and
   fiscal reports from SICONFI (one request per state and year), the SGS series of credit by state and by
   modality (one request per series), the ONS's inflow energy and marginal cost (a file per year), the capitals' accounts and reports likewise, the social security yearbooks (published once a year), the SENATRAN's
-  fleet (a workbook per month), SIDRA's municipal price tables of 2012 to 2019 (1419 and 1100, which have ended) and the ANP's available gas (held back until its meaning is known). Ingest them by
+  fleet (a workbook per month), the MDIC's trade by partner (a workbook per flow and partner), SIDRA's municipal price tables of 2012 to 2019 (1419 and 1100, which have ended) and the ANP's available gas (held back until its meaning is known). Ingest them by
   naming their series, and for SICONFI a span of years at a time:
   `ops/observatorio.sh ingest <series ids> --from 2020-01-01 --to 2025-12-31`. Nothing refreshes them otherwise.
   `SiconfiDcaServiceTest` fails if a run that names nothing would plan more than 430 first requests, counted as
@@ -158,6 +158,10 @@ Three things here are not as the engine would have them, and each is deliberate:
   its certificate without the intermediate one, which the JDK does not go and fetch. Certificate checks are
   never turned off. The script downloads with `curl`, which does verify, puts the files in the inbox and
   records who acquired them; `ingest` then reads them as `file:` addresses. It is not part of the nightly run.
+- **The MDIC's trade by partner is stated, never summed.** The workbooks of the consolidated series give FOB
+  value in US$ million, and no weight. Ten countries and six blocs are read; a bloc's figure is the MDIC's, under
+  whatever membership it applies. `acquire-comex.sh` prints the command that ingests them. Mercosur and ASEAN are
+  linked on the page but their four addresses answered with a script of the site on 2026-12-30.
 - **The Selic target lists days to come.** `SgsService` asks 90 days past the window for a series marked
   `scheduled`, records a day after the retrieval day as `SCHEDULED`, and claims nothing beyond the last day
   listed. The last 60 days are read again each night, so a scheduled day becomes `OBSERVED` once it has come.
