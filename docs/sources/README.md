@@ -13,18 +13,63 @@ kept as written, so "I" is that session. Its published page no longer exists: th
 
 ## Implementation status as of 2026-12-30
 
-The research narrative below is kept as written. This section records what has actually been built and ingested
-since, and supersedes the states below where they differ. Full detail in [HANDOFF.md](../../HANDOFF.md).
+The research narrative below is kept as written. This section records what has been built and ingested since, and
+supersedes the states below where they differ. The same status is in `queue.json`, in each package's
+`implemented` field. Services, addresses and rules are in
+[sources-and-policies.md](../sources-and-policies.md); the state of the machine is in [HANDOFF.md](../../HANDOFF.md).
 
-**Done (ingested into the `observatorio` database, verified live on 2026-12-30):**
-- **Engine:** SGS monthly-period support — the first of the "four extensions" below. Monthly SGS series are now
-  stored as whole months. (Still open: SGS 432 future days as `SCHEDULED`; SIDRA classifications, regions, quarters.)
-- **Package 01 (BCB SGS):** `11` effective Selic, `1` BRL/USD, and six monthly series — household debt `29037`
-  and `29034`, credit `20539`/`20622`/`20714`, government debt `13762` (DBGG) and `4513` (DLSP).
-- **Package 02 (IBGE SIDRA national):** table 1737 variables `2265` (12-month), `63` (monthly), `69` (year-to-date).
+The statuses, in order: Discovered, Distribution verified, Raw artifacts preserved, Connector implemented,
+Historical data ingested, Integration verified, Partial coverage, Blocked. "Integration verified" means ingested,
+sampled values equal to an independent reading of the publisher's file, a second run that changes nothing, and
+evidence reachable through the graph. It does not mean every series of the publisher is held.
 
-**Verified live but not implemented:** SGS `13982` reserves (daily; start date to pin), SGS `432` Selic target
-(needs the `SCHEDULED` stage). **Still needs a new reader:** government revenue/expenditure (Treasury RTN, XLSX).
+| Package | Status | What is held, and what is not |
+|---|---|---|
+| 06 Mapa de Empresas | Partial coverage | Workbooks May–Oct 2026 read by state (opened, closed, active, opening time; no national row in the source). Six workbooks also kept raw. Bulletins NOT preserved: the site answered with a script challenge; 20 challenge pages sit in the bulletins archive. History before May 2026 exists only in the bulletins. |
+| 01 BCB SGS | Integration verified | 332 series: rates incl. the Selic target with scheduled days, money, credit (totals, modality, state), delinquency, spreads, fiscal by level, external, reserves, IBC-Br, IBCR, core inflation, IC-Br, formal-job stocks republished from Novo CAGED. Credit by state and by modality are ingested on request. |
+| 02 IBGE SIDRA, national | Integration verified | National tables for prices (IPCA, IPCA-15, INPC, IPP), activity (PIM, PMC, PMS), labour (true-quarter PNAD tables), quarterly and annual national accounts. Moving-quarter tables not read (owner decision). |
+| 19 SINAPI and housing prices | Partial coverage | SINAPI national and by state from SIDRA; BCB collateral value index (IVG-R) from SGS. FipeZAP not touched (permission pending). |
+| 22 Regional accounts, labour and activity | Partial coverage | By state: GDP and value added by sector (5938), PNAD quarterly labour, retail, services, industry. Municipal tables not read. |
+| 23 BCB regional activity (IBCR) | Integration verified | IBCR for 13 states and 5 regions, adjusted and unadjusted. |
+| 16 IBGE CEMPRE | Partial coverage | Table 9509 only. |
+| 50 Census and population | Partial coverage | Population estimates (6579) and Census 2022 totals (9514), Brazil and states. |
+| 43 IBGE crops and livestock (PAM, PPM) | Discovered | Not started: SIDRA writes a true zero as "-", which the reader records as missing. Decide that first. |
+| 03 Treasury: RTN | Integration verified | Tables 1.1–1.6 monthly and 2.1-A yearly from the bulletin workbook (223 series). 86 past editions kept raw, unread: reading them as vintages needs the VERSION_AVAILABILITY claim. |
+| 08 Federal public debt | Integration verified | Stock by security (annex 2.1) and the debt report annexes: composition by index, holders, maturities, average term and life, cost. |
+| 04 Receita Federal: collection | Integration verified | National collection by tax from 1994, the monthly report table, and collection by state for 25 taxes from 2000 (the state file has format faults in 2001–2002, whose ambiguous cells are not read, and a doubtful September 2024). |
+| 09 BCB Focus | Blocked | Not ingested: the period convention for expectations is an owner decision. |
+| 20 BCB real estate market | Partial coverage | 39 monthly series from Olinda. Series in money amounts left out: no documented unit. |
+| 14 SICONFI | Partial coverage | States only: yearly accounts (DCA, 2013–2025) and year-end fiscal report figures (RGF, 2015–2025). Ingested on request. Municipalities, the Union, RREO not read. |
+| 11 ONS | Integration verified | Daily load and stored energy by subsystem from 2000. On request: daily natural inflow energy and the weekly marginal cost (average and by load level). |
+| 12 Comex Stat | Integration verified | Totals, by state and by economic category from 1989/1997. Acquired by ops/acquire-comex.sh, not by the nightly run: the host omits its intermediate certificate. |
+| 17 FipeZAP | Blocked | Permission pending. Nothing fetched. |
+| 35 ANP fuel sales | Integration verified | Monthly sales of 8 fuels by state from 1990. |
+| 36 ANP fuel prices | Integration verified | Monthly average retail prices, Brazil and states, from 2013. The publisher states GNV for August 2014 twice in six states; those months hold no value. |
+| 34 EPE electricity consumption | Integration verified | Consumption by class, region, subsystem, state and market (captive and free, also by state); consumers by region. |
+| 46 World Bank Pink Sheet | Integration verified | 87 monthly series from 1960. |
+| 49 MDS CadÚnico and Bolsa Família | Integration verified | Bolsa Família and Cadastro Único, Brazil and states, through the VIS DATA tool (not a documented API; owner to accept). |
+| 32 Portal da Transparência | Discovered | Not started: the API needs a registered key. |
+| 05 Gross tax burden (CTB) | Integration verified | Yearly, by level of government, 2010–2025. |
+| 10 Novo CAGED | Blocked | The tables workbook is 45 MB on Google Drive, whose robots.txt disallows fetching. Formal-job stocks come from SGS instead (package 01). |
+| 24 Fundação SEADE | Integration verified | São Paulo monthly and quarterly GDP. No licence declared. |
+| 40 ANAC | Connector implemented | Not merged (branch pending/anac-sums): every figure would be our own sum of airline rows. Owner decision. |
+| 37 ANEEL | Partial coverage | Installed capacity by state and by source, and the tariff flag charge. Tariffs and SAMP too large as CSV. |
+| 27 BCB Pix | Integration verified | Monthly Pix count and value, and registered users. |
+| 28 BCB payment statistics | Partial coverage | TED, boleto, cheque monthly; cards and withdrawals quarterly. |
+| 47 FRED / ALFRED | Blocked | Permission pending. Nothing fetched. |
+| 18 FGV IVAR | Blocked | Permission pending. Nothing fetched. |
+| 07 Serasa Experian | Blocked | Permission pending. Nothing fetched. |
+| 21 São Paulo ITBI | Blocked | Scripted requests are refused (403). Not worked around. |
+| 39 ANTAQ | Blocked | The documented download host does not resolve; other addresses refuse. |
+| 41 SENATRAN fleet | Partial coverage | Fleet by type, Brazil and states, for the 51 months published as .xlsx (2014, scattered months to 2023, Feb 2024–Oct 2026). Other months are .xls or .rar: not read. Ingested on request. |
+| 42 CONAB | Integration verified | Area, yield and production of ten crops and the grain total by crop year 1976/77–2026/27, Brazil, regions and states. The files are XLSX named .xls. Crop year stored under its second year (our reading of the bulletins; CONAB does not state it in one sentence). |
+| 38 ANTT | Blocked | Connection reset for every client tried. |
+| 15 CNJ DataJud | Blocked | Permission pending. Nothing fetched. |
+
+Packages not listed are as the research below left them. Of the engine extensions asked for below, done: monthly
+SGS periods, scheduled days (SGS 432), SIDRA classifications, territories, quarters and years, a spreadsheet
+reader, ZIP members, a raw-capture command, pages followed to files, and series ingested only on request. Not
+done: moving quarters, past editions as vintages, a bimonthly frequency (the states' RREO waits for it).
 
 Checked against the live sources on 29 December 2026, using small samples. Nothing was ingested and I did not change the repository. The SGS and SIDRA connectors were committed during this work (27ec7ad). As written they read only daily SGS series and national, monthly SIDRA tables, so three packages can start now, and only in part.
 

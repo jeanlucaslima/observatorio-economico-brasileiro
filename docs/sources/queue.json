@@ -333,7 +333,7 @@
     "implemented": {
       "status": "Integration verified",
       "asOf": "2026-12-30",
-      "note": "National collection by tax from 1994, the monthly report table, and collection by state from 2000 (the state file has format faults in 2001–2002 and a doubtful September 2024)."
+      "note": "National collection by tax from 1994, the monthly report table, and collection by state for 25 taxes from 2000 (the state file has format faults in 2001–2002, whose ambiguous cells are not read, and a doubtful September 2024)."
     }
   },
   {
@@ -445,7 +445,7 @@
     "implemented": {
       "status": "Integration verified",
       "asOf": "2026-12-30",
-      "note": "Daily load and stored energy by subsystem from 2000. Natural inflow energy and weekly marginal cost configured on request."
+      "note": "Daily load and stored energy by subsystem from 2000. On request: daily natural inflow energy and the weekly marginal cost (average and by load level)."
     }
   },
   {
@@ -587,7 +587,7 @@
     "implemented": {
       "status": "Integration verified",
       "asOf": "2026-12-30",
-      "note": "Consumption by class, region, subsystem, state and market; consumers by region."
+      "note": "Consumption by class, region, subsystem, state and market (captive and free, also by state); consumers by region."
     }
   },
   {
@@ -892,7 +892,12 @@
     "browser": "None",
     "difficulty": "Low",
     "deps": "Your API key; credential support; terms review",
-    "checks": "Vintage dates can prove VERSION_AVAILABILITY"
+    "checks": "Vintage dates can prove VERSION_AVAILABILITY",
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "Permission pending. Nothing fetched."
+    }
   },
   {
     "position": 33,
@@ -938,7 +943,12 @@
     "browser": "Yes: check the free-series area and its terms",
     "difficulty": "Medium",
     "deps": "Permission; TLS",
-    "checks": "Contract rents, not asking rents"
+    "checks": "Contract rents, not asking rents",
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "Permission pending. Nothing fetched."
+    }
   },
   {
     "position": 35,
@@ -961,7 +971,12 @@
     "browser": "Yes: look for official series files and terms",
     "difficulty": "High",
     "deps": "Permission",
-    "checks": "Filings are not declarations. Nothing transcribed from charts"
+    "checks": "Filings are not declarations. Nothing transcribed from charts",
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "Permission pending. Nothing fetched."
+    }
   },
   {
     "position": 36,
@@ -984,7 +999,12 @@
     "browser": "Yes: a person downloads the file and registers it as a file: artifact",
     "difficulty": "High",
     "deps": "Event-to-series aggregation rule",
-    "checks": "Transaction, declaration and payment dates kept apart. Publish aggregates only, not addresses"
+    "checks": "Transaction, declaration and payment dates kept apart. Publish aggregates only, not addresses",
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "Scripted requests are refused (403). Not worked around."
+    }
   },
   {
     "position": 37,
@@ -1053,7 +1073,12 @@
     "browser": "Yes: find the new download address",
     "difficulty": "Medium",
     "deps": "Address",
-    "checks": "Tonnes and containers kept apart"
+    "checks": "Tonnes and containers kept apart",
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "The documented download host does not resolve; other addresses refuse."
+    }
   },
   {
     "position": 40,
@@ -1076,7 +1101,12 @@
     "browser": "None",
     "difficulty": "Medium",
     "deps": "Spreadsheet reader. Name-to-code mapping",
-    "checks": "Fleet counts registrations, not vehicles in use"
+    "checks": "Fleet counts registrations, not vehicles in use",
+    "implemented": {
+      "status": "Partial coverage",
+      "asOf": "2026-12-30",
+      "note": "Fleet by type, Brazil and states, for the 51 months published as .xlsx (2014, scattered months to 2023, Feb 2024–Oct 2026). Other months are .xls or .rar: not read. Ingested on request."
+    }
   },
   {
     "position": 41,
@@ -1099,7 +1129,12 @@
     "browser": "None",
     "difficulty": "High",
     "deps": ".xls reader",
-    "checks": "Area times yield equals output"
+    "checks": "Area times yield equals output",
+    "implemented": {
+      "status": "Integration verified",
+      "asOf": "2026-12-30",
+      "note": "Area, yield and production of ten crops and the grain total by crop year 1976/77–2026/27, Brazil, regions and states. The files are XLSX named .xls. Crop year stored under its second year (our reading of the bulletins; CONAB does not state it in one sentence)."
+    }
   },
   {
     "position": 42,
@@ -1283,7 +1318,12 @@
     "browser": "One look in an ordinary browser",
     "difficulty": "Medium",
     "deps": "Access",
-    "checks": "None until reachable"
+    "checks": "None until reachable",
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "Connection reset for every client tried."
+    }
   },
   {
     "position": 50,
@@ -1306,6 +1346,11 @@
     "browser": "None",
     "difficulty": "High",
     "deps": "Your decision on the terms. Credential support",
-    "checks": "Proceedings, companies and declarations are three different counts"
+    "checks": "Proceedings, companies and declarations are three different counts",
+    "implemented": {
+      "status": "Blocked",
+      "asOf": "2026-12-30",
+      "note": "Permission pending. Nothing fetched."
+    }
   }
 ]
