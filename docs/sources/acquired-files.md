@@ -1,0 +1,136 @@
+# Files acquired on 2026-12-30, and what a connector needs to know
+
+These files are kept through `capture` and read by nobody yet: no observation comes from them. The files themselves
+are not in Git. Each has its SHA-256, page, address, time, filters, kind and licence in its `Acquisition`.
+The staging copies and manifests are in `data/acquired/` on the owner's machine.
+
+## What was registered
+
+| Distribution | Files | Kind | Licence, and where it is stated |
+|---|---|---|---|
+| `mte-novo-caged-tables` | 9 workbooks, editions Aug–Oct and Dec 2023, Jan–May 2024 (the last two as .zip) | Data | CC BY-ND 3.0, footer of gov.br |
+| `confaz-state-taxes-by-sector` | 1 `.xls`, 1997–2023 | Data | None on its own page. The dados.gov.br entry of the bulletin says CC BY, but links only the CNAE file |
+| `confaz-state-taxes-by-cnae` | 2 workbooks, from 2024: the page's (June 2026) and dados.gov.br's (September 2026) | Data | CC BY, dados.gov.br entry |
+| `bcb-ifdata-files` | 13 JSON: two lists of reports, and 11 files of quarter 2026-09 | Data | ODbL, BCB's open data catalogue |
+| `bcb-ifdata-page-exports` | 1 CSV | Research sample: built by the page in the browser, never sent by BCB | ODbL, as above |
+| `memp-mapa-de-empresas-bulletins` | 20 PDFs, every four-month edition from 2020-1 to 2026-2 | Data, as a publication | CC BY-ND 3.0, footer of gov.br |
+| `memp-mapa-de-empresas-panel` | 5 workbooks: openings Apr 2020, Apr 2026 and 2010; closures 2018; opening time 2019 | Data, generated on request with our filters | CC BY-ND 3.0, footer of gov.br |
+| `memp-mapa-de-empresas-documentation` | 1 PDF manual | Documentation | CC BY-ND 3.0, footer of gov.br |
+
+**CC BY-ND allows no derived works.** Whether series read from these files may be republished is the owner's decision.
+
+Not registered: the panel's openings of 1994–2000 (33,907,037 bytes, over the 32 MiB limit, and incomplete: see below).
+
+**Unsuccessful responses.** The bulletins archive also holds 20 HTML pages, a script challenge the site gave the
+engine on an earlier night. The tables are append-only, so they stay. Tell them apart by `content_type = 'text/html'`,
+or by the hashes at the end of this page. The PDFs came later from the same addresses.
+
+## Novo CAGED
+
+- **Path.** Read the month pages under `…/estatisticas-trabalho/novo-caged/` on gov.br (list: `…/novo-caged/meses-anteriores`)
+  and take the workbook's link from each. A plain client works. File names are irregular: do not build them.
+- **Missing editions are not missing months.** Every edition restates the monthly series from January 2020.
+
+| | State |
+|---|---|
+| Observation months held | January 2020 to May 2024, with no gap (the May 2024 edition has all 53) |
+| Observation months not held | June 2024 onwards. The later workbooks are only on Google Drive, which is not fetched |
+| Editions missing | Before August 2023 (January 2022 to April 2023 have pages, and the two links tried were dead; May to July 2023 are not listed); November 2023 (its page links October's file); June 2024 (dead link); July 2024 on (Drive) |
+| What a missing edition loses | That vintage of the adjusted figures and wages, and its own month's Tables 1 to 4. Unadjusted flows never changed between the editions held |
+| What would close the gap | Any one later edition should restate the whole series (inference from the nine held) |
+
+- **Revisions.** Table 5 (unadjusted): flows fixed; stocks rebased for all 48 months in the January 2024 edition.
+  Table 5.1 (adjusted) and Table 9 (real wages, deflated by INPC) change for nearly every month in every edition.
+- **Reader traps.** 15 sheets. Tables 1–4 cover only the edition's month, twelve months and the year to date.
+  Table 9 of August 2023 labels the months of 2023 as "/2022". Tables 7.1 and 9 use date serials in places; 8.1 uses "Mar/2024".
+  January 2020 has four columns, later months five. Tables 8.x end with accumulated blocks. Negative municipal stocks are
+  shown as zero but counted in the totals. December 2022 stock is the 2023 reference stock.
+- The files are 28 to 31 MB, just under the limit.
+
+## CONFAZ, Boletim de Arrecadação dos Tributos Estaduais
+
+- **Path.** `https://www.confaz.fazenda.gov.br/boletim-arrecadacao/setor-economico` and `…/boletim-arrecadacao/cnae`
+  link the workbooks. A plain client works. The names carry the extraction date: read them from the page.
+  The Power BI panel and the old query form are not needed.
+- **By sector, 1997–2023:** 324 months × 27 states = 8,748 rows. Old binary `.xls`: needs a reader we do not have.
+- **By CNAE division, from 2024:** `.xlsx`. The page's edition reaches June 2026; the dados.gov.br one is newer (extracted
+  3 September 2026) and says data to July 2026, with states pending, though it has rows to September.
+- **Do not join the two.** The classification changed with the agreement that defines it (Convênio ICMS 98/96, then 205/2023).
+- In the CNAE file row 1 holds column totals, not a header. A row for a month does not mean the state has reported it.
+  States may correct any month at any time.
+
+## BCB IF.data
+
+- **Path.** Not Olinda, but the files the query page itself reads, under `https://www3.bcb.gov.br/ifdata/rest/`:
+  `relatorios2025a2030` (2025-03 to 2026-09) and `relatorios2000a2024` (2000-03 to 2024-12, 100 quarters) list each quarter's files;
+  `arquivos?nomeArquivo=<path>` returns one. **Take the path from the list**: `ifdata_2025_2030//202609/…` now, `ifdata/200003/…` before 2025.
+  A wrong path answers success with the text "Erro interno - Internal error", so check that the body is JSON.
+- **The totals on the page are calculated by the page.** Its code starts each cell at zero and adds the institution rows.
+  Recomputing all 180 totals of the sample (18 groups × 10 columns) from its 1,388 institutions gave no difference.
+  For the eight summable columns traced to the files, no entity carries a system-wide value. A total stored by us would be our own sum (the
+  open decision on derived sums), though BCB does mark which columns may be added.
+- **Files of a quarter.** `cadastro…_1009/1005/1006`: institutions (prudential, financial, individual). `dados…_1..5`: values.
+  `info`: columns. `filtro`: groupings. `sel`: institution types. `trel…`: report layouts, not captured for 2026-09.
+- About 2,000 entities in `dados` are in none of the three registers. Report them, do not drop them silently.
+- **Coverage varies by report:** assets, liabilities and summary from 2000-03; capital 2000-12; credit from 2012; segmentation 2017-03.
+  Accounts change in January 2025 (new Cosif). Each December the last four quarters are republished.
+- The page shows R$ thousand; the summary's values in the files are in R$. "NI" is not reported, not zero. The Basel and fixed-asset ratios have no totals.
+
+## Mapa de Empresas
+
+Three different things, not to be spliced:
+
+| | Earliest | What it is |
+|---|---|---|
+| Bulletins | First edition 2020, first four months. Its chart gives January–April totals back to 2010 | What was published at the time |
+| Panel: openings and closures by date | Filter starts in 1931 | **Today's register, sorted by date.** Not what was observed then |
+| Panel: opening time | January 2019 | Earlier months are empty |
+| Panel: active companies | None | Always today's stock, whatever dates are chosen |
+
+- **The earliest genuine observations** are therefore January 2019 for opening time and the first 2020 bulletin for the
+  rest. Older panel counts are reconstructions: the 2010 file has 4,932 EIRELI, a form created in 2011, and 1994–2000 has
+  33,030 MEI, which did not exist. Legal nature, size, MEI and status are the company's current ones.
+- **It is close to the bulletins, not equal.** April 2020: 190,342 openings and 59,736 closures in the panel; 189,878 and 58,623 in
+  the bulletin. In the periods compared, the gap was about 0.1% to 1.9%.
+- **Definitions** (the panel's manual and notes). An opening is a new CNPJ: headquarters, branches and MEI, without Inova
+  Simples. Size is self-declared. Opening time is feasibility plus registration, in hours, without MEI, the user's own time, weekends and
+  holidays. Its process changed in December 2025 (MAT), a break.
+- **Larger selections work, up to Excel's row limit, and fail silently.** One month is about 23,000 rows and a year of openings 268,000.
+  1994–2000 stopped at 1,048,565 rows with no warning: April 1995 equals the panel (47,471), April 2000 does not (32,048 against 40,692).
+  Export **one year at a time**, and check the sum against the panel's own number.
+- **Path.** A person or agent at a browser: panel page, "Exportar Dados", then the table's menu "Download as… > Data > Export".
+  Each file is generated for the session at a temporary address, so this is repeatable but not a stable download.
+- **Reader traps.** "-" is an unknown or foreign place. Month names are in Portuguese. In the opening-time file, feasibility is a number of hours
+  and the other two are text ("1 dia(s) e  7 hora(s)", truncated to the hour). They are averages by municipality without the
+  counts behind them: they cannot be averaged into states.
+
+## Deferred
+
+- **ANTAQ.** The robots.txt of `download.antaq.gov.br` and `aquarela.antaq.gov.br` disallows ClaudeBot, anthropic-ai and Claude-Web.
+  No agent of ours may fetch there. A person may, or ANTAQ may give permission.
+- **ANTT.** The portal resets the connection, in a real browser too.
+
+## Hashes of the 20 challenge pages
+
+```
+193eb59a5cadc3d840b66ac63431fd2e9ea1e6f699a2309e9f2c4f86710d879d
+1ebc360234d70303efa19854b9d272160a6a7dc80337c8ef4a266f5484fa1303
+27517dcdcddc8bcd153f659fa5054491bd782ad355f1cc4510e1d6a15a5d95f8
+29e2e1b1ce1aedb7486c40111deb66d0968a8463c402279c1ec97966cc890f62
+37df44c5e567351c03fa15b30ac003cdcb056e60cf5b1f91c47d294b6afd2977
+3f635d3af284e0016f8e91c767ba04ec62e4ecd73c78e343fa47abf31523445b
+5103d2dd1999ab45539a0e02d3afde7cddb7c78a6c2dbca72237805627df735d
+787f357a7e47d5297b5a5ce2deac406c804369a304bc4d683d3fcca8cd06667d
+8a66da7d863803b756853334eebdb4ca1a245a0c22b7fe7e38c779fcd97fe3ef
+8bca7c6ec0b79aebd4c230e48dcb328097b8c8171c44a6432d4af971fe6e226e
+995196bebd71d43f913f244807ec6906f36f912950d481c0a0696d124b00a28d
+9f653d5a77b2f7d328fb4bebcd13cc2512e6b1328b20b949a08f5436ad19fe47
+c2980465744d70cf2c2ea76626c855ef2af7e193f1e3464a8c64fe2f23d38264
+c4c8f046460736499395fc174fae762f12a166f5d15623827d724b2184941185
+c4cda5c75447701ede729b2ffb986f420d5ac11864c61af2efb080caa4d64b43
+cfd5aa04a8857d76d1a21ae24778a78c12afd411d37c2ce08987814cc2007f2b
+d5cfc7563c183e82ac491322ce039ac9c737a21dce94c57656bdd33a469ca280
+dd4ae6520a29b85bfe1c6aa8f95e81e161bdd24221dab081d7a1be2be7fae796
+f12c30fe136a3654b8862cd652106700de20eb97db11ac42207fbdcea5e96b1f
+f51809dbdd3920c049afc1b0b09ca6a6a3fe3a7648d4ecb7b638844fa0773e43
+```

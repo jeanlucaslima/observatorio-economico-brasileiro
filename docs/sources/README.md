@@ -25,7 +25,7 @@ evidence reachable through the graph. It does not mean every series of the publi
 
 | Package | Status | What is held, and what is not |
 |---|---|---|
-| 06 Mapa de Empresas | Partial coverage | Workbooks May–Oct 2026 read by state (opened, closed, active, opening time; no national row in the source). Six workbooks also kept raw. Bulletins NOT preserved: the site answered with a script challenge; 20 challenge pages sit in the bulletins archive. History before May 2026 exists only in the bulletins. |
+| 06 Mapa de Empresas | Partial coverage | Workbooks May–Oct 2026 read by state (opened, closed, active, opening time; no national row in the source). Six workbooks also kept raw. All 20 bulletins (2020 to August 2026) now kept as PDFs, not read; 20 challenge pages from an earlier run remain beside them. The panel exports openings and closures by date (today's register, not past observations) and opening time from January 2019; the active stock has no history. Five sample exports kept. See [acquired files](acquired-files.md). |
 | 01 BCB SGS | Integration verified | 715 series (rounds four to seven add credit by sector, borrower size and lender control, cost of credit, terms, payroll loans, new credit granted by modality, six more currencies, exchange flows, external debt, capital ratios, the public sector's borrowing and net debt by level of government, the balance of payments by component; 498 of them on request): rates incl. the Selic target with scheduled days, money, credit (totals, modality, state), delinquency, spreads, fiscal by level, external, reserves, IBC-Br, IBCR, core inflation, IC-Br, formal-job stocks republished from Novo CAGED. Credit by state and by modality are ingested on request. |
 | 02 IBGE SIDRA, national | Integration verified | National tables for prices (IPCA, IPCA-15, INPC, IPP), activity (PIM, PMC, PMS), labour (true-quarter PNAD tables), quarterly and annual national accounts, annual surveys of industry, trade, services and construction, quarterly livestock surveys. Moving-quarter tables not read (owner decision). |
 | 19 SINAPI and housing prices | Partial coverage | SINAPI national and by state from SIDRA; BCB collateral value index (IVG-R) from SGS. FipeZAP not touched (permission pending). |
@@ -50,7 +50,7 @@ evidence reachable through the graph. It does not mean every series of the publi
 | 49 MDS CadÚnico and Bolsa Família | Integration verified | Bolsa Família and Cadastro Único, Brazil and states, through the VIS DATA tool (not a documented API; owner to accept). |
 | 32 Portal da Transparência | Discovered | Not started: the API needs a registered key. |
 | 05 Gross tax burden (CTB) | Integration verified | Yearly, by level of government, 2010–2025. |
-| 10 Novo CAGED | Blocked | The tables workbook is 45 MB on Google Drive, whose robots.txt disallows fetching. Formal-job stocks come from SGS instead (package 01). |
+| 10 Novo CAGED | Raw artifacts preserved | Nine workbooks kept, not read. Deterministic path: the month pages on gov.br link them, for a plain client. Months January 2020 to May 2024 are complete, though editions are missing. From July 2024 the workbook is only on Google Drive (robots.txt disallows fetching). Licence CC BY-ND 3.0. Formal-job stocks come from SGS (package 01). See [acquired files](acquired-files.md). |
 | 24 Fundação SEADE | Integration verified | São Paulo monthly and quarterly GDP. No licence declared. |
 | 40 ANAC | Connector implemented | Not merged (branch pending/anac-sums): every figure would be our own sum of airline rows. Owner decision. |
 | 37 ANEEL | Partial coverage | Installed capacity by state and by source, and the tariff flag charge. Tariffs and SAMP too large as CSV. |
@@ -60,14 +60,14 @@ evidence reachable through the graph. It does not mean every series of the publi
 | 18 FGV IVAR | Blocked | Permission pending. Nothing fetched. |
 | 07 Serasa Experian | Blocked | Permission pending. Nothing fetched. |
 | 21 São Paulo ITBI | Blocked | Scripted requests are refused (403). Not worked around. |
-| 25 CONFAZ state taxes | Blocked | The bulletin is a Power BI panel; its dados.gov.br entry answers 401 without a token. An old query form on CONFAZ's site (HTML, R$ thousand, December 1996 to April 2019, unreported states written as zero) was sampled but not built on: owner decision. |
-| 30 BCB IF.data | Blocked | Olinda's data functions answered HTTP 500 on every request shape tried on 2026-12-30. The service states institution rows only; system or segment totals would be our own sums (owner decision). |
-| 39 ANTAQ | Blocked | The documented download host does not resolve; other addresses refuse. |
+| 25 CONFAZ state taxes | Raw artifacts preserved | Three workbooks kept, not read. Deterministic path: CONFAZ's pages boletim-arrecadacao/setor-economico (.xls, 1997–2023) and boletim-arrecadacao/cnae (.xlsx, from 2024) link them, for a plain client. Two classifications, not one series. The .xls needs a new reader. Licence CC BY by the dados.gov.br entry. See [acquired files](acquired-files.md). |
+| 30 BCB IF.data | Raw artifacts preserved | Deterministic path: the JSON files the query page reads (www3.bcb.gov.br/ifdata/rest), quarters 2000-03 to 2026-09, for a plain client. Olinda's data functions still answered HTTP 500 when last tried. The data files of 2026-09 are kept, not read. The totals on the page are calculated by the page, not stated by BCB: ours would be our own sums (owner decision). ODbL. See [acquired files](acquired-files.md). |
+| 39 ANTAQ | Blocked | Deferred. The robots.txt of its download hosts disallows our agents by name, so nothing is fetched. A person, or permission from ANTAQ, is needed. |
 | 41 SENATRAN fleet | Partial coverage | Fleet by type, Brazil and states, for the 51 months published as .xlsx (2014, scattered months to 2023, Feb 2024–Oct 2026). Other months are .xls or .rar: not read. Ingested on request. |
 | 42 CONAB | Integration verified | Area, yield and production of ten crops and the grain total by crop year 1976/77–2026/27, Brazil, regions and states. The files are XLSX named .xls. Crop year stored under its second year (our reading of the bulletins; CONAB does not state it in one sentence). |
 | 13 BCB SCR.data | Blocked | Only cross-classified rows (month × state × sector × size × modality…), no stated totals: series would be our own sums (owner decision). Yearly files of version 2 are 57 to 180 MB, over the 32 MiB limit, so they were not preserved either. Stated credit totals come from SGS. |
 | 48 Ipeadata | Partial coverage | 45 national series that Ipea itself computes (fixed capital formation indicator, apparent consumption, inflation by income bracket, real minimum wage, Gini and poverty, capital stock, monthly labour estimates). Series Ipeadata republishes from others are left to their producers. |
-| 38 ANTT | Blocked | Connection reset for every client tried. |
+| 38 ANTT | Blocked | Deferred. Connection reset for every client tried, a real browser included. |
 | 15 CNJ DataJud | Blocked | Permission pending. Nothing fetched. |
 
 Sources added that the inventory did not list: BNDES disbursements (`Bndes.kt`), the Treasury's general

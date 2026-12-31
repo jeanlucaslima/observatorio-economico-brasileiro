@@ -24,7 +24,7 @@
     "implemented": {
       "status": "Partial coverage",
       "asOf": "2026-12-30",
-      "note": "Workbooks May–Oct 2026 read by state (opened, closed, active, opening time; no national row in the source). Six workbooks also kept raw. Bulletins NOT preserved: the site answered with a script challenge; 20 challenge pages sit in the bulletins archive. History before May 2026 exists only in the bulletins."
+      "note": "Workbooks May–Oct 2026 read by state (opened, closed, active, opening time; no national row in the source). Six workbooks also kept raw. All 20 bulletins (2020 to August 2026) now kept as PDFs, not read; 20 challenge pages from an earlier run remain beside them. The panel exports openings and closures by date (today's register, not past observations) and opening time from January 2019; the active stock has no history. Five sample exports kept. See acquired-files.md."
     }
   },
   {
@@ -726,9 +726,9 @@
     "deps": "FTP and 7z are unsupported. File exceeds the 32 MiB cap",
     "checks": "Net equals admissions less dismissals. Adjusted and unadjusted kept apart",
     "implemented": {
-      "status": "Blocked",
+      "status": "Raw artifacts preserved",
       "asOf": "2026-12-30",
-      "note": "The tables workbook is 45 MB on Google Drive, whose robots.txt disallows fetching. Formal-job stocks come from SGS instead (package 01)."
+      "note": "Nine workbooks kept, not read. Deterministic path: the month pages on gov.br link them, for a plain client. Months January 2020 to May 2024 are complete, though editions are missing. From July 2024 the workbook is only on Google Drive (robots.txt disallows fetching). Licence CC BY-ND 3.0. Formal-job stocks come from SGS (package 01). See acquired-files.md."
     }
   },
   {
@@ -1029,9 +1029,9 @@
     "deps": "14 as the substitute",
     "checks": "Compare with SICONFI by state and year",
     "implemented": {
-      "status": "Blocked",
+      "status": "Raw artifacts preserved",
       "asOf": "2026-12-30",
-      "note": "The bulletin is a Power BI panel; its dados.gov.br entry answers 401 without a token. An old query form on CONFAZ's site (HTML, R$ thousand, December 1996 to April 2019, unreported states written as zero) was sampled but not built on: owner decision."
+      "note": "Three workbooks kept, not read. Deterministic path: CONFAZ's pages boletim-arrecadacao/setor-economico (.xls, 1997–2023) and boletim-arrecadacao/cnae (.xlsx, from 2024) link them, for a plain client. Two classifications, not one series. The .xls needs a new reader. Licence CC BY by the dados.gov.br entry. See acquired-files.md."
     }
   },
   {
@@ -1057,9 +1057,9 @@
     "deps": "A working request",
     "checks": "Institution type fixed in each series",
     "implemented": {
-      "status": "Blocked",
+      "status": "Raw artifacts preserved",
       "asOf": "2026-12-30",
-      "note": "Olinda's data functions answered HTTP 500 on every request shape tried on 2026-12-30. The service states institution rows only; system or segment totals would be our own sums (owner decision)."
+      "note": "Deterministic path: the JSON files the query page reads (www3.bcb.gov.br/ifdata/rest), quarters 2000-03 to 2026-09, for a plain client. Olinda's data functions still answered HTTP 500 when last tried. The data files of 2026-09 are kept, not read. The totals on the page are calculated by the page, not stated by BCB: ours would be our own sums (owner decision). ODbL. See acquired-files.md."
     }
   },
   {
@@ -1087,7 +1087,7 @@
     "implemented": {
       "status": "Blocked",
       "asOf": "2026-12-30",
-      "note": "The documented download host does not resolve; other addresses refuse."
+      "note": "Deferred. The robots.txt of its download hosts disallows our agents by name, so nothing is fetched. A person, or permission from ANTAQ, is needed."
     }
   },
   {
@@ -1342,7 +1342,7 @@
     "implemented": {
       "status": "Blocked",
       "asOf": "2026-12-30",
-      "note": "Connection reset for every client tried."
+      "note": "Deferred. Connection reset for every client tried, a real browser included."
     }
   },
   {

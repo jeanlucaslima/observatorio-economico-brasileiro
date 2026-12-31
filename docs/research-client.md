@@ -59,7 +59,8 @@ The sessions are read-only by a setting, not by a privilege: the role itself may
 - **No vintages before 2026-12-30.** That is when the first commit was made, so an earlier `asOf` finds nothing. The client says
   so instead of showing an empty chart. Retrieval dates are never shown as publication dates.
 - **Search is a scan.** It folds case and accents on every request, in about 150 ms for 14,000 series. An index
-  would need an extension or a migration. Synonyms are a short fixed list in `Search.kt`.
+  would need an extension or a migration. Synonyms, and the series to put first
+  for words like "juros", are short fixed lists in `Search.kt`.
 - **Freshness is only as good as the calendars.** It uses the rules of `report`, and answers `UNKNOWN`, with the reason, where
   they cannot tell.
 - **Cost is estimated from the text of an operation.** The time and answer limits stop what the estimate misses.
