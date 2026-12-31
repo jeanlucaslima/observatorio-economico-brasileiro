@@ -1,11 +1,41 @@
 # Handoff
 
-State as of 2026-12-29. The project is leaving the development machine for a dedicated Mac mini. This file and what
+State as of 2026-12-31. The project is leaving the development machine for a dedicated Mac mini. This file and what
 it links to are all there is to know: nothing depends on earlier conversations.
 
-> **Read the update of 31 December just below first**, then the integration update, then the research client's and the overnight campaign's. They supersede everything
+> **Read the research update just below first**, then the one on institutions, then the integration update, then the research client's and the overnight campaign's. They supersede everything
 > after them where they disagree, including the earlier update of the same day (deployment onto this machine, the
 > first twelve series).
+
+## Session update, 2026-12-31 (research): from data to answers
+
+On the local branch named at the end, not pushed and **not installed**. The operational database, its artifacts, the nightly job and the server on 8787 were not changed.
+
+- **Research copy.** Everything below was ingested into an isolated copy: its own PostgreSQL on 127.0.0.1:55432 and artifact store, under `data/research/`, restored from the backup of 30 December and migrated to V006.
+  This was also the rehearsal of the installation: the migration works on real data, and IF.data, tables 6579 and 3065 and the derived totals ingest cleanly. `source data/research/env.sh` gives the commands.
+- **New sources**, all on request, so the nightly plan is still 429 of 430:
+  - Focus: 290 series (`bcb-focus-*`), 462,042 values.
+  - State taxes from CONFAZ: 621 series (`confaz-*`), 96,406 values. New `.xls` reader (`Xls.kt`), which SENATRAN's gaps and the old social security bulletins could use too.
+  - Novo CAGED admissions, separations and balance, from Ipeadata: 6 series. Formal jobs by section and household disposable income, from SGS: 16.
+  - Checked: 36 reference values read from the publishers' answers by separate scripts all match, and IF.data's 688 values of 2026 Q3 equal the page's CSV. A second run of the Focus, SGS and Ipeadata series sampled changed nothing.
+- **Client.** Each series can be put at the prices of one month and summed over 12 months before any other calculation. Six new workspaces and two new queries.
+- **Research.** [Notes](docs/research/README.md), [goals against capabilities](docs/research/goals-and-capabilities.md), [gaps](docs/research/data-gaps.md), and `research/brazil.py`, which recalculates every table.
+  The report itself is in `data/reports/`, outside the repository, because the repository is public and the terms of IBGE, MDIC, ANP, EPE and SICONFI are not confirmed.
+
+**Traps found**
+- Arrears before and after January 2025 do not compare: new accounting rules. Nothing in the graph says so.
+- Every amount of CONFAZ's `.xls` is one column left of its heading. Some states' months are copies of another month, or lack whole sectors (Santa Catarina, December 2024 and three months of 2025).
+- `observatorio ingest` with an empty list of names runs *everything*. A script of this session did that by accident against the research copy; it was stopped after about two minutes. A flag for "all" would be safer.
+- An agent's first two Gradle runs lacked `GRADLE_USER_HOME` and wrote caches to `~/.gradle`, outside the repository. Nothing there was removed.
+
+**To install**, with the owner's permission: `fullTest` in a clean clone; back up; check that no ingestion runs; install to `~/observatorio`; migrate the `observatorio` database (V004 to V006); `doctor`; ingest by name 6579, 3065, IF.data, Focus, CONFAZ, the
+CAGED flows and the new SGS series; run `research/brazil.py` against it and compare; rebuild and restart 8787.
+
+**Most valuable next**
+1. Decide how on-request series are refreshed (decision 1 below). Everything new here ages from today.
+2. Mark breaks in series, starting with January 2025 in the arrears.
+3. Read SCR.data: arrears by income, age and occupation would say how much of the rise is the new rule.
+4. Settle the terms of IBGE, MDIC, ANP, EPE and SICONFI, so that the report can be published.
 
 ## Session update, 2026-12-31: institutions, derived totals and large files, in code only
 

@@ -45,6 +45,8 @@
 | Bulletins and register reconstructions of the Mapa de Empresas are separate series (owner, 2026-12-30) | One is what was published, the other is today's register sorted by date |
 | Nothing read from the CAGED or Mapa files is published outside (owner, 2026-12-30) | Their terms are not settled. Keeping the files and reading facts from them is allowed |
 | The 32 MiB limit in memory stays. Larger files need streaming and a limit per source (owner, 2026-12-30) | A higher limit for all would let any source exhaust memory. [Proposal](proposals/large-artifacts.md), not built |
+| Focus: the period is the survey date, the target year is a dimension (built 2026-12-31, for the owner to confirm) | A median is a fact about the day of the survey, so what was expected at any date can be read back |
+| The report on the economy stays out of the repository (2026-12-31) | It quotes sources whose terms are not confirmed, and the repository is public |
 | Deferred: MCP, agents, `Place` | Not needed yet |
 
 ## Known limitations

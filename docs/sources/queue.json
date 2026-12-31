@@ -359,9 +359,9 @@
     "deps": "Convention: period is the survey date, target year is a dimension",
     "checks": "Never mix baseCalculo values. Smoothed (S) and raw (N) kept apart. Early rows lack respondents",
     "implemented": {
-      "status": "Blocked",
-      "asOf": "2026-12-30",
-      "note": "Not ingested: the period convention for expectations is an owner decision."
+      "status": "Integration verified",
+      "asOf": "2026-12-31",
+      "note": "290 series: medians by target year (2010 on) of IPCA, GDP, Selic, exchange rate, fiscal results and debt, external accounts, unemployment and administered prices, the standard deviation of IPCA, and IPCA over the next 12 months. The period is the survey date, the target year a dimension: the convention proposed here, for the owner to confirm. The exchange rate changed definition on 2021-01-19. On request. Not installed yet."
     }
   },
   {
@@ -726,9 +726,9 @@
     "deps": "FTP and 7z are unsupported. File exceeds the 32 MiB cap",
     "checks": "Net equals admissions less dismissals. Adjusted and unadjusted kept apart",
     "implemented": {
-      "status": "Raw artifacts preserved",
-      "asOf": "2026-12-30",
-      "note": "Nine workbooks kept, not read. Deterministic path: the month pages on gov.br link them, for a plain client. Months January 2020 to May 2024 are complete, though editions are missing. From July 2024 the workbook is only on Google Drive (robots.txt disallows fetching). Licence CC BY-ND 3.0. Formal-job stocks come from SGS (package 01). See acquired-files.md."
+      "status": "Partial coverage",
+      "asOf": "2026-12-31",
+      "note": "National admissions, separations and balance from January 2020 come from Ipeadata, with and without late declarations. The Ministry's nine workbooks are kept, not read. Months January 2020 to May 2024 are complete, though editions are missing. From July 2024 the workbook is only on Google Drive (robots.txt disallows fetching). Licence CC BY-ND 3.0; nothing of it is published outside. Formal job stocks, by sector and section, come from SGS (package 01). See acquired-files.md."
     }
   },
   {
@@ -1029,9 +1029,9 @@
     "deps": "14 as the substitute",
     "checks": "Compare with SICONFI by state and year",
     "implemented": {
-      "status": "Raw artifacts preserved",
-      "asOf": "2026-12-30",
-      "note": "Three workbooks kept, not read. Deterministic path: CONFAZ's pages boletim-arrecadacao/setor-economico (.xls, 1997–2023) and boletim-arrecadacao/cnae (.xlsx, from 2024) link them, for a plain client. Two classifications, not one series. The .xls needs a new reader. Licence CC BY by the dados.gov.br entry. See acquired-files.md."
+      "status": "Integration verified",
+      "asOf": "2026-12-31",
+      "note": "621 series by state and month in two classifications that are never one series: by sector 1997 to 2023 (.xls) and by CNAE from 2024 (.xlsx). Every amount of the .xls sits one column left of its heading; the reader proves it by the sums. Months a state did not send are zeros in the file and absent here. Santa Catarina and Bahia have months with whole sectors missing. The .xls states no licence of its own; the .xlsx is CC BY by the dados.gov.br entry. On request. Not installed yet."
     }
   },
   {
@@ -1057,9 +1057,9 @@
     "deps": "A working request",
     "checks": "Institution type fixed in each series",
     "implemented": {
-      "status": "Raw artifacts preserved",
-      "asOf": "2026-12-30",
-      "note": "Deterministic path: the JSON files the query page reads (www3.bcb.gov.br/ifdata/rest), quarters 2000-03 to 2026-09, for a plain client. Olinda's data functions still answered HTTP 500 when last tried. The data files of 2026-09 are kept, not read. The totals on the page are calculated by the page, not stated by BCB: ours would be derived observations, approved in principle, not built. Connector design in docs/proposals. ODbL. See acquired-files.md."
+      "status": "Integration verified",
+      "asOf": "2026-12-31",
+      "note": "Eight figures of 87 institutions of segments S1 to S3 from 2025 on, from the JSON files the query page reads, and 35 totals by segment calculated by us and marked as derived. All 688 values of 2026 Q3 equal the page's own CSV. Olinda's data functions still answered HTTP 500 when last tried. ODbL. On request. Not installed yet."
     }
   },
   {

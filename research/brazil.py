@@ -256,6 +256,36 @@ def expectations():
     print("\nOutcomes are today's figures: GDP has been revised since. The exchange rate is compared from 2021, when the survey came to ask the mean of December.")
 
 
+def state_taxes():
+    """ICMS in real terms. No figure for a state with a month missing, far from its neighbours, or equal to another to the cent."""
+    section("State taxes (CONFAZ)")
+    ids = [f"confaz-cnae-icms-uf{u}" for u in UFS]
+    stated = dict(zip(UFS, get(*ids)))
+    # One of two equal months is a copy, and nothing says which.
+    single = {u: l.of({p: v for p, v in l.values.items() if list(l.values.values()).count(v) == 1}, "", "") for u, l in stated.items()}
+    lines = {u: l.real(IPCA) for u, l in single.items()}
+    usable = {}
+    for u, l in lines.items():
+        values = dict(l.values)
+        for p, v in l.values.items():
+            around = sorted(l.values[q] for k in (-3, -2, -1, 1, 2, 3) if (q := add_months(p, k)) in l.values)
+            if around and not around[len(around) // 2] / 2 <= v <= around[len(around) // 2] * 2:
+                del values[p]
+        usable[u] = Line(values, 1)
+    end = date(2026, 3, 1)  # The last month nearly every state had sent
+    print("\n| State | ICMS, January to March 2026, real, % on a year earlier |\n|---|---:|")
+    rows = []
+    for u, l in usable.items():
+        now, before = ([l[add_months(end, -k - back)] for k in range(3)] for back in (0, 12))
+        rows.append((None if None in now or None in before else (sum(now) / sum(before) - 1) * 100, UFS[u], now, before))
+    whole = [r for r in rows if r[0] is not None]
+    for change, name, *_ in sorted(whole, reverse=True):
+        print(f"| {name} | {change:+.1f} |")
+    total = sum(sum(r[2]) for r in whole) / sum(sum(r[3]) for r in whole) - 1
+    print(f"| **Sum of these {len(whole)} states** | {total * 100:+.1f} |")
+    print("\nLeft out, for a month missing, implausible or copied: " + (", ".join(r[1] for r in rows if r[0] is None) or "none") + ".")
+
+
 def series_by_state(title):
     found = ask("query($t: String!) { catalog { search(text: $t, limit: 100) { series { externalCode title dataset { code } dimensions { scheme code } } } } }", {"t": title})["catalog"]["search"]["series"]
     return {d["code"]: sgs(s["externalCode"]) for s in found if s["title"].startswith(title) for d in s["dimensions"] if d["scheme"] == "ibge-uf" and s["dataset"]["code"] == "SGS"}
@@ -282,5 +312,5 @@ def states():
 
 if __name__ == "__main__":
     print(f"Tables from the graph. `recordedBy`: {RECORDED_BY}")
-    for part in (growth, households, prices, expectations, fiscal, work, activity, external, states):
+    for part in (growth, households, prices, expectations, fiscal, work, activity, external, states, state_taxes):
         part()
