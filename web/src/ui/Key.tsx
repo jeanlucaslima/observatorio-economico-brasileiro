@@ -49,8 +49,9 @@ export function Key({ dark }: { dark: boolean }) {
         ))}
       </ul>
       <p>
-        Business-day series break after seven days without a value, since weekends and holidays are not recorded
-        as missing. Irregular series are drawn as points, because nothing says what lies between them.
+        Business-day series break after seven days without a record, since weekends and holidays are not recorded
+        as missing. Their change on a year earlier starts from the last recorded day on or before the same date, at
+        most seven days back; a day without such a base breaks the line. Irregular series are drawn as points, because nothing says what lies between them.
       </p>
       <p>
         Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer noopener">TradingView</a>{' '}

@@ -169,8 +169,7 @@ function lagged(
     const j = type === 'year' ? yearEarlier(series.frequency, points, p.start) : previous(series.frequency, points, i)
     const b = j >= 0 ? points[j]! : null
     if (!b || b.value === null) {
-      return without(p, b ? `no value in ${periodLabel(b)} to compare with` : `nothing recorded for the ${
-        type === 'year' ? 'same period a year earlier' : 'previous period'}`)
+      return without(p, b ? `no value in ${periodLabel(b)} to compare with` : nothingFor(series.frequency, type, p.start))
     }
     if (kind === 'percent' && b.value <= 0) return without(p, `the value in ${periodLabel(b)} is zero`)
     return derive(p, b, calculate)
@@ -187,17 +186,41 @@ function lagged(
   }
 }
 
+function nothingFor(frequency: Frequency, type: 'previous' | 'year', start: Day): string {
+  if (type === 'previous') return 'nothing recorded for the previous period'
+  return frequency === 'BUSINESS_DAILY'
+    ? `nothing recorded in the ${BUSINESS_REACH} days up to ${dayLabel(dateYearEarlier(start))}`
+    : 'nothing recorded for the same period a year earlier'
+}
+
 function referenceRule(frequency: Frequency, type: 'previous' | 'year'): string {
   if (type === 'year') {
+    if (frequency === 'BUSINESS_DAILY') {
+      return `the last recorded day on or before the same date a year earlier, at most ${BUSINESS_REACH} days back`
+    }
     return frequency === 'WEEKLY' ? 'the week 52 weeks earlier' : 'the same calendar period one year earlier'
   }
   return frequency === 'BUSINESS_DAILY'
-    ? 'the last recorded day before it, at most 7 days back'
+    ? `the last recorded day before it, at most ${BUSINESS_REACH} days back`
     : 'the calendar period just before it'
+}
+
+/** How far a business day may lie from its base. Weekends and holidays explain no longer distance. */
+const BUSINESS_REACH = 7
+
+/** 28 February for 29 February. */
+function dateYearEarlier(day: Day): Day {
+  return addMonths(day, -12) ?? addMonths(day - 1, -12)!
 }
 
 /** Lags follow the calendar, not the position in the list, so a gap gives no value instead of a wrong one. */
 function yearEarlier(frequency: Frequency, points: readonly Point[], start: Day): number {
+  if (frequency === 'BUSINESS_DAILY') {
+    // The same date is a weekend in most years, so an exact match would leave out every fourth day or so.
+    const target = dateYearEarlier(start)
+    const i = lastStartingBy(points, target)
+    return i >= 0 && target - points[i]!.start <= BUSINESS_REACH ? i : -1
+  }
   const target = frequency === 'WEEKLY' ? start - 364 : addMonths(start, -12)
   return target === null ? -1 : indexStartingAt(points, target)
 }
@@ -206,7 +229,7 @@ function previous(frequency: Frequency, points: readonly Point[], i: number): nu
   const start = points[i]!.start
   if (frequency === 'BUSINESS_DAILY') {
     const before = points[i - 1]
-    return before && start - before.start <= 7 ? i - 1 : -1
+    return before && start - before.start <= BUSINESS_REACH ? i - 1 : -1
   }
   const months = { MONTHLY: 1, QUARTERLY: 3, YEARLY: 12 }[frequency as string]
   const target = months ? addMonths(start, -months) : start - (frequency === 'WEEKLY' ? 7 : 1)
