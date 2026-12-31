@@ -87,7 +87,7 @@ class MapaDeEmpresasServiceTest : SourceServiceContract() {
         assertTrue(part.series.all { it.dimensions.single().scheme == GeographyScheme.STATE.code })
         assertEquals("CC BY-ND 3.0", part.datasets.single().license)
         val kept = Portfolio().distributions.filter { it.datasetId == "memp-mapa-de-empresas" }.map { it.id }.toSet()
-        assertEquals(setOf("memp-mapa-de-empresas-workbooks", "memp-mapa-de-empresas-files", "memp-mapa-de-empresas-bulletins"), kept)
+        assertEquals(setOf("workbooks", "files", "bulletins", "panel", "documentation").map { "memp-mapa-de-empresas-$it" }.toSet(), kept)
     }
 
     @Test
