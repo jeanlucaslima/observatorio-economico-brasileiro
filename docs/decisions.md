@@ -41,6 +41,10 @@
 | A revision's origin is told from the bytes and the parser version | It separates our new readings from the publisher's changes, and says when neither is shown |
 | The chart has one point for every calendar day | The library spaces points evenly, whatever time lies between them |
 | Display calculations happen in the browser and are never stored | They are views, not observations |
+| Derived observations are allowed, and always distinguishable from stated ones (owner, 2026-12-30) | Sums over institutions or airlines are useful, but only with their recipe, inputs, scope and completeness. [Proposed rules](proposals/derived-observations.md), not built |
+| Bulletins and register reconstructions of the Mapa de Empresas are separate series (owner, 2026-12-30) | One is what was published, the other is today's register sorted by date |
+| Nothing read from the CAGED or Mapa files is published outside (owner, 2026-12-30) | Their terms are not settled. Keeping the files and reading facts from them is allowed |
+| The 32 MiB limit in memory stays. Larger files need streaming and a limit per source (owner, 2026-12-30) | A higher limit for all would let any source exhaust memory. [Proposal](proposals/large-artifacts.md), not built |
 | Deferred: MCP, agents, `Place` | Not needed yet |
 
 ## Known limitations

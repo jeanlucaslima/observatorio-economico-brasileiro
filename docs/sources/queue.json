@@ -24,7 +24,7 @@
     "implemented": {
       "status": "Partial coverage",
       "asOf": "2026-12-30",
-      "note": "Workbooks May–Oct 2026 read by state (opened, closed, active, opening time; no national row in the source). Six workbooks also kept raw. All 20 bulletins (2020 to August 2026) now kept as PDFs, not read; 20 challenge pages from an earlier run remain beside them. The panel exports openings and closures by date (today's register, not past observations) and opening time from January 2019; the active stock has no history. Five sample exports kept. See acquired-files.md."
+      "note": "Workbooks May–Oct 2026 read by state (opened, closed, active, opening time; no national row in the source). Six workbooks also kept raw. All 20 bulletins (2020 to August 2026) now kept as PDFs, not read; 20 challenge pages from an earlier run remain beside them. The panel exports openings and closures by date (today's register, not past observations) and opening time from January 2019; the active stock has no history, and openings less closures does not give it. Five sample exports kept. See acquired-files.md."
     }
   },
   {
@@ -1059,7 +1059,7 @@
     "implemented": {
       "status": "Raw artifacts preserved",
       "asOf": "2026-12-30",
-      "note": "Deterministic path: the JSON files the query page reads (www3.bcb.gov.br/ifdata/rest), quarters 2000-03 to 2026-09, for a plain client. Olinda's data functions still answered HTTP 500 when last tried. The data files of 2026-09 are kept, not read. The totals on the page are calculated by the page, not stated by BCB: ours would be our own sums (owner decision). ODbL. See acquired-files.md."
+      "note": "Deterministic path: the JSON files the query page reads (www3.bcb.gov.br/ifdata/rest), quarters 2000-03 to 2026-09, for a plain client. Olinda's data functions still answered HTTP 500 when last tried. The data files of 2026-09 are kept, not read. The totals on the page are calculated by the page, not stated by BCB: ours would be derived observations, approved in principle, not built. Connector design in docs/proposals. ODbL. See acquired-files.md."
     }
   },
   {

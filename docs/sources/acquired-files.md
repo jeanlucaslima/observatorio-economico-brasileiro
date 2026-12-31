@@ -114,6 +114,16 @@ Three different things, not to be spliced:
 - **Definitions** (the panel's manual and notes). An opening is a new CNPJ: headquarters, branches and MEI, without Inova
   Simples. Size is self-declared. Opening time is feasibility plus registration, in hours, without MEI, the user's own time, weekends and
   holidays. Its process changed in December 2025 (MAT), a break.
+- **The exact population.** Each unit is a CNPJ registration, so a company's branches count apart (1,004,120 of the 26,144,755 active). The panel's filter lists 17 legal
+  natures, of which 16 were read by name, and a bulletin's footnote agrees: individual entrepreneurs, limited companies, corporations, cooperatives, EIRELI, consortia, state and mixed companies, partnerships of
+  several kinds and branches of foreign companies. Associations, foundations, public bodies, investment funds, simple partnerships and law firms are not in the list.
+  Closed companies stay in the counts of openings. Over all dates (30 December 2026): 66,607,304 opened, 30,599,396 closed, 26,144,755 active. The other **9,863,153 are neither
+  active nor closed** ("Outra": presumably unfit, suspended or void; the panel does not define it).
+- **So it is not a complete historical count.** (a) Openings less closures is not the active stock, and overstates it by those 9.9 million. (b) A closure is dated when the register recorded
+  it: February 2018 has 1,449,508, mostly defaulting MEI cancelled at once. (c) A company that changed to or from a listed nature enters or leaves the whole
+  history (inference from the current attributes above). (d) Whether today's register still holds everything closed before 2020 cannot be tested from these sources. From 2020 on the
+  bulletins show no loss: counts only grew slightly.
+- **Rule:** bulletin figures and panel figures are separate series, never one. A panel series must be titled as a reconstruction from the register of its export date.
 - **Larger selections work, up to Excel's row limit, and fail silently.** One month is about 23,000 rows and a year of openings 268,000.
   1994–2000 stopped at 1,048,565 rows with no warning: April 1995 equals the panel (47,471), April 2000 does not (32,048 against 40,692).
   Export **one year at a time**, and check the sum against the panel's own number.
