@@ -1,6 +1,6 @@
 # Proposal: a connector for IF.data
 
-Design only, nothing is built. Paths, files and reader facts are in [acquired files](../sources/acquired-files.md#bcb-ifdata).
+**Built on 2026-12-31**, for eight figures of 87 institutions of segments S1 to S3 from 2025 on, with an `Institution` entity (migration V005). This is kept for its reasons. All 688 values of 2026 Q3 equal the page's CSV. Paths, files and reader facts are in [acquired files](../sources/acquired-files.md#bcb-ifdata).
 Checked on the files of 2026-09.
 
 ## Who an observation is about

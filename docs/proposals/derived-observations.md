@@ -1,6 +1,7 @@
 # Proposal: derived observations
 
-The owner approved the direction on 2026-12-30. The shape below is not approved yet, and nothing is built. It needs a migration.
+The owner approved the direction on 2026-12-30. **Built on 2026-12-31** for the totals by segment of IF.data (`observatorio-ifdata-*`, migration V006). This is kept for its reasons. What was built differs in two ways:
+a derived value is known from the day we calculated it, and one method, for segment S3, accepts missing institutions if 90% are there and names those left out.
 
 A derived observation is a value that **we** calculated from stored observations. A publisher-stated one is read from an artifact. Nobody may mistake one for the other.
 

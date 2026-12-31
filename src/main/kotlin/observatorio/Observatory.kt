@@ -55,7 +55,7 @@ class Observatory(
     suspend fun ingest(series: Set<String> = emptySet(), from: LocalDate? = null, to: LocalDate? = null, trigger: String = "manual"): Execution {
         val today = clock.instant().atZone(KNOWLEDGE_ZONE).toLocalDate()
         val known = portfolio.series.map { it.id }.toSet()
-        require(known.containsAll(series)) { "Unknown series ${series - known}. Known: $known" }
+        require(known.containsAll(series)) { "Unknown series ${series - known}" }
         val tasks = portfolio.services.flatMap { service ->
             service.datasets.flatMap { dataset ->
                 // Series that share a distribution and a window are one need, so a file or a table is asked for once.

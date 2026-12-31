@@ -9,7 +9,7 @@ it links to are all there is to know: nothing depends on earlier conversations.
 
 ## Session update, 2026-12-31 (research): from data to answers
 
-On the local branch `research-2026-12` (worktree under `.claude/worktrees/`), ahead of `main`, not pushed and **not installed**. The operational database, its artifacts, the nightly job and the server on 8787 were not changed.
+On local `main`, not pushed and **not installed**. The operational database, its artifacts, the nightly job and the server on 8787 were not changed.
 
 - **Research copy.** Everything below was ingested into an isolated copy: its own PostgreSQL on 127.0.0.1:55432 and artifact store, under `data/research/`, restored from the backup of 30 December and migrated to V006.
   This was also the rehearsal of the installation: the migration works on real data, and IF.data, tables 6579 and 3065 and the derived totals ingest cleanly. `source data/research/env.sh` gives the commands.
@@ -25,7 +25,7 @@ On the local branch `research-2026-12` (worktree under `.claude/worktrees/`), ah
 **Traps found**
 - Arrears before and after January 2025 do not compare: new accounting rules. Nothing in the graph says so.
 - Every amount of CONFAZ's `.xls` is one column left of its heading. Some states' months are copies of another month, or lack whole sectors (Santa Catarina, December 2024 and three months of 2025).
-- `observatorio ingest` with an empty list of names runs *everything*. A script of this session did that by accident against the research copy; it was stopped after about two minutes. A flag for "all" would be safer.
+- `observatorio ingest` with an empty list of names runs *everything*. A script of this session did that by accident against the research copy; it was stopped after about two minutes. `ops/series-ids.sh` now prints a name that `ingest` refuses when it finds nothing or fails. A list from anywhere else still needs checking.
 - An agent's first two Gradle runs lacked `GRADLE_USER_HOME` and wrote caches to `~/.gradle`, outside the repository. Nothing there was removed.
 
 **To install**, with the owner's permission: `fullTest` in a clean clone; back up; check that no ingestion runs; install to `~/observatorio`; migrate the `observatorio` database (V004 to V006); `doctor`; ingest by name 6579, 3065, IF.data, Focus, CONFAZ, the
@@ -51,7 +51,7 @@ On local `main`, not pushed. **Nothing below is installed or has touched the ope
 - **Tested** on the merged tree: 828 unit and PostgreSQL tests, none skipped, and 139 of the client. IF.data's reader has only met synthetic files in the shape of the real ones, and no SCR.data file has been downloaded.
 
 **Next, in this order:** `fullTest` in a clean clone; back up and verify the backup; check that no ingestion runs; install; migrate (V004, V005 and V006); `doctor`. Then ingest tables 6579 and 3065, IF.data and the totals,
-check them against the files, capture one SCR.data year (`scrdata_2012.zip`, 57 MB) and `inspect` it. Then rebuild and restart 8787. The other documents, the three proposals and `queue.json` do not describe the first three points yet.
+check them against the files, capture one SCR.data year (`scrdata_2012.zip`, 57 MB) and `inspect` it. Then rebuild and restart 8787.
 
 **Branches:** all is on `main`, except two unfinished connectors: `pending/anac-sums` and `pending/transfers-sums`. The agents' worktrees and branches were removed.
 
