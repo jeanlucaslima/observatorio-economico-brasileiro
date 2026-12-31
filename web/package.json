@@ -4,10 +4,11 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "notices": "node scripts/notices.mjs",
+    "dev": "npm run notices && vite",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "tsc --noEmit && vite build"
+    "build": "npm run notices && tsc --noEmit && vite build"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "6.0.2",

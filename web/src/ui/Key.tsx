@@ -3,7 +3,7 @@ import { drawGap, drawMarker, type Context } from '../chart/draw'
 import { DASHES, dashOf } from '../chart/geometry'
 import type { GapReason } from '../domain/gaps'
 import { GAP } from '../domain/wording'
-import notices from '../../NOTICE.txt?url&no-inline'
+import notices from '../../build/notices.txt?url&no-inline'
 
 const KINDS = [
   ['Observed', 'OBSERVED', 'UNSPECIFIED'], ['Provisional: the source expects to revise it', 'OBSERVED', 'PROVISIONAL'],
@@ -37,6 +37,11 @@ export function Key({ dark }: { dark: boolean }) {
           </li>
         ))}
       </ul>
+      <p>
+        The number beside a colour is the place in the series list. It also stands at the end of the line, because
+        colours repeat beyond eight series. Long decimals are shortened here and in the list; the table and the
+        inspector have every digit.
+      </p>
       <p>A line breaks wherever a period has no value. The foot of the pane says why:</p>
       <ul>
         {GAPS.map((reason) => (
