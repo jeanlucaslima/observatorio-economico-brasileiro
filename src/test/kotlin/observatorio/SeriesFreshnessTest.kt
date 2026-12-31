@@ -48,7 +48,7 @@ class SeriesFreshnessTest {
     fun `says what was noted when we looked, for the series or for its place`() = runBlocking {
         val id = "stn-siconfi-rgf-debt-consolidated-net-mun1400100"
         val dataset = Portfolio().series.single { it.id == id }.datasetId
-        val store = InMemoryKnowledgeStore().apply { register(Portfolio().run { CatalogEntries(sources, datasets, distributions, indicators, series = series) }) }
+        val store = InMemoryKnowledgeStore().apply { register(Portfolio().run { CatalogEntries(sources, datasets, distributions, indicators, methodologies, series) }) }
         fun finding(message: String, series: String?, year: Int) =
             Finding("rule", QualityDimension.COMPLETENESS, Severity.WARNING, dataset, message, series, LocalDate.of(year, 1, 1))
         suspend fun note(vararg findings: Finding) =

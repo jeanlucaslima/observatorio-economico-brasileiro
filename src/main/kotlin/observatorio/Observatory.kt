@@ -61,15 +61,17 @@ class Observatory(
             }
         }
         return try {
-            store.register(
-                CatalogEntries(portfolio.sources, portfolio.datasets, portfolio.distributions, portfolio.indicators, series = portfolio.series),
-            )
-            Ingestion(store, artifacts, BoundedFetcher(fetcher, limits, clock, events), clock, events).run(askedOnce(tasks), trigger, resuming = portfolio.services)
+            register()
+            Ingestion(store, artifacts, SnapshotFetcher(store, portfolio.services, BoundedFetcher(fetcher, limits, clock, events)), clock, events).run(askedOnce(tasks), trigger, resuming = portfolio.services)
         } catch (e: Exception) {
             events.record("run-aborted", mapOf("failure" to e))
             throw e
         }
     }
+
+    private suspend fun register() = store.register(
+        CatalogEntries(portfolio.sources, portfolio.datasets, portfolio.distributions, portfolio.indicators, portfolio.methodologies, portfolio.series),
+    )
 
     /**
      * Needs of one distribution whose plans ask for exactly the same addresses become one need, from the earliest start.
@@ -99,7 +101,7 @@ class Observatory(
         val distribution = requireNotNull(portfolio.distributions.find { it.id == distributionId }) {
             "Unknown distribution '$distributionId'. Known: ${portfolio.distributions.map { it.id }}"
         }
-        store.register(CatalogEntries(portfolio.sources, portfolio.datasets, portfolio.distributions, portfolio.indicators, series = portfolio.series))
+        register()
         return Capture(store, artifacts, BoundedFetcher(fetcher, limits, clock, events), clock, events).run(distribution, actor, requests)
     }
 

@@ -24,11 +24,6 @@ private val STATE_TAXES = Dataset(
     "https://dados.gov.br/dados/conjuntos-dados/boletim-de-arrecadacao-dos-tributos-estaduais", "CC BY",
 )
 
-/** The licence is the one the Banco Central's open data catalogue states for IFData. */
-private val IFDATA = Dataset(
-    "bcb-ifdata", "IFDATA", "IF.data: dados selecionados de instituições financeiras", BCB.id, "https://www3.bcb.gov.br/ifdata/", "ODbL",
-)
-
 /**
  * Files kept as they are because their publisher overwrites or replaces them, and no parser reads them yet.
  *
@@ -37,7 +32,7 @@ private val IFDATA = Dataset(
  */
 internal fun archives() = PortfolioPart(
     sources = listOf(MTE, CONFAZ),
-    datasets = listOf(CAGED, STATE_TAXES, IFDATA),
+    datasets = listOf(CAGED, STATE_TAXES),
     distributions = listOf(
         // The dataset and the service that reads the workbooks still linked are in `MapaDeEmpresas.kt`.
         Distribution("memp-mapa-de-empresas-files", MAPA.id, "Monthly workbooks linked from the open data page", MAPA.url),
@@ -59,8 +54,5 @@ internal fun archives() = PortfolioPart(
         Distribution(
             "confaz-state-taxes-by-cnae", STATE_TAXES.id, "Workbook by CNAE division, from 2024", "https://www.confaz.fazenda.gov.br/boletim-arrecadacao/cnae",
         ),
-        Distribution("bcb-ifdata-files", IFDATA.id, "The JSON files that the query page reads", "https://www3.bcb.gov.br/ifdata/rest/relatorios2025a2030"),
-        // The page builds the CSV in the browser and adds up the totals by segment itself: the Banco Central does not state them.
-        Distribution("bcb-ifdata-page-exports", IFDATA.id, "CSV files made by the query page, for checking a reader. Not data", IFDATA.url),
     ),
 )

@@ -6,6 +6,7 @@ import observatorio.knowledge.Distribution
 import observatorio.knowledge.GeographyScheme
 import observatorio.knowledge.Indicator
 import observatorio.knowledge.MeasurementUnit
+import observatorio.knowledge.Methodology
 import observatorio.knowledge.Series
 import observatorio.knowledge.Source
 import observatorio.source.SourceService
@@ -23,6 +24,7 @@ class PortfolioPart(
     val datasets: List<Dataset> = emptyList(),
     val distributions: List<Distribution> = emptyList(),
     val indicators: List<Indicator> = emptyList(),
+    val methodologies: List<Methodology> = emptyList(),
     val series: List<Series> = emptyList(),
     val services: List<SourceService> = emptyList(),
     val onRequest: Boolean = false,
@@ -46,13 +48,16 @@ class Portfolio(
         bcbSgs(sgsUrl), ibgeSidra(sidraUrl), treasury(), treasuryDebt(), treasuryDebtReport(), treasuryTaxBurden(), receitaFederal(), epe(), ons(), worldBank(),
         bcbRealEstate(), comexStat(readFrom = comexUrl), anp(), anpProduction(), mapaDeEmpresas(), archives(), siconfi(), siconfiCapitals(), siconfiUnion(), bcbPayments(), aneel(), mds(), seade(),
         conab(), senatran(), bndes(), treasuryGeneralGovernment(), previdencia(),
-        ipeadata(),
+        ipeadata(), ifData(),
+        // Last, so a run that brings new inputs also calculates from them.
+        segmentSums(),
     )
 
     val sources = parts.flatMap { it.sources }.distinct()
     val datasets = parts.flatMap { it.datasets }
     val distributions = parts.flatMap { it.distributions }
     val indicators = parts.flatMap { it.indicators }
+    val methodologies = parts.flatMap { it.methodologies }
     val series = parts.flatMap { it.series }
     val services = parts.flatMap { it.services }
 
@@ -60,7 +65,7 @@ class Portfolio(
     val onRequest = parts.flatMap { part -> if (part.onRequest) part.series.map { it.id } else part.seriesOnRequest }.toSet()
 
     init {
-        listOf(sources.map { it.id }, datasets.map { it.id }, distributions.map { it.id }, indicators.map { it.id }, series.map { it.id }).forEach { ids ->
+        listOf(sources.map { it.id }, datasets.map { it.id }, distributions.map { it.id }, indicators.map { it.id }, methodologies.map { it.id }, series.map { it.id }).forEach { ids ->
             require(ids.distinct().size == ids.size) { "Listed twice: ${ids.groupingBy { it }.eachCount().filterValues { it > 1 }.keys}" }
         }
     }

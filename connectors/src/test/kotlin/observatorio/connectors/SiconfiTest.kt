@@ -206,7 +206,9 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(45, portfolio.onRequest.count { it.startsWith("ipea-") })
         // And the Banco Central's intrabank operations (10) and Pix fraud statistics (21).
         assertEquals(31, portfolio.onRequest.count { it.startsWith("bcb-p") })
-        assertEquals(567 + 270 + capitals.size + union.size + 81 + 47 + 131 + 103 + 73 + 63 + 32 + 22 + 252 + 156 + sidra + 32 + 45 + 31, portfolio.onRequest.size)
+        // And IF.data's figures of 87 institutions, eight of each.
+        assertEquals(87 * 8, portfolio.onRequest.count { it.startsWith("bcb-ifdata-") })
+        assertEquals(567 + 270 + capitals.size + union.size + 81 + 47 + 131 + 103 + 73 + 63 + 32 + 22 + 252 + 156 + sidra + 32 + 45 + 31 + 87 * 8, portfolio.onRequest.size)
         // As the run plans it: needs of one distribution that ask for the same addresses are asked for once.
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->

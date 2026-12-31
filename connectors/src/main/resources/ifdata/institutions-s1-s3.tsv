@@ -1,0 +1,89 @@
+# Every institution or group that register 1009 put in segment S1, S2 or S3 in some quarter from 2025-03 to 2026-09,
+# with the name of the latest such quarter. Taken from the registers by script. A reading warns of one that is not here.
+bcb-institution	00309024	CENTRAL DAS COOPERATIVAS DE ECONOMIA E CREDITO DO ESTADO DE MINAS GERAIS LTDA. - SICOOB CENTRAL CECREMGE
+bcb-institution	00315557	COOPERATIVA CENTRAL DE CRÉDITO UNICRED DO BRASIL - UNICRED DO BRASIL
+bcb-institution	01401771	COOPERATIVA CENTRAL DE CRÉDITO COM INTERAÇÃO SOLIDÁRIA - CENTRAL CRESOL BASER
+bcb-institution	05463212	COOPERATIVA CENTRAL DE CRÉDITO - AILOS
+bcb-institution	10398952	CONFEDERAÇÃO NACIONAL DAS COOPERATIVAS CENTRAIS DE CRÉDITO E ECONOMIA FAMILIAR E SOLIDÁRIA - CRESOL CONFEDERAÇÃO
+bcb-institution	25683434	COOPERATIVA CENTRAL DE CRÉDITO DE MINAS GERAIS LTDA. - SICOOB CENTRAL CREDIMINAS
+bcb-institution	26529420	COOPERATIVA DE CRÉDITO, POUPANÇA E INVESTIMENTO OURO VERDE - SICREDI OURO VERDE MT/PA
+bcb-institution	32428294	COOPERATIVA CENTRAL DE CREDITO DO ESPIRITO SANTO - SICOOB CENTRAL ES
+bcb-institution	54037916	COOPERATIVA DE CREDITO CREDICITRUS
+bcb-institution	63917579	COOPERATIVA CENTRAL DE CRÉDITO DO ESTADO DE SÃO PAULO - SICOOB SÃO PAULO
+bcb-institution	71328769	SICOOB COCRED COOPERATIVA DE CRÉDITO
+bcb-institution	78414067	COOPERATIVA DE CRÉDITO, POUPANÇA E INVESTIMENTO VANGUARDA - SICREDI VANGUARDA PR/SP/RJ
+bcb-institution	79342069	COOPERATIVA DE CRÉDITO, POUPANÇA E INVESTIMENTO DEXIS - SICREDI DEXIS
+bcb-institution	80160260	COOPERATIVA CENTRAL DE CRÉDITO DE SANTA CATARINA E RIO GRANDE DO SUL - SICOOB CENTRAL SC/RS
+bcb-institution	81099491	COOPERATIVA DE CRÉDITO, POUPANÇA E INVESTIMENTO VALE DO PIQUIRI ABCD - SICREDI VALE DO PIQUIRI ABCD PR/SP
+bcb-institution	82639451	COOPERATIVA DE CREDITO VALE DO ITAJAI - VIACREDI
+bcb-institution	87437687	COOPERATIVA CENTRAL DE CRÉDITO, POUPANÇA E INVESTIMENTO DO SUL E SUDESTE - CENTRAL SICREDI SUL/SUDESTE
+bcb-prudential-conglomerate	C0080075	BRADESCO - PRUDENCIAL
+bcb-prudential-conglomerate	C0080099	ITAU - PRUDENCIAL
+bcb-prudential-conglomerate	C0080109	SAFRA - PRUDENCIAL
+bcb-prudential-conglomerate	C0080116	JP MORGAN CHASE - PRUDENCIAL
+bcb-prudential-conglomerate	C0080123	MERCANTIL DO BRASIL - PRUDENCIAL
+bcb-prudential-conglomerate	C0080147	BANESTES - PRUDENCIAL
+bcb-prudential-conglomerate	C0080154	BANRISUL - PRUDENCIAL
+bcb-prudential-conglomerate	C0080178	BMG - PRUDENCIAL
+bcb-prudential-conglomerate	C0080185	SANTANDER - PRUDENCIAL
+bcb-prudential-conglomerate	C0080192	CITIBANK - PRUDENCIAL
+bcb-prudential-conglomerate	C0080202	VOLKSWAGEN - PRUDENCIAL
+bcb-prudential-conglomerate	C0080219	UBS (BRASIL) - PRUDENCIAL
+bcb-prudential-conglomerate	C0080271	SOFISA - PRUDENCIAL
+bcb-prudential-conglomerate	C0080288	BRB - PRUDENCIAL
+bcb-prudential-conglomerate	C0080295	BANK OF CHINA (BRASIL) - PRUDENCIAL
+bcb-prudential-conglomerate	C0080312	ABC-BRASIL - PRUDENCIAL
+bcb-prudential-conglomerate	C0080329	BB - PRUDENCIAL
+bcb-prudential-conglomerate	C0080336	BTG PACTUAL - PRUDENCIAL
+bcb-prudential-conglomerate	C0080367	MASTER - PRUDENCIAL
+bcb-prudential-conglomerate	C0080374	PINE - PRUDENCIAL
+bcb-prudential-conglomerate	C0080422	BS2 - PRUDENCIAL
+bcb-prudential-conglomerate	C0080484	VOTORANTIM - PRUDENCIAL
+bcb-prudential-conglomerate	C0080491	CREDIT AGRICOLE - PRUDENCIAL
+bcb-prudential-conglomerate	C0080532	DEUTSCHE - PRUDENCIAL
+bcb-prudential-conglomerate	C0080556	BOFA MERRILL LYNCH - PRUDENCIAL
+bcb-prudential-conglomerate	C0080563	MERCEDES-BENZ - PRUDENCIAL
+bcb-prudential-conglomerate	C0080611	HONDA - PRUDENCIAL
+bcb-prudential-conglomerate	C0080628	MORGAN STANLEY - PRUDENCIAL
+bcb-prudential-conglomerate	C0080642	PORTO SEGURO - PRUDENCIAL
+bcb-prudential-conglomerate	C0080673	BNP PARIBAS - PRUDENCIAL
+bcb-prudential-conglomerate	C0080697	MIZUHO - PRUDENCIAL
+bcb-prudential-conglomerate	C0080714	GOLDMAN SACHS - PRUDENCIAL
+bcb-prudential-conglomerate	C0080738	CAIXA ECONÔMICA FEDERAL - PRUDENCIAL
+bcb-prudential-conglomerate	C0080745	BCO COOPERATIVO SICREDI - PRUDENCIAL
+bcb-prudential-conglomerate	C0080769	VOLVO - PRUDENCIAL
+bcb-prudential-conglomerate	C0080776	SCANIA - PRUDENCIAL
+bcb-prudential-conglomerate	C0080848	GM - PRUDENCIAL
+bcb-prudential-conglomerate	C0080879	BANCO SICOOB - PRUDENCIAL
+bcb-prudential-conglomerate	C0080903	ORIGINAL - PRUDENCIAL
+bcb-prudential-conglomerate	C0080996	INTER - PRUDENCIAL
+bcb-prudential-conglomerate	C0081184	APE POUPEX - PRUDENCIAL
+bcb-prudential-conglomerate	C0081249	BCO DA AMAZONIA S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081311	BD REGIONAL DO EXTREMO SUL - PRUDENCIAL
+bcb-prudential-conglomerate	C0081328	BCO DES. DE MG S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081407	BANCO CNH INDUSTRIAL CAPITAL S.A - PRUDENCIAL
+bcb-prudential-conglomerate	C0081421	BCO DE LAGE LANDEN BRASIL S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081452	SCOTIABANK BRASIL - PRUDENCIAL
+bcb-prudential-conglomerate	C0081483	BCO FIBRA S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081555	BCO RABOBANK INTL BRASIL S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081562	BCO TOYOTA DO BRASIL S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081586	BCO DO EST. DO PA S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081593	BCO DO NORDESTE DO BRASIL S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081610	BCO CSF S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081634	BCO DO EST. DE SE S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081665	BCO CLASSICO S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081713	BCO MUFG BRASIL S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081720	BCO SUMITOMO MITSUI BRASIL S.A. - PRUDENCIAL
+bcb-prudential-conglomerate	C0081744	BCO DAYCOVAL S.A - PRUDENCIAL
+bcb-prudential-conglomerate	C0081847	BNDES - PRUDENCIAL
+bcb-prudential-conglomerate	C0082475	XP - PRUDENCIAL
+bcb-prudential-conglomerate	C0083694	AGIBANK - PRUDENCIAL
+bcb-prudential-conglomerate	C0084624	BOCOM - PRUDENCIAL
+bcb-prudential-conglomerate	C0084686	STONE IP - PRUDENCIAL
+bcb-prudential-conglomerate	C0084693	NU PAGAMENTOS - PRUDENCIAL
+bcb-prudential-conglomerate	C0084741	BANCO HSBC - PRUDENCIAL
+bcb-prudential-conglomerate	C0084813	PAGSEGURO - PRUDENCIAL
+bcb-prudential-conglomerate	C0084820	MERCADO PAGO IP - PRUDENCIAL
+bcb-prudential-conglomerate	C0084844	BANCO C6 - PRUDENCIAL
+bcb-prudential-conglomerate	C0087298	STELLANTIS - PRUDENCIAL
+bcb-prudential-conglomerate	C0088022	PICPAY - PRUDENCIAL
