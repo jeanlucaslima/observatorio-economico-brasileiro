@@ -209,9 +209,10 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(31, portfolio.onRequest.count { it.startsWith("bcb-p") })
         // And IF.data's figures of 87 institutions, eight of each.
         assertEquals(87 * 8, portfolio.onRequest.count { it.startsWith("bcb-ifdata-") })
+        assertEquals((10 + 13) * 27, portfolio.onRequest.count { it.startsWith("confaz-") })
         // And the whole Focus survey: 22 target years of eight measures, 11 of unemployment, 27 of three fiscal ones, 20 of gross debt and the two of the next 12 months.
         assertEquals(22 * 8 + 11 + 27 * 3 + 20 + 2, portfolio.onRequest.count { it.startsWith("bcb-focus-") })
-        assertEquals(567 + 270 + capitals.size + union.size + 81 + 47 + 131 + 103 + 73 + 63 + 13 + 3 + 32 + 22 + 252 + 156 + sidra + 32 + 51 + 31 + 87 * 8 + 290, portfolio.onRequest.size)
+        assertEquals(567 + 270 + capitals.size + union.size + 81 + 47 + 131 + 103 + 73 + 63 + 13 + 3 + 32 + 22 + 252 + 156 + sidra + 32 + 51 + 31 + 87 * 8 + 290 + 621, portfolio.onRequest.size)
         // As the run plans it: needs of one distribution that ask for the same addresses are asked for once.
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->

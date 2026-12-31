@@ -493,9 +493,6 @@ internal class WorkbookReader private constructor(private val parts: Parts, priv
     private companion object {
         val OTHER_SHEETS = setOf("chartsheet", "dialogsheet", "xlMacrosheet", "xlIntlMacrosheet")
 
-        /** Those Excel knows without a format code. 27 to 36 and 50 to 58 are dates in East Asian versions. */
-        val BUILT_IN_DATES = (14..22) + (27..36) + (45..47) + (50..58)
-
         /** Excel writes at most 17 digits, but others write more. Neither may write an exponent of thousands, which would explode in plain notation. */
         val NUMBER = Regex("""[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]{1,3})?""")
         const val MAX_DIGITS = 400
@@ -577,7 +574,10 @@ private val ESCAPE = Regex("_x([0-9A-Fa-f]{4})_")
 private fun unescape(text: String): String =
     if ("_x" !in text) text else ESCAPE.replace(text) { it.groupValues[1].toInt(16).toChar().toString() }
 
+/** The numbers of the formats Excel knows without a format code. 27 to 36 and 50 to 58 are dates in East Asian versions. */
+internal val BUILT_IN_DATES = (14..22) + (27..36) + (45..47) + (50..58)
+
 /** Whether a format code has a day, month, year or time in it, apart from literal text, colours, currencies and conditions. */
-private fun showsDate(code: String) = LITERAL.replace(code, "").any { it in "ymdhsYMDHS" }
+internal fun showsDate(code: String) = LITERAL.replace(code, "").any { it in "ymdhsYMDHS" }
 
 private val LITERAL = Regex(""""[^"]*"?|\\.|_.|\*.|\[[^\]]*]?""")
