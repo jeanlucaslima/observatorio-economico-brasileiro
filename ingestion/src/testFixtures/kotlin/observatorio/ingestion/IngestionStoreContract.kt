@@ -338,6 +338,16 @@ abstract class IngestionStoreContract {
     }
 
     @Test
+    fun `an everyday word finds its best known series first`() = runBlocking {
+        fun series(id: String, title: String) = catalog.series.first().copy(id = id, externalCode = "x$id", title = title)
+        store.register(CatalogEntries(series = listOf(series("bcb-sgs-11", "Effective Selic"), series("bcb-sgs-432", "Selic target"), series("p1", "Juros"))))
+        suspend fun find(text: String, filter: SeriesFilter = SeriesFilter()) = store.searchSeries(text, filter, limit = 10)
+        assertEquals(Page(3, listOf("bcb-sgs-432", "bcb-sgs-11", "p1")), find("Juros"))
+        assertEquals(0, find("juros selic").total, "only for the word alone")
+        assertEquals(0, find("juros", SeriesFilter(datasetId = "none")).total, "filters still count")
+    }
+
+    @Test
     fun `repeating a batch has no effect`() = runBlocking {
         val first = store.publish(batch("b1", revision(1, "1")))
         assertEquals(CommitResult.AlreadyCommitted(first), store.commit(batch("b1", revision(1, "1")), 0, NOW.plusSeconds(60)))

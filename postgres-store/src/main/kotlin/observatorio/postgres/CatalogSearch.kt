@@ -11,6 +11,7 @@ import observatorio.knowledge.SearchRank
 import observatorio.knowledge.SearchTerm
 import observatorio.knowledge.SeriesFilter
 import observatorio.knowledge.UNACCENTED
+import observatorio.knowledge.headlines
 import observatorio.knowledge.searchTerms
 import observatorio.knowledge.searchWords
 
@@ -94,6 +95,7 @@ internal fun Connection.findSeriesByText(text: String, filter: SeriesFilter, lim
     val columns = names + listOf("t.code", "i.code", "t.unit", "i.other", "d.other", "v.labels")
     val rank = ranked(listOf("t.code", "i.code"), names, columns, terms)
     val found = findsAll(columns, names, terms)
+    val headlines = texts(headlines(terms))
     // Each text is folded once, however many words and series need it.
     val hits = Fragment(
         """
@@ -114,14 +116,15 @@ internal fun Connection.findSeriesByText(text: String, filter: SeriesFilter, lim
                 ${folded("concat_ws(' ', s.unit_code, s.unit_name, s.unit_symbol)")} unit
             FROM series s WHERE ${selected.sql}
         ), hits AS (
-            SELECT t.id, ${rank.sql}, coalesce(v.area, 0) area, coalesce(v.dimensions, 0) dimensions, char_length(t.title) "length"
+            SELECT t.id, ${rank.sql}, coalesce(v.area, 0) area, coalesce(v.dimensions, 0) dimensions, char_length(t.title) "length",
+                array_position(?, t.id) headline
             FROM t JOIN i ON i.id = t.indicator_id JOIN d ON d.id = t.dataset_id LEFT JOIN v ON v.series_id = t.id
-            WHERE ${found.sql}
+            WHERE t.id = ANY (?) OR (${found.sql})
         )
         """,
-        selected.parameters + rank.parameters + found.parameters,
+        selected.parameters + rank.parameters + headlines + headlines + found.parameters,
     )
-    return idsOf(hits, "other_than_code, words_elsewhere, area, words_through_synonyms, dimensions, begins_otherwise, \"length\", id COLLATE \"C\"", limit, offset)
+    return idsOf(hits, "headline, other_than_code, words_elsewhere, area, words_through_synonyms, dimensions, begins_otherwise, \"length\", id COLLATE \"C\"", limit, offset)
 }
 
 internal fun Connection.findIndicatorsByText(text: String?, limit: Int, offset: Int): Page<String> {

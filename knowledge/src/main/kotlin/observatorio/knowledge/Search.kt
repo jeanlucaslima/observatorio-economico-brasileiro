@@ -52,6 +52,23 @@ private val SYNONYMS = listOf(
     Synonyms("familia, familias, household, households", "familia, household"),
 )
 
+/**
+ * The series most people mean by an everyday word, best known first.
+ *
+ * Dozens of series match such a word equally well, and nothing in the catalog says which one makes the news. The
+ * Selic does not even match "juros". They count only for a search of nothing but that word.
+ */
+private val HEADLINES = listOf(
+    "inflacao, inflation" to listOf("ibge-sidra-1737-2265", "ibge-sidra-1737-63"),
+    "juros, interest" to listOf("bcb-sgs-432", "bcb-sgs-11"),
+    "dolar, dollar, usd, cambio" to listOf("bcb-sgs-1"),
+    "desemprego, unemployment, desocupacao" to listOf("ibge-sidra-4099-4099"),
+    "pib, gdp" to listOf("ibge-sidra-6784-9810", "ibge-sidra-6784-9808"),
+).flatMap { (words, series) -> words.split(", ").map { it to series } }.toMap()
+
+/** IDs of the series to put first for [terms], found even if their words do not match. */
+fun headlines(terms: List<SearchTerm>): List<String> = terms.singleOrNull()?.let { HEADLINES[it.word] }.orEmpty()
+
 /** One word of a search. [synonyms] count only in titles and names, where they say what a series is about. */
 data class SearchTerm(val word: String, val synonyms: List<String> = emptyList())
 
@@ -85,6 +102,8 @@ fun searchWords(text: String?): List<String> {
  * Stores that search in SQL must order by the same.
  */
 data class SearchRank(
+    /** Position among the [headlines] of the search, or past them all. */
+    val headline: Int,
     /** False if the words are exactly the code of what was found. */
     val otherThanCode: Boolean,
     /** Words found neither in the title of a series nor in the name of its indicator, even through a synonym. */
@@ -100,7 +119,7 @@ data class SearchRank(
     val id: String,
 ) : Comparable<SearchRank> {
     override fun compareTo(other: SearchRank) = compareValuesBy(
-        this, other, { it.otherThanCode }, { it.wordsElsewhere }, { it.area }, { it.wordsThroughSynonyms }, { it.dimensions }, { it.beginsOtherwise }, { it.length }, { it.id },
+        this, other, { it.headline }, { it.otherThanCode }, { it.wordsElsewhere }, { it.area }, { it.wordsThroughSynonyms }, { it.dimensions }, { it.beginsOtherwise }, { it.length }, { it.id },
     )
 }
 
@@ -108,7 +127,7 @@ data class SearchRank(
 fun rank(
     terms: List<SearchTerm>, series: Series, indicator: Indicator, producer: Source, dataset: Dataset, publisher: Source,
 ): SearchRank? = rank(
-    terms, listOf(series.externalCode, indicator.code), listOf(series.title, indicator.name),
+    terms, headlines(terms).indexOf(series.id), listOf(series.externalCode, indicator.code), listOf(series.title, indicator.name),
     listOfNotNull(
         indicator.description, producer.code, producer.name, dataset.code, dataset.title, publisher.code, publisher.name,
         series.unit.code, series.unit.name, series.unit.symbol,
@@ -125,20 +144,21 @@ fun rank(
 
 /** Ranks [indicator] for [terms], or gives null if one is missing from everything that describes it. */
 fun rank(terms: List<SearchTerm>, indicator: Indicator, producer: Source): SearchRank? = rank(
-    terms, listOf(indicator.code), listOf(indicator.name), listOfNotNull(indicator.description, producer.code, producer.name), 0, 0, indicator.id,
+    terms, -1, listOf(indicator.code), listOf(indicator.name), listOfNotNull(indicator.description, producer.code, producer.name), 0, 0, indicator.id,
 )
 
-/** The first of [names] is the one whose length counts. */
+/** The first of [names] is the one whose length counts. [headline] is negative for all but headlines. */
 private fun rank(
-    terms: List<SearchTerm>, codes: List<String>, names: List<String>, others: List<String>, area: Int, dimensions: Int, id: String,
+    terms: List<SearchTerm>, headline: Int, codes: List<String>, names: List<String>, others: List<String>, area: Int, dimensions: Int, id: String,
 ): SearchRank? {
     val code = codes.map(::folded)
     val name = names.map(::folded)
     val all = code + name + others.map(::folded)
     fun SearchTerm.typed() = all.any { word in it }
     fun SearchTerm.named() = name.any { text -> word in text || synonyms.any { it in text } }
-    if (!terms.all { it.typed() || it.named() }) return null
+    if (headline < 0 && !terms.all { it.typed() || it.named() }) return null
     return SearchRank(
+        if (headline < 0) Int.MAX_VALUE else headline,
         terms.joinToString(" ") { it.word } !in code,
         terms.count { !it.named() },
         area,
