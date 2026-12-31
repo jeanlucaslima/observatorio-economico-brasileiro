@@ -30,6 +30,11 @@ export const OPERATIONS: readonly { group: string; operations: Operation[] }[] =
     operation('Real interest rate', 'real-interest-rate', { month: '2026-11-01' }),
     operation('Public debt', 'public-debt', { from: '2026-05-01' }),
     operation('Credit delinquency in a state', 'credit-delinquency-by-state', { state: '35', from: '2026-07-01' }),
+    operation('What the market expected of one year', 'expectations-of-a-year', { year: '2026', from: '2026-10-01' }),
+    operation('Household debt, arrears and income', 'household-finances', {
+      ids: ['bcb-sgs-29037', 'bcb-sgs-29034', 'bcb-sgs-21084', 'bcb-sgs-21148', 'bcb-sgs-29025', 'ibge-sidra-5606-6293'].map(seriesId),
+      from: '2025-06-01', recordedBy: null,
+    }),
     operation('Electricity', 'electricity', { from: '2026-06-01' }),
     operation('Estimates, forecasts and gaps', 'kinds-of-values', {
       ids: ['conab-algodao-pluma-area', 'bcb-sgs-432', 'ibge-sidra-9510-662-c12762-116880-uf11'].map(seriesId), last: 40,

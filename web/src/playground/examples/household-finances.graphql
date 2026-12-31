@@ -1,0 +1,11 @@
+# Give recordedBy a time to get the answer as our records stood then. Arrears before and after January 2025 do not
+# compare: new accounting rules keep late loans on the books for longer.
+query HouseholdFinances($ids: [ID!]!, $from: Date, $recordedBy: DateTime) {
+  nodes(ids: $ids) {
+    ... on Series {
+      title
+      unit { code }
+      observations(from: $from, recordedBy: $recordedBy) { periodStarts values recordedBy }
+    }
+  }
+}

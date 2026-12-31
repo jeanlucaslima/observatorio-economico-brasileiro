@@ -1,0 +1,11 @@
+# Every Focus expectation of one target year, by survey date.
+query ExpectationsOfAYear($year: String!, $from: Date) {
+  catalog {
+    series(filter: { dimensions: [{ dimension: "target-year", scheme: "observatorio-target-year", code: $year }] }) {
+      externalCode
+      title
+      unit { code }
+      observations(from: $from) { periodStarts values }
+    }
+  }
+}
