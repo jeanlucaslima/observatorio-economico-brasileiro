@@ -5,12 +5,15 @@ import java.time.InstantSource
 import java.time.LocalDate
 import observatorio.artifacts.FileArtifactStore
 import observatorio.connectors.Portfolio
+import observatorio.connectors.describe
 import observatorio.ingestion.BoundedFetcher
 import observatorio.ingestion.Capture
 import observatorio.ingestion.CaptureRequest
 import observatorio.ingestion.CaptureResult
 import observatorio.ingestion.CatalogEntries
+import observatorio.ingestion.ArtifactCondition
 import observatorio.ingestion.CorruptArtifact
+import observatorio.ingestion.Spool
 import observatorio.ingestion.Execution
 import observatorio.ingestion.FetchLimits
 import observatorio.ingestion.Fetcher
@@ -34,13 +37,15 @@ class Observatory(
     private val portfolio: Portfolio = Portfolio(comexUrl = home.toAbsolutePath().resolve("inbox/mdic-comex").toUri().toString().trimEnd('/')),
     private val limits: FetchLimits = FetchLimits(),
     private val clock: InstantSource = InstantSource.system(),
-    private val http: Fetcher = HttpFetcher(),
+    http: Fetcher? = null,
+    /** Beside the artifacts and on their filesystem, but not among them: a backup must not copy what is unfinished. */
+    private val spool: Spool = Spool(home.resolve("incoming"), clock = clock),
 ) {
     private val artifacts = FileArtifactStore(home.resolve("artifacts"))
 
     /** Where a person or an agent puts files for [capture]. Nothing else on this machine can be read as a source. */
     val inbox: Path = home.resolve("inbox")
-    private val fetcher = RoutingFetcher(http, FileFetcher(inbox))
+    private val fetcher = RoutingFetcher(http ?: HttpFetcher(spool = spool), FileFetcher(inbox, spool = spool))
     private val events = JsonLines(home.resolve("logs"), clock)
 
     /**
@@ -62,7 +67,9 @@ class Observatory(
         }
         return try {
             register()
-            Ingestion(store, artifacts, SnapshotFetcher(store, portfolio.services, BoundedFetcher(fetcher, limits, clock, events)), clock, events).run(askedOnce(tasks), trigger, resuming = portfolio.services)
+            val bounded = SnapshotFetcher(store, portfolio.services, BoundedFetcher(fetcher, limits, clock, events))
+            Ingestion(store, artifacts, bounded, clock, events, allowances = portfolio.allowances, scratch = spool)
+                .run(askedOnce(tasks), trigger, resuming = portfolio.services)
         } catch (e: Exception) {
             events.record("run-aborted", mapOf("failure" to e))
             throw e
@@ -102,7 +109,8 @@ class Observatory(
             "Unknown distribution '$distributionId'. Known: ${portfolio.distributions.map { it.id }}"
         }
         register()
-        return Capture(store, artifacts, BoundedFetcher(fetcher, limits, clock, events), clock, events).run(distribution, actor, requests)
+        spool.discardStale().takeIf { it.isNotEmpty() }?.let { events.record("leftovers-discarded", mapOf("files" to it)) }
+        return Capture(store, artifacts, BoundedFetcher(fetcher, limits, clock, events), clock, events).run(distribution, actor, requests, portfolio.allowances[distributionId])
     }
 
     /** What the last run did, what is wrong, and how complete each series is. For people. */
@@ -123,6 +131,15 @@ class Observatory(
             waiting.groupBy { it.retrieval.distributionId }.toSortedMap().forEach { (distribution, kept) ->
                 appendLine("  $distribution: ${kept.size} artifacts, ${kept.map { it.retrieval.contentSha256 }.distinct().size} distinct, ${kept.sumOf { it.retrieval.byteCount ?: 0 }} bytes, " +
                     "kept ${kept.first().retrieval.retrievedAt} to ${kept.last().retrieval.retrievedAt}")
+            }
+        }
+
+        val leftovers = spool.leftovers()
+        if (leftovers.isNotEmpty()) {
+            appendLine().appendLine("Unfinished files: ${leftovers.size}, ${leftovers.sumOf { it.bytes }} bytes. None of this is an artifact")
+            leftovers.forEach {
+                val state = if (it.inUse) "being written" else if (it.address == null) "left behind, removed by the next capture" else "resumed if captured again, removed by a capture 7 days after"
+                appendLine("  ${it.name}: ${it.bytes}${it.total?.let { total -> " of $total" }.orEmpty()} bytes, last written ${it.changedAt}, $state${it.address?.let { from -> ", from $from" }.orEmpty()}")
             }
         }
 
@@ -154,13 +171,25 @@ class Observatory(
         val kept = portfolio.datasets.flatMap { store.acquired(it.id) }.map { it.retrieval.id }
         val retrievals = (portfolio.datasets.flatMap { store.groups(it.id) }.flatMap { it.retrievalIds } + kept).toSet().let { store.retrievalsById(it) }
         val bad = retrievals.values.filter { retrieval ->
-            try {
-                artifacts.get(retrieval.contentSha256) == null
-            } catch (_: CorruptArtifact) {
-                true
-            }
+            artifacts.check(retrieval.contentSha256) != ArtifactCondition.INTACT
         }.map { it.id }
         return retrievals.size - bad.size to bad
+    }
+
+    /** What is in a kept file, for deciding how to read it. Records nothing. */
+    suspend fun inspect(sha256: String): String = buildString {
+        when (artifacts.check(sha256)) {
+            ArtifactCondition.INTACT -> Unit
+            ArtifactCondition.DAMAGED -> throw CorruptArtifact(sha256)
+            ArtifactCondition.MISSING -> throw IllegalArgumentException("No artifact $sha256 here")
+        }
+        val content = checkNotNull(artifacts.content(sha256))
+        appendLine("$sha256: ${content.size} bytes, intact")
+        portfolio.datasets.flatMap { store.acquired(it.id) }.filter { it.retrieval.contentSha256 == sha256 }.forEach {
+            appendLine("  ${it.retrieval.distributionId}, kept ${it.retrieval.retrievedAt}, ${it.acquisition.originUrl ?: it.retrieval.requestUrl}")
+        }
+        spool.discardStale()
+        appendLine().append(describe(content, spool))
     }
 
     private companion object {

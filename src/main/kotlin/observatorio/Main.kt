@@ -19,10 +19,11 @@ import observatorio.postgres.PostgresKnowledgeStore
 private const val USAGE = """Commands:
   migrate [--runtime-role ROLE]                   create or update the schema, as its owner, and let ROLE use it
   ingest [series...] [--from DATE] [--to DATE]    fetch and publish; everything up to today by default
-  capture DISTRIBUTION --actor WHO [--page URL] [--note TEXT] [--origin URL] [--acquired-at INSTANT] ADDRESS...
+  capture DISTRIBUTION --actor WHO [--page URL] [--note TEXT] [--origin URL] [--acquired-at INSTANT] [--sha256 HASH] ADDRESS...
                                                   keep files as they are, unread: https downloads, or files in the inbox
   report                                          what the last run did and what is missing
   verify                                          check every stored artifact against its hash
+  inspect SHA256                                  what a kept file holds: entries, sheets, headers and row counts; records nothing
   query GRAPHQL                                   ask the graph, on the database
   sample GRAPHQL                                  ask the graph, on the built-in sample
   serve [--port N] [--web DIR]                    GraphQL over HTTP and the browser client, on 127.0.0.1 only,
@@ -30,7 +31,7 @@ private const val USAGE = """Commands:
 
 Settings, from the environment:
   OBSERVATORIO_DATABASE_URL   JDBC URL without a password, which belongs in ~/.pgpass
-  OBSERVATORIO_HOME           directory for artifacts and logs; needed by ingest, report and verify
+  OBSERVATORIO_HOME           directory for artifacts and logs; needed by ingest, capture, report, verify and inspect
 Exit status: 0 done, 1 failed, 2 wrong usage, 3 partly done, 4 another ingestion is running"""
 
 fun main(args: Array<String>) {
@@ -87,18 +88,19 @@ private fun run(args: List<String>): Int = runBlocking {
                     addresses += word
                     continue
                 }
-                require(word in setOf("--actor", "--page", "--note", "--origin", "--acquired-at")) { "Unknown option '$word'" }
+                require(word in setOf("--actor", "--page", "--note", "--origin", "--acquired-at", "--sha256")) { "Unknown option '$word'" }
                 options[word] = requireNotNull(words.removeFirstOrNull()) { "$word needs a value" }
             }
             require(addresses.isNotEmpty()) { "capture needs at least one address" }
             val actor = requireNotNull(options["--actor"]) { "capture needs --actor: who is acquiring these files" }
             val acquiredAt = options["--acquired-at"]?.let { runCatching { Instant.parse(it) }.getOrElse { _ -> throw IllegalArgumentException("Not an instant: '$it'") } }
+            val sha256 = options["--sha256"]?.lowercase()?.also { require(Regex("[0-9a-f]{64}").matches(it) && addresses.size == 1) { "--sha256 is 64 hexadecimal digits, for one address" } }
             val observatory = observatory()
             val requests = addresses.map { address ->
                 val local = !address.startsWith("https://")
                 require(local || options["--origin"] == null && acquiredAt == null) { "--origin and --acquired-at describe files in the inbox, not downloads" }
                 val uri = if (local) observatory.inbox.resolve(address).normalize().toUri() else URI(address)
-                CaptureRequest(uri, options["--page"], null, options["--origin"], acquiredAt, options["--note"])
+                CaptureRequest(uri, options["--page"], null, options["--origin"], acquiredAt, options["--note"], sha256)
             }
             val results = observatory.capture(distribution, actor, requests)
             results.forEach {
@@ -118,6 +120,10 @@ private fun run(args: List<String>): Int = runBlocking {
             val (intact, bad) = observatory().verify()
             println("$intact artifacts intact, ${bad.size} lost or damaged $bad")
             if (bad.isEmpty()) 0 else 1
+        }
+        "inspect" -> {
+            require(rest.size == 1 && Regex("[0-9a-f]{64}").matches(rest.single())) { "inspect takes the SHA-256 of one artifact" }
+            println(observatory().inspect(rest.single())).let { 0 }
         }
         // The calendars take a while to build, so only if the question needs them.
         "query" -> store().let { ask(KnowledgeRuntime(it, it, it) { series -> SeriesFreshness(it).freshness(series) }, rest) }

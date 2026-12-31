@@ -98,8 +98,17 @@ data class SourceRequest(
      * look at [Retrieval.httpStatus] and at the content before believing it.
      */
     val answers: Set<Int> = setOf(200),
+    /**
+     * Set only for a distribution with an [Allowance]: the answer goes to disk as it arrives, up to this many bytes.
+     * Otherwise it is held in memory, up to the ordinary limit. Not part of what is asked, so not of [key].
+     */
+    val maxBytes: Long? = null,
+    /** What the file must hash to, if known beforehand. Only with [maxBytes]. */
+    val sha256: String? = null,
 ) {
     init {
+        require(maxBytes == null || maxBytes in 0..ArtifactSize.CEILING) { "No request may take more than ${ArtifactSize.CEILING} bytes" }
+        require(sha256 == null || maxBytes != null && SHA256.matches(sha256)) { "An expected hash is 64 lower-case hexadecimal digits, for a file with an allowance" }
         require(answers.isNotEmpty()) { "A request needs a status that counts as an answer" }
         require(uri.isAbsolute) { "Not an absolute address: $uri" }
         require(uri.rawUserInfo == null) { "Credentials do not belong in an address" }
@@ -113,6 +122,7 @@ data class SourceRequest(
         get() = stableId(distributionId, uri, headers.toSortedMap(), body, credential?.name)
 
     private companion object {
+        val SHA256 = Regex("[0-9a-f]{64}")
         val SECRET_HEADERS = setOf("authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "x-auth-token")
     }
 }
@@ -131,8 +141,17 @@ data class RequestGroup(
     }
 }
 
-/** A stored artifact with its bytes. */
-class Artifact(val retrieval: Retrieval, val bytes: ByteArray) {
+/** A stored artifact with its bytes, in memory or, if it is large, on disk. */
+class Artifact private constructor(val retrieval: Retrieval, val content: Content, private val held: ByteArray?, val scratch: Scratch) {
+    constructor(retrieval: Retrieval, bytes: ByteArray) : this(retrieval, BytesContent(bytes), bytes, Scratch.MEMORY)
+
+    /** [scratch] is where a reader may unpack an archive inside the archive. */
+    constructor(retrieval: Retrieval, content: Content, scratch: Scratch) : this(retrieval, content, null, scratch)
+
+    /** The whole of it. A large artifact refuses, and has to be read through [content]. */
+    val bytes: ByteArray
+        get() = held ?: throw IllegalStateException("${retrieval.id} takes ${content.size} bytes: read it as a stream, not whole")
+
     fun text(): String = bytes.toString(Charsets.UTF_8)
 }
 

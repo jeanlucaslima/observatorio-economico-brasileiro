@@ -2,6 +2,7 @@ package observatorio.connectors
 
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
@@ -12,6 +13,7 @@ import javax.xml.stream.XMLInputFactory
 import javax.xml.stream.XMLStreamConstants
 import javax.xml.stream.XMLStreamException
 import javax.xml.stream.XMLStreamReader
+import observatorio.source.Archive
 
 /** The bytes are not a workbook we can read in full. Nothing is returned in part, since a gap would look like an empty cell. */
 internal class UnreadableWorkbook(message: String, cause: Throwable? = null) : IllegalArgumentException(message, cause)
@@ -36,8 +38,19 @@ internal object Xlsx {
     )
 
     /** @throws UnreadableWorkbook for anything else than a whole workbook within [limits]. */
-    fun read(bytes: ByteArray, limits: Limits = Limits()): Workbook = try {
-        WorkbookReader(unzip(bytes, limits), limits).read()
+    fun read(bytes: ByteArray, limits: Limits = Limits()): Workbook = guarded { WorkbookReader(Unzipped(unzip(bytes, limits)), limits).read() }
+
+    /** What a workbook read row by row may keep in memory: its texts, which most cells only point to. The rest is limited by the archive. */
+    data class StreamLimits(val strings: Int = 1_000_000, val characters: Long = 64L shl 20)
+
+    /**
+     * Opens a workbook too large to hold. Its rows come one at a time from [StreamedWorkbook.rows], and hold the same cells
+     * as [read] gives. Unlike [read], refuses a sheet whose rows are not in order, since they cannot be sorted without holding them.
+     */
+    fun stream(archive: Archive, limits: StreamLimits = StreamLimits()): StreamedWorkbook = guarded { StreamedWorkbook(WorkbookReader(Packed(archive), limits)) }
+
+    internal inline fun <T> guarded(action: () -> T): T = try {
+        action()
     } catch (e: UnreadableWorkbook) {
         throw e
     } catch (e: XMLStreamException) {
@@ -58,6 +71,41 @@ internal object Xlsx {
     fun columnLetters(index: Int): String {
         require(index >= 1) { "Not a column: $index" }
         return generateSequence(index) { (it - 1) / 26 }.takeWhile { it > 0 }.map { 'A' + (it - 1) % 26 }.joinToString("").reversed()
+    }
+}
+
+/** Sheets in the order of the tabs, as in [Workbook]. */
+internal class StreamedWorkbook(private val reader: WorkbookReader) {
+    class Tab(val name: String, val hidden: Boolean)
+
+    val sheets: List<Tab> = reader.listed.map { Tab(it.name, it.hidden) }
+    val date1904: Boolean get() = reader.date1904
+
+    /**
+     * Calls [action] with each row that holds something, from top to bottom. A sheet that turns out damaged throws
+     * [UnreadableWorkbook] when the damage is reached, so nothing [action] was given counts until this returns.
+     */
+    fun rows(sheet: String, action: (Row) -> Unit) {
+        val listed = requireNotNull(reader.listed.find { it.name == sheet }) { "No sheet '$sheet'" }
+        // What the caller throws is the caller's, and not a damaged workbook.
+        var thrown: Throwable? = null
+        try {
+            Xlsx.guarded {
+                var last = 0
+                reader.rows(listed, {}) {
+                    if (it.index <= last) unreadable("'$sheet' has row ${it.index} after row $last")
+                    last = it.index
+                    try {
+                        action(it)
+                    } catch (e: Throwable) {
+                        thrown = e
+                        throw e
+                    }
+                }
+            }
+        } catch (e: UnreadableWorkbook) {
+            throw thrown ?: e
+        }
     }
 }
 
@@ -179,19 +227,52 @@ private fun listedEntries(bytes: ByteArray): Int? =
 
 private class Relationship(val type: String, val part: String)
 
-private class WorkbookReader(private val parts: MutableMap<String, ByteArray>, private val limits: Xlsx.Limits) {
-    private var cellsLeft = limits.cells
+/** The XML parts of a workbook, by lower-case name. */
+internal interface Parts {
+    operator fun contains(part: String): Boolean
+
+    fun open(part: String): InputStream
+}
+
+/** Lets go of each part once it is asked for: none is read twice. */
+private class Unzipped(private val parts: MutableMap<String, ByteArray>) : Parts {
+    override fun contains(part: String) = part in parts
+
+    override fun open(part: String) = ByteArrayInputStream(parts.remove(part) ?: unreadable("'$part' is missing"))
+}
+
+private class Packed(private val archive: Archive) : Parts {
+    private val names = archive.entries.filter { !it.directory }.groupBy { it.name.lowercase() }
+        .mapValues { (name, same) -> same.singleOrNull()?.name ?: unreadable("Two parts named '$name'") }
+
+    override fun contains(part: String) = part in names
+
+    override fun open(part: String) = archive.open(names[part] ?: unreadable("'$part' is missing"))
+}
+
+internal class ListedSheet(val name: String, val hidden: Boolean, val part: String)
+
+internal class WorkbookReader private constructor(private val parts: Parts, private val countCells: Boolean, private val most: Int, private val characters: Long) {
+    constructor(parts: Parts, limits: Xlsx.Limits) : this(parts, true, limits.cells, Long.MAX_VALUE)
+
+    constructor(parts: Parts, limits: Xlsx.StreamLimits) : this(parts, false, limits.strings, limits.characters)
+
+    private var left = most
     private var strings: List<String> = emptyList()
     private var dateStyles = BitSet()
+    var date1904 = false
+        private set
+    val listed: List<ListedSheet> = list()
 
-    fun read(): Workbook {
+    fun read() = Workbook(listed.map(::sheet), date1904)
+
+    private fun list(): List<ListedSheet> {
         val workbook = relationships("").values.firstOrNull { it.type == "officeDocument" }?.part ?: "xl/workbook.xml"
         val related = relationships(workbook)
         related.values.firstOrNull { it.type == "sharedStrings" }?.let { strings = sharedStrings(it.part) }
         related.values.firstOrNull { it.type == "styles" }?.let { dateStyles = dateStyles(it.part) }
 
-        var date1904 = false
-        val listed = mutableListOf<Triple<String, Boolean, String>>()
+        val listed = mutableListOf<ListedSheet>()
         parse(workbook, "workbook") { xml ->
             xml.children { element ->
                 when (element) {
@@ -199,15 +280,15 @@ private class WorkbookReader(private val parts: MutableMap<String, ByteArray>, p
                     "sheets" -> xml.children("sheet") {
                         val name = xml["name"] ?: unreadable("A sheet has no name")
                         val target = related[xml["id"]] ?: unreadable("Nothing says where sheet '$name' is")
-                        if (target.type !in OTHER_SHEETS) listed += Triple(name, xml["state"].let { it == "hidden" || it == "veryHidden" }, target.part)
+                        if (target.type !in OTHER_SHEETS) listed += ListedSheet(name, xml["state"].let { it == "hidden" || it == "veryHidden" }, target.part)
                     }
                 }
             }
         }
         if (listed.isEmpty()) unreadable("No sheets")
-        listed.groupBy { it.first }.forEach { (name, same) -> if (same.size > 1) unreadable("Two sheets named '$name'") }
-        listed.groupBy { it.third }.forEach { (part, same) -> if (same.size > 1) unreadable("Two sheets share '$part'") }
-        return Workbook(listed.map { (name, hidden, part) -> sheet(name, hidden, part) }, date1904)
+        listed.groupBy { it.name }.forEach { (name, same) -> if (same.size > 1) unreadable("Two sheets named '$name'") }
+        listed.groupBy { it.part }.forEach { (part, same) -> if (same.size > 1) unreadable("Two sheets share '$part'") }
+        return listed
     }
 
     /** What [source] refers to, by id. The empty name stands for the package itself. */
@@ -243,10 +324,13 @@ private class WorkbookReader(private val parts: MutableMap<String, ByteArray>, p
 
     private fun sharedStrings(part: String): List<String> {
         val found = ArrayList<String>()
+        var length = 0L
         parse(part, "sst") { xml ->
             xml.children("si") {
                 spend()
                 found += richText(xml)
+                length += found.last().length
+                if (length > characters) unreadable("Texts of more than $characters characters")
             }
         }
         return found
@@ -281,10 +365,20 @@ private class WorkbookReader(private val parts: MutableMap<String, ByteArray>, p
         return dates
     }
 
-    private fun sheet(name: String, hidden: Boolean, part: String): Sheet {
+    private fun sheet(listed: ListedSheet): Sheet {
         val rows = ArrayList<Row>()
         val merged = mutableListOf<CellRange>()
-        parse(part, "worksheet") { xml ->
+        rows(listed, {
+            spend()
+            merged += it
+        }) { rows += it }
+        return Sheet(listed.name, listed.hidden, ordered(rows, { it.index }) { "'${listed.name}' has row $it twice" }, merged)
+    }
+
+    /** Every row that holds something, and every merged range, in the order of the file. */
+    fun rows(listed: ListedSheet, onMerged: (CellRange) -> Unit, onRow: (Row) -> Unit) {
+        val name = listed.name
+        parse(listed.part, "worksheet") { xml ->
             xml.children { element ->
                 when (element) {
                     "sheetData" -> {
@@ -293,17 +387,15 @@ private class WorkbookReader(private val parts: MutableMap<String, ByteArray>, p
                             last = xml["r"]?.let { it.toIntOrNull() ?: unreadable("'$name' has a row '$it'") } ?: (last + 1)
                             if (last !in 1..Position.MAX_ROW) unreadable("'$name' has a row $last")
                             val cells = row(xml, name, last)
-                            if (cells.isNotEmpty()) rows += Row(last, cells)
+                            if (cells.isNotEmpty()) onRow(Row(last, cells))
                         }
                     }
                     "mergeCells" -> xml.children("mergeCell") {
-                        spend()
-                        merged += range(xml["ref"].orEmpty()) ?: unreadable("'$name' merges '${xml["ref"]}'")
+                        onMerged(range(xml["ref"].orEmpty()) ?: unreadable("'$name' merges '${xml["ref"]}'"))
                     }
                 }
             }
         }
-        return Sheet(name, hidden, ordered(rows, { it.index }) { "'$name' has row $it twice" }, merged)
     }
 
     private fun row(xml: Xml, sheet: String, row: Int): List<Cell> {
@@ -317,7 +409,7 @@ private class WorkbookReader(private val parts: MutableMap<String, ByteArray>, p
                 last = Position.parse(ref)?.takeIf { it.row == row }?.column ?: unreadable("'$sheet' has a cell '$ref' in row $row")
             }
             cell(xml, sheet, row, last)?.let {
-                spend()
+                if (countCells) spend()
                 cells += it
             }
         }
@@ -376,12 +468,15 @@ private class WorkbookReader(private val parts: MutableMap<String, ByteArray>, p
     }
 
     private fun spend() {
-        if (--cellsLeft < 0) unreadable("More than ${limits.cells} cells, strings and merged ranges")
+        if (--left < 0) unreadable("More than $most ${if (countCells) "cells, strings and merged ranges" else "texts"}")
     }
 
-    /** Reads [part] to its end, so that one cut short is noticed, and lets go of its bytes. */
+    /** Reads [part] to its end, so that one cut short is noticed. */
     private fun parse(part: String, root: String, action: (Xml) -> Unit) {
-        val reader = XML.createXMLStreamReader(ByteArrayInputStream(parts.remove(part) ?: unreadable("'$part' is missing")))
+        parts.open(part).use { bytes -> parse(XML.createXMLStreamReader(bytes), part, root, action) }
+    }
+
+    private fun parse(reader: XMLStreamReader, part: String, root: String, action: (Xml) -> Unit) {
         try {
             val xml = Xml(reader)
             while (xml.next() != XMLStreamConstants.START_ELEMENT) Unit

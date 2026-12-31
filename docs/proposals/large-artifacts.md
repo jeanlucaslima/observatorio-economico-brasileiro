@@ -1,6 +1,10 @@
 # Proposal: capture and read larger files in a stream
 
-Nothing is built. Today an answer is held whole in memory, up to 32 MiB, by `HttpFetcher`, `FileFetcher`, `ArtifactStore` and every reader. That limit stays
+**Approved on 2026-12-31 and built.** What exists is described in [ingestion](../ingestion.md#large-files-added-2026-12-31), which wins where the two differ. This is
+kept for its reasons. Differences: interrupted downloads are resumed, the hash is taken from the finished file and not on the way, and partial
+files live in `incoming`, beside the artifact store.
+
+When this was written an answer was held whole in memory, up to 32 MiB, by `HttpFetcher`, `FileFetcher`, `ArtifactStore` and every reader. That limit stays
 as the default. Raising it for everyone would let any source exhaust memory.
 
 | Waiting for this | Size |
@@ -45,7 +49,7 @@ On 2026-12-30 the artifacts take 1.5 GB and the disk has 85 GB free. Backups cop
 Stream to the store and `verify`; then allowances and budget; then the archive reader; then rows of a sheet. Each step is useful alone. Tests: a file one byte over; a
 length that lies; a connection cut half way; a zip bomb; a disk "full" by budget; the process killed while writing; and memory that stays flat on a 200 MB file.
 
-**To approve:** the 512 MiB ceiling, the 20 GB floor, and CAGED and SCR.data as the first two allowances.
+**Approved:** the 512 MiB ceiling, the 20 GB floor, and CAGED and SCR.data as the first two allowances.
 
 Legacy `.xls` needs none of this: CONFAZ's is 2.6 MB. It needs a reader of its own (OLE2 container and BIFF8), with the same rules as `Xlsx`: limits, no formulas run, refuse what is
 not understood. It unlocks CONFAZ 1997–2023, SENATRAN 2015–2023 and the monthly social security bulletin.

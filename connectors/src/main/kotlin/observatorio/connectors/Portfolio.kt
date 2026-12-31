@@ -9,6 +9,7 @@ import observatorio.knowledge.MeasurementUnit
 import observatorio.knowledge.Methodology
 import observatorio.knowledge.Series
 import observatorio.knowledge.Source
+import observatorio.source.Allowance
 import observatorio.source.SourceService
 
 /**
@@ -30,6 +31,8 @@ class PortfolioPart(
     val onRequest: Boolean = false,
     /** Series of a part that is otherwise in every run, left out of a run that names no series. */
     val seriesOnRequest: Set<String> = emptySet(),
+    /** By distribution, for files over the ordinary limit. Each one is the owner's decision: see `docs/ingestion.md`. */
+    val allowances: Map<String, Allowance> = emptyMap(),
 )
 
 /**
@@ -64,7 +67,11 @@ class Portfolio(
     /** Series that only a run naming them ingests. See [PortfolioPart.onRequest]. */
     val onRequest = parts.flatMap { part -> if (part.onRequest) part.series.map { it.id } else part.seriesOnRequest }.toSet()
 
+    /** By distribution. Any other distribution has the ordinary limit. */
+    val allowances = parts.flatMap { it.allowances.entries }.associate { it.key to it.value }
+
     init {
+        require(distributions.map { it.id }.containsAll(allowances.keys)) { "An allowance for an unknown distribution: ${allowances.keys}" }
         listOf(sources.map { it.id }, datasets.map { it.id }, distributions.map { it.id }, indicators.map { it.id }, methodologies.map { it.id }, series.map { it.id }).forEach { ids ->
             require(ids.distinct().size == ids.size) { "Listed twice: ${ids.groupingBy { it }.eachCount().filterValues { it > 1 }.keys}" }
         }

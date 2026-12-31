@@ -3,6 +3,7 @@ package observatorio.connectors
 import observatorio.knowledge.Dataset
 import observatorio.knowledge.Distribution
 import observatorio.knowledge.Source
+import observatorio.source.Allowance
 
 internal val STN = Source("stn", "STN", "Secretaria do Tesouro Nacional", "https://www.tesourotransparente.gov.br")
 
@@ -24,6 +25,11 @@ private val STATE_TAXES = Dataset(
     "https://dados.gov.br/dados/conjuntos-dados/boletim-de-arrecadacao-dos-tributos-estaduais", "CC BY",
 )
 
+/** The licence is the one the Banco Central's open data catalogue states for SCR.data. */
+private val SCR_DATA = Dataset(
+    "bcb-scr-data", "SCR_DATA", "SCR.data: operações de crédito do Sistema Financeiro Nacional", BCB.id, "https://dadosabertos.bcb.gov.br/dataset/scr_data", "ODbL",
+)
+
 /**
  * Files kept as they are because their publisher overwrites or replaces them, and no parser reads them yet.
  *
@@ -32,7 +38,7 @@ private val STATE_TAXES = Dataset(
  */
 internal fun archives() = PortfolioPart(
     sources = listOf(MTE, CONFAZ),
-    datasets = listOf(CAGED, STATE_TAXES),
+    datasets = listOf(CAGED, STATE_TAXES, SCR_DATA),
     distributions = listOf(
         // The dataset and the service that reads the workbooks still linked are in `MapaDeEmpresas.kt`.
         Distribution("memp-mapa-de-empresas-files", MAPA.id, "Monthly workbooks linked from the open data page", MAPA.url),
@@ -54,5 +60,11 @@ internal fun archives() = PortfolioPart(
         Distribution(
             "confaz-state-taxes-by-cnae", STATE_TAXES.id, "Workbook by CNAE division, from 2024", "https://www.confaz.fazenda.gov.br/boletim-arrecadacao/cnae",
         ),
+        // One address for each year since 2012, `scrdata_2025.zip` for example, and each may be replaced at any time. It states no totals.
+        Distribution("bcb-scr-data-files", SCR_DATA.id, "Yearly ZIP files, version 2 of the method", "https://www.bcb.gov.br/pda/desig/"),
+    ),
+    allowances = mapOf(
+        "mte-novo-caged-tables" to Allowance(perFile = 512L shl 20, inAll = 1L shl 30),
+        "bcb-scr-data-files" to Allowance(perFile = 512L shl 20, inAll = 3L shl 30),
     ),
 )

@@ -34,6 +34,14 @@ class CaptureTest {
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }.also { blobs[it] = bytes }
 
         override suspend fun get(sha256: String) = blobs[sha256]
+
+        override suspend fun adopt(file: java.nio.file.Path, sha256: String) {
+            blobs[sha256] = java.nio.file.Files.readAllBytes(file)
+        }
+
+        override suspend fun content(sha256: String) = blobs[sha256]?.let { observatorio.source.BytesContent(it) }
+
+        override suspend fun check(sha256: String) = if (sha256 in blobs) ArtifactCondition.INTACT else ArtifactCondition.MISSING
     }
     private val inbox = Files.createTempDirectory("inbox")
     private var served: (SourceRequest) -> FetchResult = { FetchResult.Answer(200, "edition 1".toByteArray(), mapOf("content-type" to "application/x", "last-modified" to "yesterday", "set-cookie" to "secret")) }

@@ -1,11 +1,9 @@
 package observatorio.ingestion
 
-import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 import java.time.InstantSource
 import java.time.temporal.ChronoUnit
-import java.util.HexFormat
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import observatorio.knowledge.ArtifactPointer
@@ -15,9 +13,12 @@ import observatorio.knowledge.QualityDimension
 import observatorio.knowledge.Retrieval
 import observatorio.knowledge.Severity
 import observatorio.knowledge.stableId
+import observatorio.source.Allowance
 import observatorio.source.Artifact
+import observatorio.source.ArtifactSize
 import observatorio.source.Interpretation
 import observatorio.source.RequestGroup
+import observatorio.source.Scratch
 import observatorio.source.SourceRequest
 import observatorio.source.SourceService
 import observatorio.source.SyncNeed
@@ -42,6 +43,10 @@ class Ingestion(
     private val events: EventLog = EventLog.None,
     /** How old an artifact left by an interrupted run may be and still join a new group. */
     private val reuseWithin: Duration = Duration.ofHours(1),
+    /** By distribution, for those whose files are too large for memory. */
+    private val allowances: Map<String, Allowance> = emptyMap(),
+    /** Where a reader may unpack an archive inside a large file. */
+    private val scratch: Scratch = Scratch.MEMORY,
 ) {
     private class Tally(val executionId: String) {
         val counts = sortedMapOf<String, Int>()
@@ -140,10 +145,13 @@ class Ingestion(
         while (pending.isNotEmpty()) {
             val request = pending.removeFirst()
             if (request.key in captured) continue
-            val artifact = reusable(request)?.also { tally.add("artifacts reused") } ?: when (val result = fetcher.fetch(request)) {
-                is FetchResult.Answer -> {
-                    clockProblem(result)?.let { fail(it); return null }
-                    staleProblem(request, result, need.datasetId)?.let { fail(it); return null }
+            val artifact = reusable(request)?.also { tally.add("artifacts reused") } ?: when (val result = fetch(request, need.datasetId)) {
+                is FetchResult.Served -> {
+                    (clockProblem(result) ?: staleProblem(request, result, need.datasetId))?.let {
+                        (result as? FetchResult.Spooled)?.file?.discard()
+                        fail(it)
+                        return null
+                    }
                     keep(request, result, need.datasetId).also { tally.add("artifacts fetched") }
                 }
                 is FetchResult.Failure -> {
@@ -178,22 +186,46 @@ class Ingestion(
 
     private suspend fun reusable(request: SourceRequest): Artifact? {
         val retrieval = store.unclaimed(setOf(request.key), now() - reuseWithin)[request.key]?.takeIf { it.retrievedAt <= now() } ?: return null
-        val bytes = try {
-            artifacts.get(retrieval.contentSha256)
+        return try {
+            load(retrieval)
         } catch (_: CorruptArtifact) {
             null
         }
-        return bytes?.let { Artifact(retrieval, it) }
     }
 
-    private suspend fun keep(request: SourceRequest, answer: FetchResult.Answer, datasetId: String): Artifact {
+    private suspend fun fetch(request: SourceRequest, datasetId: String): FetchResult {
+        val allowance = allowances[request.distributionId] ?: return fetcher.fetch(request.copy(maxBytes = null, sha256 = null))
+        val left = allowance.inAll - store.heldBytes(datasetId, request.distributionId)
+        if (left <= 0) return FetchResult.Failure("The files kept of ${request.distributionId} already take the ${allowance.inAll} bytes allowed", permanent = true)
+        return fetcher.fetch(request.copy(maxBytes = minOf(allowance.perFile, left)))
+    }
+
+    /** Null if the bytes are gone. Throws [CorruptArtifact] if they changed. Only a small artifact comes into memory. */
+    private suspend fun load(retrieval: Retrieval): Artifact? {
+        val hash = retrieval.contentSha256
+        if ((retrieval.byteCount ?: 0) <= ArtifactSize.ORDINARY) return artifacts.get(hash)?.let { Artifact(retrieval, it) }
+        return when (artifacts.check(hash)) {
+            ArtifactCondition.INTACT -> artifacts.content(hash)?.let { Artifact(retrieval, it, scratch) }
+            ArtifactCondition.DAMAGED -> throw CorruptArtifact(hash)
+            ArtifactCondition.MISSING -> null
+        }
+    }
+
+    private suspend fun keep(request: SourceRequest, answer: FetchResult.Served, datasetId: String): Artifact {
+        when (answer) {
+            is FetchResult.Answer -> artifacts.put(answer.bytes)
+            is FetchResult.Spooled -> answer.file.use {
+                artifacts.adopt(it.path, it.sha256)
+                it.discard()
+            }
+        }
         val retrieval = Retrieval(
-            UUID.randomUUID().toString(), datasetId, request.distributionId, now(), request.uri.toString(), artifacts.put(answer.bytes),
-            answer.headers["content-type"], answer.bytes.size.toLong(), retained = true, httpStatus = answer.status,
+            UUID.randomUUID().toString(), datasetId, request.distributionId, now(), request.uri.toString(), answer.sha256,
+            answer.headers["content-type"], answer.size, retained = true, httpStatus = answer.status,
             responseHeaders = answer.headers.filterKeys { it in Retrieval.KEPT_HEADERS },
         )
         store.record(retrieval, request.key)
-        return Artifact(retrieval, answer.bytes)
+        return if (answer is FetchResult.Answer) Artifact(retrieval, answer.bytes) else checkNotNull(load(retrieval)) { "${retrieval.id} is gone" }
     }
 
     /**
@@ -206,7 +238,7 @@ class Ingestion(
      * age, and this clock must be within the tolerance of one of the two. Not of anything between them: a clock days
      * wrong would pass an answer held for a week.
      */
-    private fun clockProblem(answer: FetchResult.Answer): String? {
+    private fun clockProblem(answer: FetchResult.Served): String? {
         val made = answer.headers["date"]?.let(::parseHttpDate) ?: return null
         val now = now()
         // Two caches in a row each state their own age, and the present is then the date plus both.
@@ -220,10 +252,10 @@ class Ingestion(
      * Read as today's, it would put back the figures the publisher has since revised, as a revision nobody made.
      * So an answer made before an earlier capture of the same address, and different from it, is not kept.
      */
-    private suspend fun staleProblem(request: SourceRequest, answer: FetchResult.Answer, datasetId: String): String? {
+    private suspend fun staleProblem(request: SourceRequest, answer: FetchResult.Served, datasetId: String): String? {
         val made = madeAt(answer.headers, now())
         if (Duration.between(made, now()) <= CLOCK_TOLERANCE) return null
-        val content = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(answer.bytes))
+        val content = answer.sha256
         val since = store.groups(datasetId).filter { it.distributionId == request.distributionId && it.capturedAt > made }
         val newer = store.retrievalsById(since.flatMap { it.retrievalIds }.toSet()).values
             // A fragment is ours, never sent: some addresses carry the window in it, and it differs every night.
@@ -294,12 +326,12 @@ class Ingestion(
         val retrievals = store.retrievalsById(group.retrievalIds.toSet())
         val read = group.retrievalIds.map { id ->
             val retrieval = retrievals.getValue(id)
-            val bytes = try {
-                artifacts.get(retrieval.contentSha256)
+            val artifact = try {
+                load(retrieval)
             } catch (_: CorruptArtifact) {
                 return finding(group, "corrupt-artifact", QualityDimension.INTEGRITY, "The stored bytes of $id no longer match their hash")
             }
-            Artifact(retrieval, bytes ?: return finding(group, "lost-artifact", QualityDimension.INTEGRITY, "The bytes of $id are gone"))
+            artifact ?: return finding(group, "lost-artifact", QualityDimension.INTEGRITY, "The bytes of $id are gone")
         }
 
         val interpretation = try {

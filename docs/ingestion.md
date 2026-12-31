@@ -358,7 +358,7 @@ concludes groups that earlier runs captured, without the network, then plans, ca
 | Trouble outside the data (disk, connection) | The run stops and the group waits. After failing in 3 runs it is set aside with `ingestion.gave-up` |
 | HTTP status | Each request lists the statuses that are answers. BCB says "nothing in this window" with 404 |
 | Retries | 3 per request, with backoff, for connection errors, 408, 425, 429 and 5xx. A longer `Retry-After` is stored and honoured by later runs |
-| Bounds per run | 1 s between requests to a host, 500 requests, 2 hours, 32 MB and 60 s per answer. A host is left alone after 3 failed requests in a row |
+| Bounds per run | 1 s between requests to a host, 500 requests, 2 hours, 32 MB and 60 s per answer unless its distribution has an allowance (see "Large files"). A host is left alone after 3 failed requests in a row |
 | Clock | Nothing is captured if this clock is behind the last capture, or over an hour from the server's `Date`, from that date plus an age a cache states in `Age` or `X-Varnish-Age`, and from that date plus both (caches state the present in any of these ways). An age over 400 days vouches for nothing |
 | Stale copy | An answer a cache made before an earlier capture of the same address, and whose bytes differ from it, is not kept: another machine of the cache is serving an older edition. The group fails and the next run asks again. Known limits: a page that differs on every rendering, or a good file served after a night's error page, is refused until the cache renews it |
 | Interrupted capture | Artifacts up to an hour old join the next group instead of being fetched again |
@@ -378,7 +378,42 @@ for what a person or an agent downloaded.
 | Time | `retrievedAt` is when this system first held the bytes. `acquiredAt` is the actor's claim, and may not be later |
 | Meaning | Nothing kept this way is an observation. It belongs to no retrieval group until a service interprets it, and `report` lists it as "kept as files, not interpreted" |
 | Same bytes again | Recorded again, as another sighting of that edition |
-| Checks | `verify` hashes these artifacts too. A capture takes the writer lock, so it never runs beside an ingestion |
+| Checks | `verify` hashes these artifacts too. A capture takes the writer lock, so it never runs beside an ingestion, except to download a large file |
+| Expected hash | `--sha256 HASH`, for one address: a file that hashes to anything else is not kept |
+
+`inspect SHA256` describes a kept file for whoever will write its parser: the entries of an archive, the sheets, first row and
+likely header of a workbook, the first line and number of lines of a text. It reads everything and records nothing.
+
+### Large files (added 2026-12-31)
+
+An answer is held in memory and may take 32 MiB. A distribution may have an **allowance** above that, listed in
+`PortfolioPart.allowances` (`Archives.kt`), up to a ceiling of 512 MiB in code. Each one is the owner's decision. Two have one:
+
+| Distribution | Each file | All files kept |
+|---|---|---|
+| `mte-novo-caged-tables` | 512 MiB | 1 GiB |
+| `bcb-scr-data-files` | 512 MiB | 3 GiB |
+
+| Subject | Rule |
+|---|---|
+| Path of the bytes | Into `$OBSERVATORIO_HOME/incoming/KEY.part` as they arrive, one batch of buffers at a time. Flushed, read back and hashed whole, moved into the store in one step, and only then recorded |
+| Limits | The declared length is judged before the first byte, and every batch after that. A declared length must be the received one. One run takes at most 1 GiB of large files |
+| Disk | 20 GB must stay free, counting what is still to come. Looked at before, and every 8 MiB. Nothing is deleted to make room |
+| Time | 60 s without a byte, or under 128 KiB/s on average after the first minute, ends the try |
+| Interruption | Every 8 MiB is flushed and noted in `KEY.meta`. The next try of the same address goes on from there with `Range` and `If-Range`, if the source gave a strong `ETag` or a `Last-Modified` at least a minute old. A part of another file, or of the wrong place, is discarded and the download starts over |
+| Lock | The download runs beside an ingestion. The writer lock is taken to record the file. If it is busy then, the file stays, and capturing it again asks for one byte |
+| Leftovers | `report` lists them. A capture removes a download nobody went on with for 7 days, and whatever a dead process had unpacked. A lock of the operating system tells what is still in use |
+| Backup | `incoming` is beside `artifacts`, not in it, so no backup copies it. Both must be on one filesystem |
+| Reading | `Artifact.bytes` refuses for a large file. `Artifact.content` gives streams, and `Artifact.scratch` a place for an archive inside an archive |
+
+A crash after the move and before the row leaves a blob nothing refers to, as with small files, and the next capture downloads it again.
+
+**Archives** (`Archive.kt`) are read from their own index. Entries, bytes of each and of all, and the ratio are counted while unpacking.
+Size and checksum must match. Refused: encrypted entries, links, unsafe or repeated names, entries that overlap, packing other
+than deflate, and an archive inside an archive unless the reader expects one level. `Xlsx.stream` gives a workbook's rows
+one at a time and keeps only its shared texts. `boundedLines` does the same for a text file, with a limit on each line.
+
+On 2026-12-31 `Xlsx.stream` gave the same 66 million cells as `Xlsx.read` for every workbook kept until then, 4,279 of them in 234 files.
 
 A distribution without a service is an archive (`Archives.kt`). Not built yet: the command that hands kept artifacts
 to a service once one can read them.
