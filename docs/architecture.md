@@ -2,12 +2,12 @@
 
 > Source-oriented ingestion, domain-oriented composition, unified execution.
 
-Everything runs in one JVM process, started by a command. There is no server or scheduler. `ingest`
-fetches from BCB and IBGE into PostgreSQL, and `query` answers from it. The in-memory sample remains for
+Each command is one JVM process. `ingest` fetches from the sources into PostgreSQL, `query` answers one question
+from it, and `serve` goes on answering over HTTP on the loopback address, for [the browser client](research-client.md). The in-memory sample remains for
 tests and for trying the graph without a database.
 
 ```
-command line / tests
+command line / tests / HttpService ◀── browser (web)
         │ GraphQL, in-process
 KnowledgeRuntime (Viaduct 3.0.0)
   ├── tenants/economy ──GraphQL──▶ tenants/catalog
@@ -34,7 +34,8 @@ Observatory ──▶ Ingestion ─────────┘      (ingestion: 
 | `postgres-store` | `PostgresKnowledgeStore` and its migrations | `ingestion` |
 | `tenants/catalog` | The shared graph vocabulary, and the only access to storage | `knowledge`, Viaduct |
 | `tenants/economy` | Economic concepts and derived values | Viaduct only |
-| root | `Observatory`, `KnowledgeRuntime` and `Main`; GraphQL and killed-process tests | All of the above |
+| root | `Observatory`, `KnowledgeRuntime`, `SeriesFreshness`, `HttpService` with its limits, and `Main`; GraphQL, HTTP and killed-process tests | All of the above |
+| `web` | The browser client, in TypeScript. Not a Gradle project | The GraphQL schema |
 
 Tenants never depend on each other in Gradle. Viaduct merges their schemas, and Economy reads series
 by running a GraphQL query (`ObservationsQuery`). It names its canonical series by internal ID in
@@ -80,8 +81,8 @@ by running a GraphQL query (`ObservationsQuery`). It names its canonical series 
 
 - **Alignment:** every column has `count` entries, and entry *i* of each describes the same period.
 - **Ordering:** periods are distinct and ascending.
-- **Truncation:** `truncated` is true exactly when later matches were left out. The rows returned are
-  the earliest matches.
+- **Truncation:** `truncated` is true exactly when matches were left out. The rows returned are the earliest
+  matches, or the latest if `last` was given.
 
 `ObservationPage` enforces the ordering, and `SeriesObservationsResolver` builds every column from the
 same rows.

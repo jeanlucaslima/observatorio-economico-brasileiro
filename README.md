@@ -1,8 +1,8 @@
 # Observatório Econômico do Brasil
 
 An experimental, executable knowledge graph of Brazilian economic data, built on
-[Viaduct](https://github.com/airbnb/viaduct). It runs locally and in-process, without a server. It ingests
-the daily Selic from Banco Central and 12-month IPCA from IBGE into PostgreSQL, keeping every raw answer.
+[Viaduct](https://github.com/airbnb/viaduct). It runs locally. It ingests series from Brazilian public sources into
+PostgreSQL, keeping every raw answer, and serves them to a browser workspace on the same machine.
 
 ## Run
 
@@ -30,6 +30,13 @@ observatorio query '{ economy { exPostRealInterestRate(month: "2003-05-01") { re
 
 It is safe to stop `ingest` at any moment and to run it again.
 
+To explore the data in a browser, at http://127.0.0.1:8787, see [the research client](docs/research-client.md):
+
+```shell
+(cd web && npm ci && npm run build)
+ops/serve.sh start                     # also: status, restart, stop
+```
+
 ## Test
 
 ```shell
@@ -48,6 +55,7 @@ restricted role are skipped unless `OBSERVATORIO_TEST_RUNTIME_DATABASE_URL` name
 - [Decisions, limitations and open questions](docs/decisions.md)
 - [Source services and publication policies](docs/sources-and-policies.md)
 - [Ingestion architecture](docs/ingestion.md)
+- [Research client](docs/research-client.md): the HTTP server and the browser workspace
 - [Deployment on a dedicated Mac](docs/deployment.md): install, run, back up, restore
 - [PostgreSQL on the development machine](docs/postgresql.md)
 - [Source inventory and ingestion queue](docs/sources/README.md), and [the campaign](docs/sources/campaign.md)

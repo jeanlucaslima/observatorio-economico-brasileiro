@@ -35,7 +35,13 @@
 | Windows to ingest are explicit. `assess()` only reports | Learn how real sources behave before letting it decide |
 | Commit times are whole milliseconds | The graph shows no more, so a finer `recordedBy` could not be given back. Found with real data |
 | Bank holidays are computed from the law, and trusted from 2017 | They match every day the Selic was published from 2017 to 2026 |
-| Deferred: HTTP, scheduling, MCP, agents, frontend, `Place` | Not needed to validate the runtime |
+| HTTP comes from the JDK's own server, on 127.0.0.1 only | One local user, and no new dependency |
+| What an operation may cost is judged from its text, before it runs | Viaduct offers no such limit. Time and size limits stop what the estimate misses |
+| Search folds accents with `translate` in SQL, by the same table as in Kotlin | The role may not create extensions or indexes, and a scan takes about 150 ms |
+| A revision's origin is told from the bytes and the parser version | It separates our new readings from the publisher's changes, and says when neither is shown |
+| The chart has one point for every calendar day | The library spaces points evenly, whatever time lies between them |
+| Display calculations happen in the browser and are never stored | They are views, not observations |
+| Deferred: MCP, agents, `Place` | Not needed yet |
 
 ## Known limitations
 
@@ -47,10 +53,11 @@
 - **Short gaps in daily Selic go unnoticed.** Without a business-day calendar, only gaps of more than
   5 days between rates are detected.
 - **No methodologies in the sample.** The model supports them, but none were verified.
-- **Catalog lists do not report truncation.** They return at most `limit` entries.
+- **Plain catalog lists do not report truncation.** They return at most `limit` entries. `search` and the other
+  pages say how many there are in all.
 - **Observations are not batched across series.** Each `Series.observations` field makes one store call.
-- **No query cost limits** beyond per-field `limit` arguments.
-- **Resolver injection is minimal.** `ConstructorInjector` binds the two readers by type.
+- **Query cost is limited only over HTTP.** The `query` command has just the per-field `limit` arguments.
+- **Resolver injection is minimal.** `ConstructorInjector` binds the readers by type.
 
 ## Open questions
 
