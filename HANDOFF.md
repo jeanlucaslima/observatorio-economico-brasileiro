@@ -10,7 +10,7 @@ it links to are all there is to know: nothing depends on earlier conversations.
 ## Session update, 2026-12-30 (integration): one release for the acquisition and the client
 
 - **Installed release: `62e2257`**, from a clean clone, after `fullTest` on that commit: 691 unit and 72 PostgreSQL tests, none skipped. Later commits change documents only. Local `main` and
-  `research-client` are the same commit. Not pushed.
+  `research-client` are the same commit. Pushed to `origin/main` on 31 December.
 - **Going back:** `ln -sfn 04f533743ffa ~/observatorio/app/current`. No migration was added. A backup from before the ingestion below is in `data/backups/`.
 - **52 captures** (39 files acquired by an agent, 13 of IF.data by our own fetcher) are in the archives, and `report` and `verify` count them all: 6,180 artifacts intact.
   What they hold, their terms and their traps: [acquired files](docs/sources/acquired-files.md).
@@ -29,7 +29,7 @@ and develop them, their limits and their design are in [docs/research-client.md]
 
 - **Where:** http://127.0.0.1:8787, playground at `/playground`. `ops/serve.sh start|stop|restart|status`, from this
   repository. It runs from `build/install`, not from the release in `~/observatorio`, and nothing restarts it.
-- **State:** on `main`, not pushed. That session only read the database.
+- **State:** on `main`, since pushed. That session only read the database.
 - **Installed** since, with the integration above.
 
 ### What the shared storage code means for ingestion
