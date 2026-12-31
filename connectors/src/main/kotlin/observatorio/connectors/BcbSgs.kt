@@ -569,7 +569,8 @@ private fun formalJobsOfSection(code: Int, activity: String, label: String, word
 
 /**
  * The stock by section of the CNAE 2.0, which the source starts in 2007. Sections D and E make up the industrial
- * utilities (28767); H to Q and the other services are parts of the services total (28772).
+ * utilities (28767). The services total (28772) takes in sections H to U, but 28773 to 28783 add to about 1.15 million
+ * jobs less (October and November 2026), so 28783 is not all of the sections after Q. Which it holds is not established.
  */
 private val FORMAL_JOBS_BY_SECTION: List<SgsEntry> = listOf(
     formalJobsOfSection(28768, "electricity-gas", "Eletricidade e gás", "electricity and gas"),
