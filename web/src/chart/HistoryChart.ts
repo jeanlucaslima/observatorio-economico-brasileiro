@@ -7,7 +7,7 @@ import { indexContaining, lastStartingBy, toIso, type Day } from '../domain/cale
 import { formatAxis } from '../domain/decimal'
 import type { Path } from '../domain/gaps'
 import { drawActivePeriod, drawGaps, drawNumbers, drawPath, LANE_HEIGHT, type Context, type LineNumber } from './draw'
-import { calendarTimes, clampRange, sliceFor, xOf, type Calendar, type Scale } from './geometry'
+import { clampRange, sliceFor, timeline, xOf, type Calendar, type Scale } from './geometry'
 
 export interface ChartSeries {
   id: string
@@ -105,7 +105,10 @@ export class HistoryChart {
       rightPriceScale: { minimumWidth: 64 },
       leftPriceScale: { minimumWidth: 64 },
     })
-    this.timeline = this.chart.addSeries(LineSeries, { visible: false, lastValueVisible: false, priceLineVisible: false })
+    this.timeline = this.chart.addSeries(LineSeries, {
+      // On a scale of its own, so that its one value never counts for the range of the others.
+      priceScaleId: 'timeline', visible: false, crosshairMarkerVisible: false, lastValueVisible: false, priceLineVisible: false,
+    })
     this.setTheme(theme)
     // Panning and zooming go on for a moment after the last event, because the library eases them out.
     const settle = () => { this.userUntil = performance.now() + 1000 }
@@ -141,7 +144,7 @@ export class HistoryChart {
     this.bridgeGaps = content.bridgeGaps
     if (content.calendar.from !== this.calendar.from || content.calendar.to !== this.calendar.to) {
       this.calendar = content.calendar
-      this.timeline.setData(calendarTimes(content.calendar).map((time) => ({ time: time as UTCTimestamp })))
+      this.timeline.setData(timeline(content.calendar) as { time: UTCTimestamp }[])
     }
     this.chart.applyOptions({
       rightPriceScale: { visible: true },
@@ -286,8 +289,10 @@ export class HistoryChart {
   private overlay(index: number): IPanePrimitive<Time> {
     const drawLanes = (ctx: Context, size: Size) => {
       const withGaps = (this.panes[index] ?? []).filter(({ series }) => series.path.gaps.length)
+      ctx.font = `11px ${this.theme.font}`
       withGaps.forEach(({ series }, i) => {
-        drawGaps(ctx, series.path.gaps, this.scale(), size.width, size.height - 6 - (withGaps.length - 1 - i) * LANE_HEIGHT, series.color)
+        drawGaps(ctx, series.path.gaps, this.scale(), size.width, size.height - 6 - (withGaps.length - 1 - i) * LANE_HEIGHT,
+          { number: series.number, color: series.color, ink: this.theme.text, surface: this.theme.surface })
       })
     }
     const drawHover = (ctx: Context, size: Size) => {
@@ -316,7 +321,7 @@ export class HistoryChart {
         const p = drawn[lastStartingBy(drawn, scale.origin + (size.width - scale.x0) / scale.pixelsPerDay)]
         const y = p ? api.priceToCoordinate(p.value) : null
         const x = p ? xOf(scale, series.style === 'steps' ? p.end + 1 : p.start) : -1
-        return y === null || x < 0 ? [] : [{ number: series.number, color: series.color, x: Math.min(x, size.width), y }]
+        return y === null || x < -4 ? [] : [{ number: series.number, color: series.color, x: Math.min(x, size.width), y }]
       })
       ctx.font = `600 11px ${this.theme.font}`
       drawNumbers(ctx, labels, { width: size.width, top: this.insets[index] ?? 0, bottom: size.height }, { ink: this.theme.text, surface: this.theme.surface })

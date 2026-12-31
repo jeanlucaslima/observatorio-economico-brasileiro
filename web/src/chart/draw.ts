@@ -145,14 +145,37 @@ function polygon(ctx: Context, corners: [number, number][]): void {
 export const LANE_HEIGHT = 8
 
 /** Marks the periods without a value on a line of their own at the foot of the pane, one line per series. */
-export function drawGaps(ctx: Context, gaps: readonly Gap[], scale: Scale, width: number, y: number, color: string): void {
+export function drawGaps(
+  ctx: Context, gaps: readonly Gap[], scale: Scale, width: number, y: number,
+  { number, color, ink, surface }: { number: number; color: string; ink: string; surface: string },
+): void {
   let covered = -Infinity
   for (const gap of gaps) {
     const left = xOf(scale, gap.start)
     const right = xOf(scale, gap.end + 1)
     if (right < 0 || left > width || right <= covered + 0.5) continue
     covered = Math.max(right, left + 1)
-    drawGap(ctx, gap.reason, Math.max(left, -5), Math.min(right, width + 5), y, color)
+    const from = Math.max(left, -5)
+    const to = Math.min(right, width + 5)
+    // Nothing recorded at all is easily taken for a line that merely pauses, so it is shaded and named.
+    if (gap.reason === 'ABSENT' && to - from >= 16) {
+      ctx.globalAlpha = 0.1
+      ctx.fillStyle = color
+      ctx.fillRect(from, 0, to - from, y)
+      ctx.globalAlpha = 1
+    }
+    drawGap(ctx, gap.reason, from, to, y, color)
+    if (gap.reason === 'ABSENT') {
+      const text = `${number} no record`
+      const room = ctx.measureText(text).width + 8
+      if (to - from < room + 12) continue
+      ctx.fillStyle = surface
+      ctx.fillRect((from + to - room) / 2, y - 7, room, 14)
+      ctx.fillStyle = ink
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(text, (from + to) / 2, y)
+    }
   }
 }
 
@@ -160,10 +183,15 @@ export function drawGap(ctx: Context, reason: GapReason, left: number, right: nu
   ctx.strokeStyle = color
   ctx.fillStyle = color
   ctx.lineWidth = 1.25
-  if (reason === 'ABSENT' || reason === 'NOT_CALCULATED') {
-    ctx.globalAlpha = reason === 'ABSENT' ? 1 : 0.45
+  if (reason === 'NOT_CALCULATED') {
+    ctx.globalAlpha = 0.45
     stroke(ctx, [{ x: left, y }, { x: Math.max(right, left + 1), y }], [1, 3], 1.5)
     ctx.globalAlpha = 1
+    return
+  }
+  if (reason === 'ABSENT') {
+    stroke(ctx, [{ x: left, y }, { x: Math.max(right, left + 1), y }], [], 1.5)
+    if (right - left >= 7) for (const x of [left + 0.75, right - 0.75]) stroke(ctx, [{ x, y: y - 3 }, { x, y: y + 3 }], [], 1.5)
     return
   }
   if (right - left < 7) {

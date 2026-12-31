@@ -34,6 +34,14 @@ export function calendarTimes(calendar: Calendar): number[] {
   return Array.from({ length: calendar.to - calendar.from + 1 }, (_, i) => (calendar.from + i) * 86_400)
 }
 
+/**
+ * The points of the hidden series that spans the time axis. All are empty but the last: the library lets nobody
+ * scroll past the last point with data, so periods without a value at the end could not be reached.
+ */
+export function timeline(calendar: Calendar): { time: number; value?: number }[] {
+  return calendarTimes(calendar).map((time, i, all) => (i === all.length - 1 ? { time, value: 0 } : { time }))
+}
+
 /** Maps days to pixels. A period covers the pixels from its first day up to the day after its last. */
 export interface Scale {
   origin: Day
