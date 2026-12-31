@@ -15,6 +15,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import observatorio.source.Archive
+import observatorio.source.BytesContent
+import observatorio.source.Scratch
 
 private const val HEAD = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"""
 private const val MAIN = """xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main""""
@@ -333,5 +336,51 @@ class XlsxTest {
     fun `gives the same result each time`() {
         val bytes = zip(parts("""<row><c><v>1.50</v></c><c t="s"><v>0</v></c></row>""", "<si><t>a</t></si>"))
         assertEquals(Xlsx.read(bytes).sheets.single().rows.single().cells, Xlsx.read(bytes).sheets.single().rows.single().cells)
+    }
+
+    private fun streamed(bytes: ByteArray, limits: Xlsx.StreamLimits = Xlsx.StreamLimits()) =
+        Xlsx.stream(Archive.open(BytesContent(bytes)), limits).let { book -> book.sheets.associate { sheet -> sheet.name to buildList { book.rows(sheet.name, ::add) } } }
+
+    @Test
+    fun `row by row gives the same cells as the whole`() {
+        val rows = """<row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" s="1"><v>45000.5</v></c></row><row r="2"/><row r="7"><c t="b"><v>1</v></c><c t="e"><v>#N/A</v></c><c t="inlineStr"><is><t>x</t></is></c></row>"""
+        val bytes = zip(parts(rows, "<si><r><t>a</t></r><r><t>b</t></r></si>", """<cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs>""", """<workbookPr date1904="1"/>"""))
+        val whole = Xlsx.read(bytes).sheets.single()
+        val stream = streamed(bytes).getValue("Data")
+        assertEquals(whole.rows.map { it.index to it.cells }, stream.map { it.index to it.cells })
+        assertTrue(Xlsx.stream(Archive.open(BytesContent(bytes))).date1904)
+    }
+
+    @Test
+    fun `row by row refuses what it cannot sort or hold, and lets the caller's own failure through`() {
+        val apart = zip(parts("""<row r="2"><c><v>1</v></c></row><row r="1"><c><v>1</v></c></row>"""))
+        assertEquals(2, Xlsx.read(apart).sheets.single().rows.size)
+        assertContains(assertFailsWith<UnreadableWorkbook> { streamed(apart) }.message!!, "after row 2")
+        val texts = zip(parts("", "<si><t>abcde</t></si>".repeat(10)))
+        streamed(texts, Xlsx.StreamLimits(10, 50))
+        assertFailsWith<UnreadableWorkbook> { streamed(texts, Xlsx.StreamLimits(9, 50)) }
+        assertFailsWith<UnreadableWorkbook> { streamed(texts, Xlsx.StreamLimits(10, 49)) }
+        val cut = zip(parts("""<row r="1"><c><v>1</v></c></row>""").mapValues { (name, text) -> if ("sheet1" in name) text.dropLast(20) else text })
+        assertFailsWith<UnreadableWorkbook> { streamed(cut) }
+        val book = Xlsx.stream(Archive.open(BytesContent(zip(parts("""<row r="1"><c><v>1</v></c></row>""")))))
+        assertContains(assertFailsWith<IllegalStateException> { book.rows("Data") { error("mine") } }.message!!, "mine")
+    }
+
+    @Test
+    fun `describes archives, workbooks inside them, and texts`() {
+        val book = zip(parts("""<row r="1"><c t="str"><v>Título</v></c></row><row r="3"><c t="str"><v>Mês</v></c><c t="str"><v>Valor</v></c></row>"""))
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            mapOf("tabelas.xlsx" to book, "dados.csv" to "mês;valor\n1;2\n".toByteArray(Charsets.ISO_8859_1), "x.bin" to ByteArray(9)).forEach { (name, bytes) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
+            }
+        }
+        val said = describe(BytesContent(out.toByteArray()), Scratch.MEMORY)
+        listOf(
+            "Archive of 3 entries", "Workbook of 1 sheets", "'Data': 2 rows with something, to row 3, 3 cells", "first row: row 1, Título", "most labels near the top: row 3, Mês | Valor",
+            "Text, windows-1252, 2 lines, starting mês;valor", "Not a text: 9 bytes",
+        ).forEach { assertContains(said, it) }
+        assertContains(describe(BytesContent("a,b\n1,2".toByteArray()), Scratch.MEMORY), "Text, UTF-8, 2 lines, starting a,b")
     }
 }

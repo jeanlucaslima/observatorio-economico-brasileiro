@@ -3,6 +3,7 @@ package observatorio.connectors
 import observatorio.knowledge.Dataset
 import observatorio.knowledge.Distribution
 import observatorio.knowledge.Source
+import observatorio.source.Allowance
 
 internal val STN = Source("stn", "STN", "Secretaria do Tesouro Nacional", "https://www.tesourotransparente.gov.br")
 
@@ -29,6 +30,11 @@ private val IFDATA = Dataset(
     "bcb-ifdata", "IFDATA", "IF.data: dados selecionados de instituições financeiras", BCB.id, "https://www3.bcb.gov.br/ifdata/", "ODbL",
 )
 
+/** The licence is the one the Banco Central's open data catalogue states for SCR.data. */
+private val SCR_DATA = Dataset(
+    "bcb-scr-data", "SCR_DATA", "SCR.data: operações de crédito do Sistema Financeiro Nacional", BCB.id, "https://dadosabertos.bcb.gov.br/dataset/scr_data", "ODbL",
+)
+
 /**
  * Files kept as they are because their publisher overwrites or replaces them, and no parser reads them yet.
  *
@@ -37,7 +43,7 @@ private val IFDATA = Dataset(
  */
 internal fun archives() = PortfolioPart(
     sources = listOf(MTE, CONFAZ),
-    datasets = listOf(CAGED, STATE_TAXES, IFDATA),
+    datasets = listOf(CAGED, STATE_TAXES, IFDATA, SCR_DATA),
     distributions = listOf(
         // The dataset and the service that reads the workbooks still linked are in `MapaDeEmpresas.kt`.
         Distribution("memp-mapa-de-empresas-files", MAPA.id, "Monthly workbooks linked from the open data page", MAPA.url),
@@ -62,5 +68,11 @@ internal fun archives() = PortfolioPart(
         Distribution("bcb-ifdata-files", IFDATA.id, "The JSON files that the query page reads", "https://www3.bcb.gov.br/ifdata/rest/relatorios2025a2030"),
         // The page builds the CSV in the browser and adds up the totals by segment itself: the Banco Central does not state them.
         Distribution("bcb-ifdata-page-exports", IFDATA.id, "CSV files made by the query page, for checking a reader. Not data", IFDATA.url),
+        // One address for each year since 2012, `scrdata_2025.zip` for example, and each may be replaced at any time. It states no totals.
+        Distribution("bcb-scr-data-files", SCR_DATA.id, "Yearly ZIP files, version 2 of the method", "https://www.bcb.gov.br/pda/desig/"),
+    ),
+    allowances = mapOf(
+        "mte-novo-caged-tables" to Allowance(perFile = 512L shl 20, inAll = 1L shl 30),
+        "bcb-scr-data-files" to Allowance(perFile = 512L shl 20, inAll = 3L shl 30),
     ),
 )
