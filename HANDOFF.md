@@ -3,9 +3,24 @@
 State as of 2026-12-29. The project is leaving the development machine for a dedicated Mac mini. This file and what
 it links to are all there is to know: nothing depends on earlier conversations.
 
-> **Read the research client's update just below first**, then the overnight campaign's. They supersede everything
+> **Read the integration update just below first**, then the research client's and the overnight campaign's. They supersede everything
 > after them where they disagree, including the earlier update of the same day (deployment onto this machine, the
 > first twelve series).
+
+## Session update, 2026-12-30 (integration): one release for the acquisition and the client
+
+- **Installed release: `62e2257`**, from a clean clone, after `fullTest` on that commit: 691 unit and 72 PostgreSQL tests, none skipped. Later commits change documents only. Local `main` and
+  `research-client` are the same commit. Not pushed.
+- **Going back:** `ln -sfn 04f533743ffa ~/observatorio/app/current`. No migration was added. A backup from before the ingestion below is in `data/backups/`.
+- **52 captures** (39 files acquired by an agent, 13 of IF.data by our own fetcher) are in the archives, and `report` and `verify` count them all: 6,180 artifacts intact.
+  What they hold, their terms and their traps: [acquired files](docs/sources/acquired-files.md).
+- **First real ingestion with the refactored storage**, supervised: 16 on-request ONS inflow series from 20 December. Expected from the publisher's file beforehand and obtained: 16 new and 144 revised values. A second
+  run: 160 unchanged. All 160 equal the file; old and new values cite their own artifacts; the log has no gap, no revision lacks evidence. `report` equals the old release's, except for the new archives.
+- **The nightly job** (22:30) uses this release from 31 December on. It did not overlap: the 30 December run had ended, still on `04f5337`, with 266 new and 3,393 revised values. **Read the 31 December log**: it is the first unattended run of this
+  code. `report` alone takes about 10 minutes, as before.
+- **59 series say `SYNC_FAILED`** (IBGE 6579 for 2026 and 3065 for December). Not a fault of the sources or the release: a value for a period that has not ended cannot be `OBSERVED`, so it is quarantined. It should settle once the period ends.
+- **The client's server on 8787** still runs the build from before the integration. The new release was checked with a temporary server: same answers, search, chart and table work. To update it: `./gradlew installDist`, then `ops/serve.sh restart`.
+- **Waiting for the owner:** the proposals for [IF.data](docs/proposals/ifdata-connector.md), [derived observations](docs/proposals/derived-observations.md) and [larger files](docs/proposals/large-artifacts.md). Then the `.xls` reader (a priority) and CONFAZ.
 
 ## Session update, 2026-12-30 (research client): a local server and a browser workspace
 
@@ -14,9 +29,8 @@ and develop them, their limits and their design are in [docs/research-client.md]
 
 - **Where:** http://127.0.0.1:8787, playground at `/playground`. `ops/serve.sh start|stop|restart|status`, from this
   repository. It runs from `build/install`, not from the release in `~/observatorio`, and nothing restarts it.
-- **State:** on `main`, not pushed. The database was only read: still 5,289 commits, the last at 07:12 (Brasília) that day.
-- **The installed release is still `04f5337`.** The nightly run does not use any of this code until someone runs
-  `ops/install.sh`, which writes outside the repository and so needs the owner's word.
+- **State:** on `main`, not pushed. That session only read the database.
+- **Installed** since, with the integration above.
 
 ### What the shared storage code means for ingestion
 The code of the engine, the connectors and the scheduler did not change. `PostgresKnowledgeStore` did: `logs`, which
@@ -28,8 +42,7 @@ blocks. No migration, table or privilege changed. Checked on 2026-12-30:
 - The installed release and the new code gave the same `logs`, findings and quarantine for all 14,297 series
   (1,739,450 periods) of the live database, in the same time.
 - Both also gave the same `report`, line by line: what is missing, due or unchecked in every series.
-- A real ingestion with the new code has not been run. Watch the first one after `ops/install.sh`: with nothing new
-  at the sources it should report no revisions.
+- A real ingestion has since been run and checked: see the integration above.
 
 ### Tests that need PostgreSQL
 They write only throwaway schemas in `observatorio_test`. The owner allowed them on 2026-12-30 for that database;
@@ -41,7 +54,7 @@ repository, so point `JAVA_TOOL_OPTIONS` at `-Djava.io.tmpdir=$PWD/data/test-tmp
   home is set to. Use Chromium only, unless the owner allows it.
 - 54 retrievals have `file:` addresses with a path on this machine. The client shows them as provenance.
 - Some SEADE growth rates are stored with the transformation `NONE`, which is a matter for ingestion.
-- Vintages, corrections by a source, withdrawn and ambiguous values are tested only with synthetic data: none exist yet.
+- Vintages, withdrawn and ambiguous values are tested only with synthetic data. Real corrections by a source now exist, and the client shows both values.
 - Not tested: Safari itself, screen readers, touch.
 
 ## Session update, 2026-12-30 (overnight campaign) — from 12 series to 14,297
@@ -183,15 +196,15 @@ by years or by dataset when a group is larger.
 ### Decisions needed from the owner
 1. **Nightly request budget.** A run may make 500 requests and the nightly one now plans 429 first requests (445 made), because `ingest` asks every source for its whole history every night. About two thirds of the series are therefore ingested only when named (most SGS rounds, SICONFI, the yearly and census SIDRA tables, ONS inflow and marginal cost, SENATRAN, the yearbooks, Ipea, trade by partner), and nothing refreshes them. Choose: a need-driven nightly run (ask only for what is due), a higher limit, or a second scheduled job. I changed neither the limit nor the scheduler.
 2. **MDIC trade data needs a manual step.** `balanca.mdic.gov.br` omits its intermediate certificate. `ops/acquire-comex.sh` downloads with `curl` (which verifies) and records the acquisition; it is not in the nightly run. Alternative: allow the JDK to fetch missing intermediates (`com.sun.security.enableAIAcaIssuers`), which is a security setting and yours to decide.
-3. **Figures that would be our own sums.** Two connectors are written, tested and parked on local branches, not merged and not ingested: `pending/anac-sums` (air transport: national totals summed from airline rows) and `pending/transfers-sums` (constitutional transfers to states: months summed from ten-day amounts, incomplete months dropped by a rule). Decide whether derived sums may be stored as observations, and under which transformation.
+3. **Figures that would be our own sums.** Approved in principle on 2026-12-30, if the recipe, inputs, scope and completeness are explicit and the result cannot be taken for a stated figure: [proposed rules](docs/proposals/derived-observations.md). Two connectors wait on local branches, `pending/anac-sums` and `pending/transfers-sums`. They predate the rules and must be reworked, not merged as they are.
 4. **Licences that forbid derivatives.** gov.br sites of the Receita Federal, MDIC, ANP, MEMP and MTE state CC BY-ND 3.0. Reading and storing is done; republishing transformed data needs your decision. SEADE, the MDS tool, SICONFI and the CTB state no licence. Two committed test fixtures are the Receita's real workbooks.
 5. **MDS route.** Bolsa Família and Cadastro Único are read from the VIS DATA tool's JSON output, addressed by table tokens taken from its catalogue. It is public and unauthenticated but not a documented API. Accept or drop.
 6. **Period conventions still open.** Focus expectations (not ingested); PNAD moving quarters (not read); IPCA-15, which IBGE labels with a calendar month but publishes about the 25th, so the engine holds each month until it ends; the yearly population estimate, held until January for the same reason.
 7. **Past editions as vintages.** 86 past RTN workbooks are kept as files. Reading them as what was known at the time needs the `VERSION_AVAILABILITY` claim in the engine.
 8. **SIDRA's `-`.** IBGE means zero; the reader records missing. Decide before crop tables are added.
 9. **Series identity choices made tonight that cannot change later.** Fiscal ratios of the states are split where the denominator's definition changed (personnel 2016/17, debt 2019/20); SICONFI revenue series are split at the 2018 reclassification; ANEEL capacity is `IRREGULAR` in frequency; SEADE's "12 months on the previous 12" has no transformation of its own; the monthly Pix series live in dataset `bcb-payments`; indicator id `credit-interest-nonearmarked` names the total rate (a misnomer kept). If any is wrong, the fix is a new series, not an edit.
-10. **Mapa de Empresas history.** All 20 bulletins and five sample exports of the panel are now kept, unread ([acquired files](docs/sources/acquired-files.md)). Decide: whether the panel's openings and closures by date, which are today's register and not past observations, are wanted as series; and whether CC BY-ND 3.0 allows us to publish what we read.
-11. **Novo CAGED.** Nine workbooks kept, unread: every month from January 2020 to May 2024. Later ones are only on Google Drive, which is not fetched. Decide: whether a person downloads one recent workbook (reported as 45 MB, over the 32 MiB limit), which should restate the whole series; and the same CC BY-ND question.
+10. **Mapa de Empresas history.** Decided on 2026-12-30: bulletins and panel reconstructions are separate series. The panel is not a complete historical count ([why](docs/sources/acquired-files.md#mapa-de-empresas)). Publication outside is not approved.
+11. **Novo CAGED.** Nine workbooks kept, unread: every month from January 2020 to May 2024. Later ones are only on Google Drive. Open: whether a person downloads one recent workbook, which needs [larger files](docs/proposals/large-artifacts.md). Publication outside is not approved.
 12. **Still pending from before, untouched:** DataJud, Serasa, FGV, FipeZAP, FRED.
 13. **A bimonthly frequency.** The states' budget execution reports (RREO) are bimonthly and cumulative within the year. The model has no such frequency, and no transformation for an amount accumulated in the year (the year-to-date one is used for percentage changes). Both become part of a series' identity. Not built; a full history is 1,800 requests or more, so it would be on request.
 14. **The ANP's "available gas".** Read but held on request: the ANP's dictionary does not define it, 678 cells are negative, and it differs from production less reinjection, flaring and own use in 344 of 7,015 state-months. Keep, or drop.
@@ -211,7 +224,7 @@ by years or by dataset when a group is larger.
 28. **Source inconsistencies found by the third review, kept as served.** Gross external debt (SGS 3684) disagrees with its own breakdowns in 2017 Q3, 2017 Q4 and 2018 Q2 (by up to US$ 20 billion), and floating + fixed (21543 + 21544) fall short of the total from 2023; `mdic-comex-exports-net-kg-cgce-999` states 24 billion kg in August 2022 for US$ 2 million (the national weight spikes with it); CONAB's North region has a yield of 13,784 kg/ha and a first-harvest maize area of 3.8 in 2004 against its states' sums. Decide whether such cells get a finding rule, a quarantine, or stay as they are. Regions are not yet checked against their states.
 29. **Real income and wage bill (SIDRA 5436, 5606) are restated whole at every release** (reviewer's knowledge of PNAD Contínua; not confirmed in the table's metadata). They are now re-read whole; each release will therefore revise every quarter. Decide whether a price-base dimension or vintage is wanted instead.
 30. **SCR.data (credit registry panel).** Rows only, no stated totals; yearly ZIPs of 57–180 MB (2.07 GB in all, rewritten several times a year). Decide (a) whether sums over its rows may be published as derived series (decision 3), and (b) whether to preserve the raw files, which needs a capture limit above 32 MiB with streaming. Note in `~/observatorio/overnight/research/scr-data.md`.
-31. **CONFAZ state taxes.** Found: CONFAZ's own pages link the workbooks, by sector for 1997–2023 (`.xls`) and by CNAE from 2024 (`.xlsx`), both kept, unread ([acquired files](docs/sources/acquired-files.md)). The panel, the token and the old query form are not needed. Decide: two separate sets of series, as recommended there, and an `.xls` reader (decision 25).
+31. **CONFAZ state taxes.** Approved where the licence is established. That is the CNAE workbooks from 2024 (CC BY, dados.gov.br). The sector workbook for 1997–2023 states no licence of its own, and needs the `.xls` reader. Two separate sets of series.
 32. **Size of the catalogue.** The company register by CNAE section and state (9510, 9418) added 3,618 series with three years each. They are stated figures and on request; say if such fine cuts are not wanted and they stay un-refreshed (series cannot be deleted, only left).
 33. **Ipeadata.** Terms found: "de uso público… desde que o Ipeadata seja citado" (no named licence). The real minimum wage and the constant-price series are restated at every release (about 1,000 revisions a month for the minimum wage): keep as revisions, or model the price base. Whether to schedule these 45 series (90 requests) monthly. Three seasonally adjusted series are named "2002 = 100" but behave as 2012 = 100 and were recorded so: confirm.
 34. **Two counts of companies.** SIDRA 9418 gives 10,607,110 companies and organisations for 2024 and 9509 gives 11,222,295 active ones; the difference was not explained (methodology unread). They are kept as different indicators.
