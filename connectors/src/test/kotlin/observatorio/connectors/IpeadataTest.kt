@@ -87,6 +87,24 @@ class IpeadataServiceTest : SourceServiceContract() {
     }
 
     @Test
+    fun `reads the Novo CAGED as the Ministry's, republished, and tells late declarations from season`() {
+        val code = "CAGED12_SALDONAJU12"
+        fun about(source: String) = """{"value":[{"SERCODIGO":"$code","FNTSIGLA":"$source","PERNOME":"Mensal","UNINOME":"Pessoa",
+            "MULNOME":null,"SERSTATUS":"A","SERNOME":"Empregados - saldo - com ajuste - novo Caged"}]}"""
+        val row = value("2026-09-01", "123802.0", code = code)
+        val result = read(row, about = about("Min. Economia/SEPRT/Novo Caged"), code = code)
+        assertEquals(emptyList(), result.problems)
+        assertEquals("123802.0", result.candidates.single().value!!.toPlainString())
+        refused("ipeadata.metadata", read(row, about = about("IPEA"), code = code))
+
+        val portfolio = Portfolio()
+        val series = portfolio.series.single { it.id == "ipea-caged12-saldonaju12" }
+        assertEquals("ipea-ipeadata", series.datasetId)
+        assertEquals("mte", portfolio.indicators.single { it.id == series.indicatorId }.producerId)
+        assertEquals(listOf("BR", "with-late", "unadjusted"), series.dimensions.map { it.code })
+    }
+
+    @Test
     fun `warns of a series no longer active, and still reads it`() {
         val result = read(value("2026-09-01", "1"), about = metadata.replace("\"SERSTATUS\":\"A\"", "\"SERSTATUS\":\"I\""))
         assertEquals(listOf("ipeadata.inactive" to Severity.WARNING), result.problems.map { it.ruleId to it.severity })

@@ -564,6 +564,58 @@ private val FORMAL_JOBS_SERIES: List<SgsEntry> = listOf(
     formalJobs(28784, "all", "Total", "all activities, seasonally adjusted", "1992-01-01", FORMAL_JOBS_ADJUSTED, ADJUSTED),
 )
 
+private fun formalJobsOfSection(code: Int, activity: String, label: String, words: String) =
+    formalJobs(code, activity, label, "$words, not seasonally adjusted", "2007-01-01", FORMAL_JOBS, UNADJUSTED)
+
+/**
+ * The stock by section of the CNAE 2.0, which the source starts in 2007. Sections D and E make up the industrial
+ * utilities (28767). The services total (28772) takes in sections H to U, but 28773 to 28783 add to about 1.15 million
+ * jobs less (October and November 2026), so 28783 is not all of the sections after Q. Which it holds is not established.
+ */
+private val FORMAL_JOBS_BY_SECTION: List<SgsEntry> = listOf(
+    formalJobsOfSection(28768, "electricity-gas", "Eletricidade e gás", "electricity and gas"),
+    formalJobsOfSection(28769, "water-waste", "Água, esgoto, gestão de resíduos e descontaminação", "water, sewerage, waste management and remediation"),
+    formalJobsOfSection(28773, "transport-storage", "Transporte, armazenagem e correio", "transport, storage and mail"),
+    formalJobsOfSection(28774, "accommodation-food", "Alojamento e alimentação", "accommodation and food service"),
+    formalJobsOfSection(28775, "information-communication", "Informação e comunicação", "information and communication"),
+    formalJobsOfSection(28776, "finance-insurance", "Atividades financeiras e seguros", "financial and insurance activities"),
+    formalJobsOfSection(28777, "real-estate", "Atividades imobiliárias", "real estate activities"),
+    formalJobsOfSection(28778, "professional-technical", "Atividades profissionais, científicas e técnicas", "professional, scientific and technical activities"),
+    formalJobsOfSection(28779, "administrative-support", "Atividades administrativas e serviços complementares", "administrative and support services"),
+    formalJobsOfSection(28780, "public-administration", "Administração pública, defesa e seguridade social", "public administration, defence and social security"),
+    formalJobsOfSection(28781, "education", "Educação", "education"),
+    formalJobsOfSection(28782, "health-social", "Saúde e serviços sociais", "health and social work"),
+    formalJobsOfSection(28783, "other-services", "Outras atividades de serviços", "other service activities"),
+)
+
+private val HOUSEHOLD_INCOME = indicator(
+    "household-gross-disposable-income", "Renda Nacional Disponível Bruta das Famílias (RNDBF)",
+    "Gross national disposable income of households: labour income, rents, property income and social benefits, less " +
+        "taxes on income and wealth, social contributions and other current transfers. The Banco Central's monthly estimate, " +
+        "made to agree with IBGE's annual national accounts, which it does not replace and which it revises heavily",
+)
+private val BRL_MILLION_OF_LATEST_MONTH = MeasurementUnit(
+    "brl-million-latest-month-prices", "Millions of reais at prices of the latest month, restated by the source", "R$ mi",
+)
+
+/** The Banco Central restates the whole estimate, and the constant prices move to each new month. */
+private fun householdIncome(code: Int, words: String, unit: MeasurementUnit, adjustment: Dimension) = SgsEntry(
+    code, HOUSEHOLD_INCOME, "Household gross disposable income (RNDBF), Banco Central estimate, $words, three-month moving average",
+    unit, LocalDate.parse("2003-03-01"), earliest = HOUSEHOLDS.first, latest = HOUSEHOLDS.second,
+    revisions = RevisionPolicy(RevisionScope.Everything, Duration.ofDays(30)),
+    dimensions = listOf(
+        if (unit == Units.brlMillion) Dimension("prices", "observatorio-prices", "current", "Preços correntes")
+        else Dimension("prices", "observatorio-prices", "constant-ipca", "Preços constantes (IPCA)"),
+        adjustment,
+    ),
+)
+
+private val HOUSEHOLD_INCOME_SERIES: List<SgsEntry> = listOf(
+    householdIncome(29023, "current prices, not seasonally adjusted", Units.brlMillion, UNADJUSTED),
+    householdIncome(29025, "deflated by the IPCA, not seasonally adjusted", BRL_MILLION_OF_LATEST_MONTH, UNADJUSTED),
+    householdIncome(29027, "deflated by the IPCA, seasonally adjusted", BRL_MILLION_OF_LATEST_MONTH, ADJUSTED),
+)
+
 // Credit by the sector of the borrower's activity and by company size, by who controls the lender, its cost and term,
 // payroll-deducted credit by kind of borrower, broad credit, foreign exchange, external debt and the banks' capital.
 
@@ -1325,7 +1377,7 @@ internal val SGS_SERIES: List<SgsEntry> = listOf(
     of(24364, IBC_BR, "Economic Activity Index (IBC-Br), seasonally adjusted", Units.index, "2003-01-01", ACTIVITY, ADJUSTED),
 ) + STATE_ACTIVITY + REGION_ACTIVITY + CREDIT_MODALITIES + STATE_CREDIT + INFLATION +
     RATES_AND_SAVINGS + BALANCE_OF_PAYMENTS + DEBT_BY_LEVEL + FORMAL_JOBS_SERIES + ROUND_FOUR +
-    PUBLIC_SECTOR_BY_LEVEL + BALANCE_OF_PAYMENTS_DETAIL + NEW_LENDING_DETAIL
+    PUBLIC_SECTOR_BY_LEVEL + BALANCE_OF_PAYMENTS_DETAIL + NEW_LENDING_DETAIL + FORMAL_JOBS_BY_SECTION + HOUSEHOLD_INCOME_SERIES
 
 /** The Banco Central's time series system: one dataset, one API, one line per series in [SGS_SERIES]. */
 internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): PortfolioPart {
@@ -1351,9 +1403,11 @@ internal fun bcbSgs(url: String, entries: List<SgsEntry> = SGS_SERIES): Portfoli
         series = entries.map { Series(it.id, it.code.toString(), it.title, it.indicator.id, sgs.id, it.frequency, it.transformation, it.unit, it.geography + it.dimensions) },
         // One request per series, and a run may make 500 for all sources together. Credit by state (81 monthly series)
         // by modality (47), most of the fourth round (131), the public sector's borrowing and debt by level (103), the
-        // detail of the balance of payments (73) and that of new lending (63) are therefore ingested by name: `ops/observatorio.sh ingest` followed by the ids.
+        // detail of the balance of payments (73), that of new lending (63), formal jobs by section (13) and household
+        // disposable income (3) are therefore ingested by name: `ops/observatorio.sh ingest` followed by the ids.
         seriesOnRequest = (STATE_CREDIT + CREDIT_MODALITIES + ROUND_FOUR.filter { it.code !in ROUND_FOUR_NIGHTLY } + PUBLIC_SECTOR_BY_LEVEL +
-            BALANCE_OF_PAYMENTS_DETAIL + NEW_LENDING_DETAIL)
+            BALANCE_OF_PAYMENTS_DETAIL + NEW_LENDING_DETAIL +
+            FORMAL_JOBS_BY_SECTION + HOUSEHOLD_INCOME_SERIES)
             .filter { it in entries }.mapTo(mutableSetOf()) { it.id },
         services = listOf(
             SgsService(

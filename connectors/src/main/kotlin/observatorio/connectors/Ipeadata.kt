@@ -48,6 +48,15 @@ import observatorio.source.SyncNeed
  * whose stated source is Ipea itself are read here, and only those Ipea computes: none of them is independent
  * evidence of the figures of IBGE or others that they are computed from.
  *
+ * One exception: the national admissions, separations and balance of the Novo CAGED. The Ministry of Labour's
+ * workbooks after May 2024 are only on Google Drive, whose robots.txt forbids fetching them, so Ipea's republication
+ * is read. Their indicators name the Ministry as producer; Ipea is the publisher of the dataset they are read in.
+ * Ipea's metadata state the source as "Min. Economia/SEPRT/Novo Caged", the Ministry's former name. The series start
+ * in January 2020 and are not to be joined to the old CAGED.
+ *
+ * "Com ajuste" and "sem ajuste" there are not seasonal adjustment: the adjusted figures count the declarations
+ * employers delivered late ("Os valores ajustados consideram as declarações entregues fora do prazo").
+ *
  * Terms, as the portal states them: "Os dados disponibilizados no Ipeadata são de uso público. É permitida sua
  * reprodução e utilização em tabelas, gráficos, mapas e textos, desde que o Ipeadata seja citado."
  *
@@ -103,6 +112,8 @@ internal class IpeaEntry(
     val transformation: Transformation = Transformation.NONE,
     /** The usual days from the end of a period to its publication. Our estimate. */
     val lag: LongRange,
+    /** FNTSIGLA, the source Ipea's metadata state: Ipea itself unless the series is one of the exceptions above. */
+    val source: String = "IPEA",
 ) {
     val id = "ipea-" + code.lowercase().replace(Regex("[^a-z0-9]"), "-")
 }
@@ -174,6 +185,33 @@ private val EARNINGS_MASS = indicator(
     "Sum of the usual earnings from all jobs, in current reais. $MONTHLY_ESTIMATE",
 )
 
+private val CAGED_NOTE =
+    "Employees hired under the CLT, for an indefinite or fixed term, including probation and intermittent work, as the " +
+        "Ministry of Labour records them in the Novo CAGED. A count of hirings and separations, not of persons. Republished by Ipeadata"
+
+private fun cagedIndicator(id: String, name: String, what: String) = Indicator(id, id.uppercase().replace('-', '_'), name, MTE.id, "$what. $CAGED_NOTE")
+
+private val CAGED_ADMISSIONS = cagedIndicator("caged-admissions", "Admissões (Novo Caged)", "Admissions to formal employment in the month")
+private val CAGED_SEPARATIONS = cagedIndicator("caged-separations", "Desligamentos (Novo Caged)", "Separations from formal employment in the month")
+private val CAGED_BALANCE = cagedIndicator("caged-balance", "Saldo de empregos formais (Novo Caged)", "Admissions less separations in the month")
+
+private const val CAGED_SOURCE = "Min. Economia/SEPRT/Novo Caged"
+
+/** A flow of the month, on time (`N12`, "sem ajuste") and with the late declarations (`NAJU12`, "com ajuste"). */
+private fun caged(stem: String, word: String, indicator: Indicator, what: String) = listOf(
+    Triple("N12", "sem", "without-late" to "Sem declarações fora do prazo"),
+    Triple("NAJU12", "com", "with-late" to "Com declarações fora do prazo"),
+).map { (suffix, ajuste, declarations) ->
+    val (code, label) = declarations
+    IpeaEntry(
+        "CAGED12_$stem$suffix", "Empregados - $word - $ajuste ajuste - novo Caged", indicator,
+        "$what (Novo Caged, Ministry of Labour), ${if (ajuste == "com") "including" else "without"} late declarations, not seasonally adjusted",
+        stated(Units.count, "Pessoa"),
+        listOf(Dimension("declarations", "observatorio-caged-declarations", code, label), UNADJUSTED),
+        "2020-01", lag = 25L..70L, source = CAGED_SOURCE,
+    )
+}
+
 private fun dimension(name: String, code: String, label: String) = Dimension(name, "observatorio-ipea-$name", code, label)
 
 private fun investment(code: String, name: String, what: String, component: Dimension, adjustment: Dimension) = IpeaEntry(
@@ -233,6 +271,10 @@ private fun survey(
 )
 
 internal val IPEA_SERIES: List<IpeaEntry> = buildList {
+    addAll(caged("ADMIS", "admissões", CAGED_ADMISSIONS, "Formal job admissions"))
+    addAll(caged("DESLIG", "demissões", CAGED_SEPARATIONS, "Formal job separations"))
+    addAll(caged("SALDO", "saldo", CAGED_BALANCE, "Net formal jobs, admissions less separations"))
+
     add(investment("GAC12_INDFBCF12", "Indicador IPEA de FBCF - índice real (média 1995 = 100)", "total, not seasonally adjusted", ALL_INVESTMENT, UNADJUSTED))
     add(
         investment(
@@ -357,7 +399,7 @@ internal fun ipeadata(url: String = "https://www.ipeadata.gov.br/api/odata4"): P
         )
     }
     return PortfolioPart(
-        sources = listOf(IPEA),
+        sources = listOf(IPEA, MTE),
         datasets = listOf(DATASET),
         distributions = listOf(api),
         indicators = IPEA_SERIES.map { it.indicator }.distinct(),
@@ -469,7 +511,7 @@ internal class IpeadataService(
         val periodicity = if (entry.frequency == Frequency.YEARLY) "Anual" else "Mensal"
         return when {
             said("SERCODIGO") != entry.code -> "the metadata are of '${said("SERCODIGO")}'"
-            said("FNTSIGLA") != "IPEA" -> "the source is '${said("FNTSIGLA")}', not Ipea"
+            said("FNTSIGLA") != entry.source -> "the source is '${said("FNTSIGLA")}', not ${entry.source}"
             said("PERNOME") != periodicity -> "periodicity '${said("PERNOME")}', not $periodicity"
             !entry.unit.stated.matches(said("UNINOME")) -> "unit '${said("UNINOME")}'"
             said("MULNOME") != entry.unit.multiplier -> "multiplier '${said("MULNOME")}', not '${entry.unit.multiplier}'"
