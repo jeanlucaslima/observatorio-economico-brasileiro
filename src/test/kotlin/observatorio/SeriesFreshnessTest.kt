@@ -38,7 +38,7 @@ class SeriesFreshnessTest {
         assertEquals(now, ipca.assessedAt)
         assertEquals(Freshness.SYNC_REQUIRED, ipca.freshness, "the sample holds one year of a longer series, and no checks")
         assertContains(ipca.reason, "No completed check covers")
-        assertContains(ipca.reason, "Our description of the series begins on")
+        assertContains(ipca.reason, "We expected the series to begin on")
         assertFalse("fetched" in ipca.reason, "nothing here says that we did not look")
         assertEquals(Freshness.FRESHNESS_UNKNOWN, reports.getValue("nope").freshness)
         assertContains(reports.getValue("nope").reason, "no calendar is known")

@@ -125,7 +125,7 @@ private fun SeriesAssessment.unseenReasons(coverage: HistoricalCoverage, noted: 
         early.from()?.let { "The last completed check came before the end of the expected publication time of $it" },
         unseen().filter { it.status == PeriodStatus.ANNOUNCED }.from()?.let { "The source says it published $it, which we do not hold" },
         firstHeld?.takeIf { first -> never.any { it.period.start < first } }
-            ?.let { "Our description of the series begins on ${coverage.from}, and the first period we hold starts on $it" },
+            ?.let { "We expected the series to begin on ${coverage.from}, but the first period we hold starts on $it" },
         noted.lastOrNull()?.let {
             val periods = noted.distinctBy(Finding::periodStart).size
             val which = if (periods == 1) "the period starting ${it.periodStart}" else "$periods of these periods, last for the one starting ${it.periodStart}"
