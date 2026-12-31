@@ -3,14 +3,15 @@ import {
   type CustomData, type CustomSeriesOptions, type IChartApi, type ICustomSeriesPaneView, type IPanePrimitive,
   type ISeriesApi, type Logical, type MouseEventParams, type Time, type UTCTimestamp,
 } from 'lightweight-charts'
-import { indexContaining, toIso, type Day } from '../domain/calendar'
+import { indexContaining, lastStartingBy, toIso, type Day } from '../domain/calendar'
 import { formatAxis } from '../domain/decimal'
 import type { Path } from '../domain/gaps'
-import { drawActivePeriod, drawGaps, drawPath, LANE_HEIGHT, type Context } from './draw'
-import { calendarTimes, sliceFor, xOf, type Calendar, type Scale } from './geometry'
+import { drawActivePeriod, drawGaps, drawNumbers, drawPath, LANE_HEIGHT, type Context, type LineNumber } from './draw'
+import { calendarTimes, clampRange, sliceFor, xOf, type Calendar, type Scale } from './geometry'
 
 export interface ChartSeries {
   id: string
+  number: number
   color: string
   style: 'line' | 'steps'
   path: Path
@@ -78,6 +79,8 @@ export class HistoryChart {
   /** Set when a new width moves the dates under a resting pointer, until the pointer moves. */
   private resting = false
   private pinned: Day | null = null
+  /** Height of the legend over each pane. */
+  private insets: readonly number[] = []
   private readonly redraws = new Set<() => void>()
   private hoverDay: Day | null = null
   /** The range to keep when the chart changes its width. Null shows everything. */
@@ -158,13 +161,11 @@ export class HistoryChart {
 
   showRange(range: { from: number; to: number } | null): void {
     this.wanted = range
-    const span = this.calendar.to - this.calendar.from
-    if (span <= 0) return
-    const from = range ? Math.max(0, range.from - this.calendar.from) : 0
-    const to = range ? Math.min(span, range.to - this.calendar.from) : span
-    // A saved range may lie outside the series now shown. Then everything is better than nothing.
     this.userUntil = 0
-    this.chart.timeScale().setVisibleLogicalRange(from < to ? { from, to } : { from: 0, to: span })
+    const { from, to } = this.calendar
+    if (to <= from) return
+    const shown = clampRange(range, this.calendar) ?? this.calendar
+    this.chart.timeScale().setVisibleLogicalRange({ from: shown.from - from, to: shown.to - from })
   }
 
   /** Marks the day under inspection in every pane. */
@@ -204,6 +205,7 @@ export class HistoryChart {
 
   /** Keeps the values clear of the legend above and of the gap marks below. Sizes in pixels, one per pane. */
   setInsets(top: readonly number[]): void {
+    this.insets = top
     this.chart.panes().forEach((pane, index) => {
       const height = pane.getHeight()
       const lanes = (this.panes[index] ?? []).filter(({ series }) => series.path.gaps.length).length
@@ -307,13 +309,25 @@ export class HistoryChart {
           { color: series.color, surface: this.theme.surface })
       }
     }
+    const drawEnds = (ctx: Context, size: Size) => {
+      const scale = this.scale()
+      const labels = (this.panes[index] ?? []).flatMap(({ series, api }): LineNumber[] => {
+        const { drawn } = series.path
+        const p = drawn[lastStartingBy(drawn, scale.origin + (size.width - scale.x0) / scale.pixelsPerDay)]
+        const y = p ? api.priceToCoordinate(p.value) : null
+        const x = p ? xOf(scale, series.style === 'steps' ? p.end + 1 : p.start) : -1
+        return y === null || x < 0 ? [] : [{ number: series.number, color: series.color, x: Math.min(x, size.width), y }]
+      })
+      ctx.font = `600 11px ${this.theme.font}`
+      drawNumbers(ctx, labels, { width: size.width, top: this.insets[index] ?? 0, bottom: size.height }, { ink: this.theme.text, surface: this.theme.surface })
+    }
     const view = (zOrder: 'normal' | 'top', draw: (ctx: Context, size: Size) => void) => ({
       zOrder: () => zOrder,
       renderer: () => ({
         draw: (target: Target) => target.useMediaCoordinateSpace(({ context, mediaSize }) => draw(context, mediaSize)),
       }),
     })
-    const views = [view('normal', drawLanes), view('top', drawHover)]
+    const views = [view('normal', drawLanes), view('top', drawEnds), view('top', drawHover)]
     let redraw: (() => void) | null = null
     return {
       paneViews: () => views,

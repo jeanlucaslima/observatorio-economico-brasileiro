@@ -21,6 +21,14 @@ export function calendarOf(series: readonly (readonly Period[])[]): Calendar | n
   return from <= to ? { from, to } : null
 }
 
+/** The part of `range` that has data. Null, which means everything, if there is no such part. */
+export function clampRange(range: Calendar | null, calendar: Calendar | null): Calendar | null {
+  if (!range || !calendar) return null
+  const from = Math.max(range.from, calendar.from)
+  const to = Math.min(range.to, calendar.to)
+  return from < to ? { from, to } : null
+}
+
 /** One time per day, in the seconds the library expects. */
 export function calendarTimes(calendar: Calendar): number[] {
   return Array.from({ length: calendar.to - calendar.from + 1 }, (_, i) => (calendar.from + i) * 86_400)
@@ -75,6 +83,13 @@ export type Dash = 'solid' | 'provisional' | 'estimated' | 'forecast' | 'schedul
 
 export const DASHES: Record<Dash, number[]> = {
   solid: [], provisional: [5, 2], estimated: [8, 4], forecast: [2, 3], scheduled: [9, 3, 2, 3],
+}
+
+/** From certain to uncertain, in the order in which calculated values take over the kind of their inputs. */
+const CERTAINTY: readonly Dash[] = ['solid', 'provisional', 'estimated', 'scheduled', 'forecast']
+
+export function lessCertain(a: Dash, b: Dash): Dash {
+  return CERTAINTY.indexOf(a) >= CERTAINTY.indexOf(b) ? a : b
 }
 
 export function dashOf(p: { kind: string; stage: string }): Dash {
