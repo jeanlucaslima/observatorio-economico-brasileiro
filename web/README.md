@@ -13,7 +13,7 @@ npm ci
 npm run dev        # http://127.0.0.1:5173, passes /graphql on to the server at 127.0.0.1:8787
 npm test           # unit tests; also checks every operation against ../tenants/*/…/*.graphqls
 npm run typecheck
-npm run build      # writes dist/, which the Observatório server serves
+npm run build      # writes dist/, which the Observatório server serves, and build/notices.txt
 ```
 
 ## Code
@@ -35,6 +35,23 @@ A value is drawn at the first day of its period. The crosshair is on a day; each
 the period containing that day, with the name of that period, and underlines its whole length. "Steps" draws
 every value across its whole period. Tooltips, tables and calculations never use a neighbouring period.
 
+A line between two values looks like the less certain of the two. When values are too close together to mark
+each one, every stretch of provisional, estimated, forecast or scheduled values still gets a mark of its own.
+
+A saved range is clipped to the data for the chart, the date fields and the table alike. A range that misses
+the data entirely shows everything, with a notice.
+
+## What shares a scale
+
+Series share a scale only if their units are equal, and the unit includes what a change is measured against:
+"Percent, change over 12 months" and "Percent, change on the previous period (monthly)" are two scales, as are
+changes since two different dates. Changes and rebased series share a scale if they were given the same
+reference date, even if one has months and the other days; the list names the period each one uses. Where a unit
+leaves open whether two indicators are comparable, the axis says so.
+
+Series are numbered in the list, the legends, the tooltip and at the ends of their lines, because colours repeat
+beyond eight series.
+
 ## How gaps are drawn
 
 - The line breaks where the source reports a period without a value and where a period is absent. Marks at
@@ -48,6 +65,11 @@ every value across its whole period. Tooltips, tables and calculations never use
 
 Answers carry decimals as JSON numbers. `src/api/json.ts` keeps the digits as sent for the tables, the
 inspector and the CSV file. Floating point is used only for drawing and for calculations, whose results are always
-labelled as calculated. A result takes the kind and stage of its least certain input.
+labelled as calculated. A result takes the kind and stage of its least certain input. The tooltip, the series list
+and the search shorten long decimals.
 
-Third-party notices are in `NOTICE.txt`.
+The CSV file has the recorded values, the calculation with its formula and reference, and the dates the values were
+asked for (`as_of` is empty for the latest). `known_from_usually_our_retrieval_date` is not a publication date
+unless the inspector says so for that value.
+
+`scripts/notices.mjs` collects the licences of all packages from `node_modules` and puts `NOTICE.txt` before them.
