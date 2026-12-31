@@ -7,7 +7,7 @@ import observatorio.source.Allowance
 
 internal val STN = Source("stn", "STN", "Secretaria do Tesouro Nacional", "https://www.tesourotransparente.gov.br")
 
-private val MTE = Source("mte", "MTE", "Ministério do Trabalho e Emprego", "https://www.gov.br/trabalho-e-emprego")
+internal val MTE = Source("mte", "MTE", "Ministério do Trabalho e Emprego", "https://www.gov.br/trabalho-e-emprego")
 private val CONFAZ = Source("confaz", "CONFAZ", "Conselho Nacional de Política Fazendária", "https://www.confaz.fazenda.gov.br")
 
 private const val MAPA_PANEL = "https://www.gov.br/empresas-e-negocios/pt-br/mapa-de-empresas/painel-mapa-de-empresas"
