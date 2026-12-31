@@ -8,6 +8,7 @@ import observatorio.knowledge.DatedRevision
 import observatorio.knowledge.Evidence
 import observatorio.knowledge.EvidenceClaim
 import observatorio.knowledge.Finding
+import observatorio.knowledge.InstitutionStatement
 import observatorio.knowledge.Interpreter
 import observatorio.knowledge.ObservationLog
 import observatorio.knowledge.QualityDimension
@@ -35,6 +36,8 @@ class History(
     val retrievals: Map<String, Retrieval>,
     /** Those of [logs]. */
     val series: Map<String, Series> = emptyMap(),
+    /** What the registers of the interpretation said before for the same periods, as last corrected. */
+    val statements: List<InstitutionStatement> = emptyList(),
 )
 
 /** How many periods ended up how. */
@@ -86,7 +89,7 @@ fun classify(
         count(Outcome.QUARANTINED)
     }
 
-    val (served, past) = interpretation.candidates.partition { c -> c.evidence.any { it.claim == EvidenceClaim.OBSERVATION_VALUE } }
+    val (served, past) = interpretation.candidates.partition { c -> c.evidence.any { it.claim.present } }
     if (past.isNotEmpty()) {
         finding("past-editions", QualityDimension.PROVENANCE, Severity.INFO, "${past.size} values of past editions were not recorded")
     }
@@ -166,12 +169,27 @@ fun classify(
         valid
     }
 
+    // Only what a register says anew. Leaving an institution out of a register it was in is news too.
+    val statements = interpretation.registers.flatMap { read ->
+        val before = history.statements.filter { it.register == read.register && it.period == read.period }.associateBy { it.institutionId }
+        val listed = read.statements.mapTo(mutableSetOf()) { it.institutionId }
+        read.statements.filter { new -> before[new.institutionId]?.sameContentAs(new) != true } +
+            before.values.filter { it.institutionId !in listed }.map { InstitutionStatement(it.institutionId, it.register, it.period, null, read.statements.first().source.copy(locator = null)) }
+    }
+    val named = statements.flatMapTo(mutableSetOf()) { it.groupIds + it.institutionId }
+    val identities = interpretation.registers.flatMap { it.institutions }.distinct().let { all ->
+        val needed = all.filter { it.id in named }
+        val behind = needed.mapNotNullTo(mutableSetOf()) { it.legalEntityId } - named
+        all.filter { it.id in behind } + needed
+    }
+
     return Classified(
         PublicationBatch(
             batchId, group.datasetId, interpreter, executionId, group.id, revisions, evidence, checks = checks, notices = notices,
             findings = findings.map { it.copy(message = it.message.storable()) },
             quarantine = quarantine.map { it.copy(content = it.content.storable(), reasons = it.reasons.map(String::storable)) },
             cursors = interpretation.nextCursor?.let { mapOf(group.distributionId to it) }.orEmpty(),
+            institutions = identities, statements = statements,
         ),
         counts,
     )
@@ -194,5 +212,5 @@ private fun List<DatedRevision>.lastServedBy(distributionId: String): DatedRevis
 private fun novel(known: DatedRevision, new: RecordedRevision): List<Evidence> {
     fun Evidence.fact() = Triple(claim, date, refersTo)
     val facts = known.recorded.evidence.map { it.fact() }.toSet()
-    return new.evidence.filter { it.claim != EvidenceClaim.OBSERVATION_VALUE && it.fact() !in facts }.distinctBy { it.fact() }
+    return new.evidence.filter { !it.claim.present && it.fact() !in facts }.distinctBy { it.fact() }
 }

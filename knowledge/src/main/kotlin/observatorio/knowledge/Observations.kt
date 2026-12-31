@@ -62,15 +62,29 @@ enum class MissingReason {
 
     /** A value was published and then removed. */
     WITHDRAWN,
+
+    /** We would have calculated it, but inputs are missing. The [Derivation] names them. */
+    INCOMPLETE_INPUTS,
 }
 
 /** Whether the source expects to revise a value. Independent of [ValueKind]. */
 enum class ReleaseStage { UNSPECIFIED, PROVISIONAL, FINAL }
 
 /** What one retrieved artifact establishes about a revision. */
-enum class EvidenceClaim(val dated: Boolean = false, val refers: Boolean = false) {
+enum class EvidenceClaim(
+    val dated: Boolean = false,
+    val refers: Boolean = false,
+    /** Gives the value that stood when the artifact was made, and not one of the past. */
+    val present: Boolean = false,
+) {
     /** The distribution served this value, or no value, as its present answer when it was retrieved. */
-    OBSERVATION_VALUE,
+    OBSERVATION_VALUE(present = true),
+
+    /**
+     * We calculated this value, or found that it cannot be calculated. The artifact is our own snapshot of the inputs,
+     * from which the calculation can be repeated.
+     */
+    DERIVED_VALUE(present = true),
 
     /** The artifact states this value as that of a past edition. Not that it was still served. */
     PAST_EDITION_VALUE,
@@ -116,6 +130,34 @@ data class Evidence(
     }
 }
 
+/** One revision that a calculation used, and what it was then. */
+data class DerivationInput(val revisionId: String, val seriesId: String)
+
+/**
+ * What a revision of a [SeriesOrigin.DERIVED] series was calculated from. The method, with its version, is the
+ * revision's methodology.
+ *
+ * [expected] counts what the method asks for in this period: each is in [inputs], or named in [missing] because it
+ * should exist and does not, or in [notApplicable] because the method says it may be left out. Both name institutions.
+ */
+data class Derivation(
+    val inputs: List<DerivationInput>,
+    val expected: Int,
+    val missing: List<String> = emptyList(),
+    val notApplicable: List<String> = emptyList(),
+) {
+    init {
+        require(inputs.distinctBy { it.revisionId }.size == inputs.size && inputs.distinctBy { it.seriesId }.size == inputs.size) { "An input is counted twice" }
+        require(expected == inputs.size + missing.size + notApplicable.size) { "$expected inputs were expected, but the ones named are not as many" }
+    }
+
+    val complete: Boolean get() = missing.isEmpty() && notApplicable.isEmpty()
+
+    fun sameAs(other: Derivation) =
+        expected == other.expected && inputs.map { it.revisionId }.toSet() == other.inputs.map { it.revisionId }.toSet() &&
+            missing.toSet() == other.missing.toSet() && notApplicable.toSet() == other.notApplicable.toSet()
+}
+
 /**
  * One immutable version of one observation, exactly as recorded at ingestion.
  *
@@ -132,6 +174,8 @@ data class RecordedRevision(
     val evidence: List<Evidence>,
     val stage: ReleaseStage = ReleaseStage.UNSPECIFIED,
     val missingReason: MissingReason? = if (kind == ValueKind.MISSING) MissingReason.NOT_STATED else null,
+    /** Set exactly for a value we calculated. */
+    val derivation: Derivation? = null,
 ) {
     init {
         val label = "$seriesId ${period.start}"
@@ -142,10 +186,18 @@ data class RecordedRevision(
             "$label: a missing reason must be given exactly when the kind is MISSING"
         }
         require(evidence.size == evidence.toSet().size) { "$label: duplicate evidence" }
-        require(claims(EvidenceClaim.OBSERVATION_VALUE) || claims(EvidenceClaim.PAST_EDITION_VALUE)) {
+        require(evidence.any { it.claim.present } || claims(EvidenceClaim.PAST_EDITION_VALUE)) {
             "$label: no evidence for the value"
         }
-        require(claims(EvidenceClaim.OBSERVATION_VALUE) || claims(EvidenceClaim.VERSION_AVAILABILITY)) {
+        require((derivation != null) == claims(EvidenceClaim.DERIVED_VALUE) && !(claims(EvidenceClaim.DERIVED_VALUE) && claims(EvidenceClaim.OBSERVATION_VALUE))) {
+            "$label: a value is either stated by a source or derived by us from named inputs"
+        }
+        if (derivation != null) {
+            require(methodologyId != null) { "$label: a derived value must name its method" }
+            require(value == null || derivation.missing.isEmpty() && derivation.inputs.isNotEmpty()) { "$label: an aggregate with missing inputs has no value" }
+        }
+        require((missingReason == MissingReason.INCOMPLETE_INPUTS) == (derivation?.missing?.isNotEmpty() == true)) { "$label: missing inputs must be named, and mean that there is no value" }
+        require(evidence.any { it.claim.present } || claims(EvidenceClaim.VERSION_AVAILABILITY)) {
             "$label: a past edition needs proof of when it was public"
         }
         require(evidence.filter { it.claim == EvidenceClaim.METHODOLOGY }.distinctBy { it.refersTo }.size <= 1) {
@@ -165,9 +217,13 @@ data class RecordedRevision(
 
     fun earliest(claim: EvidenceClaim): LocalDate? = evidence.filter { it.claim == claim }.mapNotNull { it.date }.minOrNull()
 
-    /** True if both state the same thing. 1.0 equals 1.00, and an unknown methodology matches any. */
+    /**
+     * True if both state the same thing. 1.0 equals 1.00, and an unknown methodology matches any. The same sum of other
+     * input revisions is another version, since it rests on other facts.
+     */
     fun sameContentAs(other: RecordedRevision): Boolean =
         kind == other.kind && stage == other.stage && missingReason == other.missingReason &&
             (if (value == null || other.value == null) value == other.value else value.compareTo(other.value) == 0) &&
-            (methodologyId == null || other.methodologyId == null || methodologyId == other.methodologyId)
+            (methodologyId == null || other.methodologyId == null || methodologyId == other.methodologyId) &&
+            (if (derivation == null || other.derivation == null) derivation == other.derivation else derivation.sameAs(other.derivation))
 }

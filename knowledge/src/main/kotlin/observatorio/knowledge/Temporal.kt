@@ -62,9 +62,9 @@ internal fun place(
     meaning: ModificationDateMeaning,
     retrieval: (String) -> Retrieval,
 ): DatedRevision {
-    fun artifacts(claim: EvidenceClaim) = revision.evidence.filter { it.claim == claim }.map { retrieval(it.retrievalId) }
-    val served = artifacts(EvidenceClaim.OBSERVATION_VALUE)
-    val valueRetrievedAt = (served + artifacts(EvidenceClaim.PAST_EDITION_VALUE)).minOf { it.retrievedAt }
+    val served = revision.evidence.filter { it.claim.present }.map { retrieval(it.retrievalId) }
+    val past = revision.evidence.filter { it.claim == EvidenceClaim.PAST_EDITION_VALUE }.map { retrieval(it.retrievalId) }
+    val valueRetrievedAt = (served + past).minOf { it.retrievedAt }
     val publicOn = revision.evidence.filter {
         it.claim == EvidenceClaim.VERSION_AVAILABILITY ||
             it.claim == EvidenceClaim.MODIFICATION_TIMING && meaning == ModificationDateMeaning.REVISION_AVAILABILITY
@@ -93,7 +93,7 @@ fun checkEvidence(
 ) {
     val label = "${revision.seriesId} ${revision.period.start}"
     val artifact = retrieval(evidence.retrievalId)
-    if (evidence.claim == EvidenceClaim.OBSERVATION_VALUE || evidence.claim == EvidenceClaim.PAST_EDITION_VALUE) {
+    if (evidence.claim.present || evidence.claim == EvidenceClaim.PAST_EDITION_VALUE) {
         require(artifact.datasetId == dataset.id) {
             "$label: value belongs to ${dataset.id} but came from ${artifact.datasetId}"
         }

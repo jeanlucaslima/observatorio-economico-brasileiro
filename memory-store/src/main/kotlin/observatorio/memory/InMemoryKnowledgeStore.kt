@@ -35,6 +35,10 @@ import observatorio.knowledge.DimensionValue
 import observatorio.knowledge.Distribution
 import observatorio.knowledge.EvidenceEntry
 import observatorio.knowledge.Indicator
+import observatorio.knowledge.Institution
+import observatorio.knowledge.InstitutionFilter
+import observatorio.knowledge.InstitutionStatement
+import observatorio.knowledge.NamedInstitution
 import observatorio.knowledge.Interpreter
 import observatorio.knowledge.Methodology
 import observatorio.knowledge.Noted
@@ -98,6 +102,7 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
     private val periods = HashMap<String, SortedMap<ReferencePeriod, MutableList<RevisionEntry>>>()
     private val evidence = HashMap<String, MutableList<EvidenceEntry>>()
     private val retractions = LinkedHashMap<String, RetractionEntry>()
+    private val institutions = TreeMap<String, Institution>()
 
     init {
         registerNow(data.catalog)
@@ -284,7 +289,7 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
         batch.validate(
             BatchContext(
                 datasets.require("dataset", batch.datasetId), series, methodologies.keys,
-                retrievals.mapValues { it.value.first }, revisions.mapValues { it.value.revision },
+                retrievals.mapValues { it.value.first }, revisions.mapValues { it.value.revision }, institutions,
             ),
         )
         batch.revisions.forEach { (_, new) ->
@@ -308,6 +313,7 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
         }
         batch.evidence.forEach { evidence.getOrPut(it.revisionId) { mutableListOf() } += EvidenceEntry(it.revisionId, it.evidence, commit) }
         batch.retractions.forEach { retractions[it.revisionId] = RetractionEntry(it.revisionId, it.reason, commit) }
+        batch.institutions.forEach { institutions[it.id] = it }
         commits += commit to batch
         return CommitResult.Committed(commit)
     }
@@ -385,6 +391,39 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
         lock.withLock { if (commits.isEmpty()) null else RecordingSpan(commits.first().first.recordedAt, commits.last().first.recordedAt) }
 
     private fun retrieval(id: String) = retrievals.require("retrieval", id).first
+
+    // Institutions
+
+    private fun statements(): List<Noted<InstitutionStatement>> = commits.flatMap { (commit, batch) -> batch.statements.map { Noted(it, commit) } }
+
+    /** What each register last said about each institution for each period. */
+    private fun latestStatements() = statements().associateBy { (it, _) -> Triple(it.register, it.institutionId, it.period.start) }.values.filter { it.item.listed }
+
+    private fun named(institution: Institution) =
+        NamedInstitution(institution, statements().filter { it.item.institutionId == institution.id && it.item.listed }.reversed().maxByOrNull { it.item.period.start }?.item?.name)
+
+    override suspend fun institutionsById(ids: Set<String>) = lock.withLock { institutions.filterKeys(ids::contains).mapValues { named(it.value) } }
+
+    override suspend fun institutions(search: String?, filter: InstitutionFilter, limit: Int, offset: Int) = lock.withLock {
+        val words = searchWords(search)
+        val names = statements().groupBy({ it.item.institutionId }, { folded(it.item.name.orEmpty()) })
+        val members = filter.memberOf?.let { group -> latestStatements().filter { it.item.period.start == filter.periodStart && group in it.item.groupIds }.map { it.item.institutionId }.toSet() }
+        institutions.values.filter { found ->
+            (filter.kind == null || found.kind == filter.kind) && (members == null || found.id in members) &&
+                words.all { word -> word in folded(found.code) || names[found.id].orEmpty().any { word in it } }
+        }.map(::named).page(limit, offset)
+    }
+
+    override suspend fun register(register: String, periodStart: LocalDate) = lock.withLock {
+        latestStatements().filter { it.item.register == register && it.item.period.start == periodStart }.sortedBy { it.item.institutionId }
+    }
+
+    override suspend fun statementsAbout(institutionId: String, limit: Int) = lock.withLock {
+        statements().filter { it.item.institutionId == institutionId }.reversed().sortedByDescending { it.item.period.start }.take(limit)
+    }
+
+    override suspend fun registerPeriods(register: String) =
+        lock.withLock { statements().filter { it.item.register == register }.map { it.item.period.start }.distinct().sorted() }
 
     // Retrieval, synchronization and quality
 

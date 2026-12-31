@@ -14,6 +14,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import observatorio.ingestion.Acquired
+import observatorio.ingestion.Acquisition
 import observatorio.ingestion.AnotherWriter
 import observatorio.ingestion.Attempt
 import observatorio.ingestion.AttemptOutcome
@@ -25,10 +27,9 @@ import observatorio.ingestion.ExecutionOutcome
 import observatorio.ingestion.IngestionStore
 import observatorio.ingestion.PublicationBatch
 import observatorio.ingestion.Recorded
-import observatorio.ingestion.Acquired
-import observatorio.ingestion.Acquisition
 import observatorio.ingestion.RetrievalGroup
 import observatorio.ingestion.checkAcquisition
+import observatorio.ingestion.citedInstitutions
 import observatorio.ingestion.citedRetrievals
 import observatorio.ingestion.citedRevisions
 import observatorio.ingestion.nextRecordedAt
@@ -41,6 +42,8 @@ import observatorio.knowledge.CheckEntry
 import observatorio.knowledge.Commit
 import observatorio.knowledge.Dataset
 import observatorio.knowledge.DatasetInterpretationEntry
+import observatorio.knowledge.Derivation
+import observatorio.knowledge.DerivationInput
 import observatorio.knowledge.Dimension
 import observatorio.knowledge.Distribution
 import observatorio.knowledge.Evidence
@@ -49,6 +52,10 @@ import observatorio.knowledge.EvidenceEntry
 import observatorio.knowledge.Finding
 import observatorio.knowledge.Frequency
 import observatorio.knowledge.Indicator
+import observatorio.knowledge.Institution
+import observatorio.knowledge.InstitutionFilter
+import observatorio.knowledge.InstitutionScheme
+import observatorio.knowledge.InstitutionStatement
 import observatorio.knowledge.Interpreter
 import observatorio.knowledge.KNOWLEDGE_ZONE
 import observatorio.knowledge.MeasuredThrough
@@ -56,9 +63,11 @@ import observatorio.knowledge.MeasurementUnit
 import observatorio.knowledge.Methodology
 import observatorio.knowledge.MissingReason
 import observatorio.knowledge.ModificationDateMeaning
+import observatorio.knowledge.NamedInstitution
 import observatorio.knowledge.Noted
 import observatorio.knowledge.Observation
 import observatorio.knowledge.ObservationLog
+import observatorio.knowledge.Page
 import observatorio.knowledge.ObservationPage
 import observatorio.knowledge.ObservationQuery
 import observatorio.knowledge.PublicationNotice
@@ -68,12 +77,13 @@ import observatorio.knowledge.RecordedRevision
 import observatorio.knowledge.RecordingSpan
 import observatorio.knowledge.ReferencePeriod
 import observatorio.knowledge.ReleaseStage
-import observatorio.knowledge.Retrieval
 import observatorio.knowledge.RetractionEntry
+import observatorio.knowledge.Retrieval
 import observatorio.knowledge.RevisionEntry
 import observatorio.knowledge.Series
 import observatorio.knowledge.SeriesCoverage
 import observatorio.knowledge.SeriesFilter
+import observatorio.knowledge.SeriesOrigin
 import observatorio.knowledge.Severity
 import observatorio.knowledge.Source
 import observatorio.knowledge.Transformation
@@ -81,6 +91,7 @@ import observatorio.knowledge.ValueKind
 import observatorio.knowledge.observation
 import observatorio.knowledge.requireReadable
 import observatorio.knowledge.requireReadableTimes
+import observatorio.knowledge.searchWords
 import org.postgresql.ds.PGSimpleDataSource
 
 private const val COMMIT_COLUMNS =
@@ -214,10 +225,10 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
             existing[new.id]?.let { requireSameSeries(it, new) }
             update(
                 "INSERT INTO series (id, external_code, title, indicator_id, dataset_id, frequency, transformation, unit_code, unit_name, unit_symbol, " +
-                    "measured_through) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, " +
+                    "measured_through, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, " +
                     "unit_name = excluded.unit_name, unit_symbol = excluded.unit_symbol, measured_through = excluded.measured_through",
                 new.id, new.externalCode, new.title, new.indicatorId, new.datasetId, new.frequency, new.transformation,
-                new.unit.code, new.unit.name, new.unit.symbol, new.measuredThrough?.toString(),
+                new.unit.code, new.unit.name, new.unit.symbol, new.measuredThrough?.toString(), new.origin,
             )
             update("DELETE FROM series_dimensions WHERE series_id = ?", new.id)
             insert(
@@ -321,7 +332,7 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
                 it.text("id"), it.text("external_code"), it.text("title"), it.text("indicator_id"), it.text("dataset_id"),
                 Frequency.valueOf(it.text("frequency")), Transformation.valueOf(it.text("transformation")),
                 MeasurementUnit(it.text("unit_code"), it.text("unit_name"), it.text("unit_symbol")),
-                measuredThrough = it.textOrNull("measured_through")?.let(MeasuredThrough::parse),
+                measuredThrough = it.textOrNull("measured_through")?.let(MeasuredThrough::parse), origin = SeriesOrigin.valueOf(it.text("origin")),
             )
         }
         val dimensions = query(
@@ -389,6 +400,7 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
             query("SELECT id FROM methodologies WHERE id = ANY (?)", texts(methodologies)) { it.text("id") }.toSet(),
             findRetrievals(batch.citedRetrievals()),
             revisions,
+            findInstitutions(batch.citedInstitutions()),
         )
     }
 
@@ -414,10 +426,40 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
             ),
         )
         // An existing period with another end was left alone above, so it shows up here.
-        val stored = findRevisions("r.sequence = ?", sequence, withEvidence = false).associate { it.id to it.revision.period }
+        val stored = query("SELECT r.id, o.period_end, o.end_at FROM revisions r JOIN observations o USING (series_id, period_start, start_at) WHERE r.sequence = ?", sequence) {
+            it.text("id") to (it.date("period_end") to it.instantOrNull("end_at"))
+        }.toMap()
         batch.revisions.forEach { (id, it) ->
-            require(stored[id] == it.period) { "${it.seriesId} has different periods with the same start" }
+            require(stored[id] == it.period.end to it.period.endAt) { "${it.seriesId} has different periods with the same start" }
         }
+        val derived = batch.revisions.mapNotNull { (id, it) -> it.derivation?.let { derivation -> id to derivation } }
+        insert(
+            "derivations", "revision_id, sequence, expected, missing, not_applicable",
+            derived.map { (id, it) -> listOf(id, sequence, it.expected, texts(it.missing), texts(it.notApplicable)) },
+        )
+        insert(
+            "derivation_inputs", "revision_id, position, input_revision_id",
+            derived.flatMap { (id, it) -> it.inputs.mapIndexed { i, input -> listOf(id, i, input.revisionId) } },
+        )
+        // Legal entities first, since institutions refer to them.
+        batch.institutions.sortedBy { it.legalEntityId != null }.forEach {
+            update(
+                "INSERT INTO institutions (id, kind, scheme, code, legal_entity_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                it.id, it.kind, it.scheme.code, it.code, it.legalEntityId,
+            )
+        }
+        insert(
+            "institution_statements",
+            "sequence, position, institution_id, register, period_start, period_end, listed, name, attribute_names, attribute_values, group_ids, retrieval_id, locator",
+            rows(
+                batch.statements.map {
+                    listOf(
+                        it.institutionId, it.register, it.period.start, it.period.end, it.listed, it.name, texts(it.attributes.keys), texts(it.attributes.values),
+                        texts(it.groupIds), it.source.retrievalId, it.source.locator,
+                    )
+                },
+            ),
+        )
         insert(
             "evidence", "sequence, position, revision_id, retrieval_id, claim, locator, claim_date, refers_to",
             rows(
@@ -481,12 +523,12 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
         }
     }
 
-    private fun Connection.findRevisions(condition: String, vararg parameters: Any?, withEvidence: Boolean = true): List<RevisionEntry> {
-        class Row(val id: String, val commit: Commit, val revision: (List<Evidence>) -> RecordedRevision)
+    private fun Connection.findRevisions(condition: String, vararg parameters: Any?): List<RevisionEntry> {
+        class Row(val id: String, val commit: Commit, val derived: Boolean, val revision: (List<Evidence>, List<DerivationInput>) -> RecordedRevision)
 
         val rows = query(
-            "SELECT r.*, o.period_end, o.end_at, $COMMIT_COLUMNS FROM revisions r JOIN commits c USING (sequence) " +
-                "JOIN observations o USING (series_id, period_start, start_at) WHERE $condition " +
+            "SELECT r.*, o.period_end, o.end_at, d.expected, d.missing, d.not_applicable, $COMMIT_COLUMNS FROM revisions r JOIN commits c USING (sequence) " +
+                "JOIN observations o USING (series_id, period_start, start_at) LEFT JOIN derivations d ON d.revision_id = r.id WHERE $condition " +
                 "ORDER BY r.period_start, r.start_at, r.sequence, r.position",
             *parameters,
         ) {
@@ -499,19 +541,24 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
             val kind = ValueKind.valueOf(it.text("kind"))
             val stage = ReleaseStage.valueOf(it.text("stage"))
             val reason = it.textOrNull("missing_reason")?.let(MissingReason::valueOf)
-            Row(it.text("id"), commit(it)) { evidence -> RecordedRevision(seriesId, period, value, kind, evidence, stage, reason) }
+            val expected = it.getInt("expected").takeUnless { _ -> it.wasNull() }
+            val missing = if (expected == null) emptyList() else it.items<String>("missing")
+            val notApplicable = if (expected == null) emptyList() else it.items<String>("not_applicable")
+            Row(it.text("id"), commit(it), expected != null) { evidence, inputs ->
+                RecordedRevision(seriesId, period, value, kind, evidence, stage, reason, expected?.let { Derivation(inputs, expected, missing, notApplicable) })
+            }
         }
-        if (!withEvidence) {
-            val placeholder = listOf(Evidence("", EvidenceClaim.OBSERVATION_VALUE))
-            return rows.map { RevisionEntry(it.id, it.revision(placeholder), it.commit) }
-        }
+        val derived = rows.filter { it.derived }.map { it.id }
+        val inputs = if (derived.isEmpty()) emptyMap() else query(
+            "SELECT i.*, r.series_id FROM derivation_inputs i JOIN revisions r ON r.id = i.input_revision_id WHERE i.revision_id = ANY (?) ORDER BY i.revision_id, i.position", texts(derived),
+        ) { it.text("revision_id") to DerivationInput(it.text("input_revision_id"), it.text("series_id")) }.groupBy({ it.first }, { it.second })
         // The revision's own evidence is what was recorded in the same commit.
         val evidence = query(
             "SELECT e.* FROM evidence e JOIN revisions r ON r.id = e.revision_id AND r.sequence = e.sequence " +
                 "WHERE e.revision_id = ANY (?) ORDER BY e.sequence, e.position",
             texts(rows.map { it.id }),
         ) { it.text("revision_id") to evidence(it) }.groupBy({ it.first }, { it.second })
-        return rows.map { RevisionEntry(it.id, it.revision(evidence.getValue(it.id)), it.commit) }
+        return rows.map { RevisionEntry(it.id, it.revision(evidence.getValue(it.id), inputs[it.id].orEmpty()), it.commit) }
     }
 
     override suspend fun logs(seriesId: String, from: LocalDate?, to: LocalDate?) = read { findLogs(seriesId, from, to) }
@@ -725,6 +772,60 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
             .singleOrNull()
     }
 
+    // Institutions
+
+    private fun Connection.findInstitutions(ids: Set<String>): Map<String, Institution> =
+        query("SELECT * FROM institutions WHERE id = ANY (?)", texts(ids), read = ::institution).associateBy { it.id }
+
+    override suspend fun institutionsById(ids: Set<String>) = read { findNamed("i.id = ANY (?)", texts(ids)) }.associateBy { it.institution.id }
+
+    /** The name is the one of the latest period, as last corrected. */
+    private fun Connection.findNamed(condition: String, vararg parameters: Any?, limit: Int = Int.MAX_VALUE, offset: Int = 0): List<NamedInstitution> = query(
+        "SELECT i.*, (SELECT s.name FROM institution_statements s WHERE s.institution_id = i.id AND s.listed ORDER BY s.period_start DESC, s.sequence DESC, s.position DESC LIMIT 1) name " +
+            "FROM institutions i WHERE $condition ORDER BY i.id COLLATE \"C\" LIMIT ? OFFSET ?",
+        *parameters, limit, offset,
+    ) { NamedInstitution(institution(it), it.textOrNull("name")) }
+
+    override suspend fun institutions(search: String?, filter: InstitutionFilter, limit: Int, offset: Int) = read {
+        val conditions = searchWords(search).map { word ->
+            val columns = containing(listOf("i.code"), word)
+            val names = containing(listOf("s.name"), word)
+            Fragment("(${columns.sql} OR EXISTS (SELECT 1 FROM institution_statements s WHERE s.institution_id = i.id AND ${names.sql}))", columns.parameters + names.parameters)
+        } + listOfNotNull(
+            filter.kind?.let { Fragment("i.kind = ?", it) },
+            filter.memberOf?.let {
+                Fragment("i.id IN (SELECT l.institution_id FROM ($LATEST_STATEMENTS s.period_start = ? $LATEST_ORDER) l WHERE l.listed AND ? = ANY (l.group_ids))", filter.periodStart, it)
+            },
+        )
+        val all = conditions.join(" AND ", "true")
+        val total = query("SELECT count(*) total FROM institutions i WHERE ${all.sql}", *all.parameters.toTypedArray()) { it.getInt("total") }.single()
+        Page(total, findNamed(all.sql, *all.parameters.toTypedArray(), limit = limit, offset = offset))
+    }
+
+    override suspend fun register(register: String, periodStart: LocalDate) = read {
+        requireReadable(register)
+        requireReadableTimes(listOf(periodStart))
+        query(
+            "SELECT l.*, $COMMIT_COLUMNS FROM ($LATEST_STATEMENTS s.register = ? AND s.period_start = ? $LATEST_ORDER) l " +
+                "JOIN commits c USING (sequence) WHERE l.listed ORDER BY l.institution_id COLLATE \"C\"",
+            register, periodStart, read = ::statement,
+        )
+    }
+
+    override suspend fun statementsAbout(institutionId: String, limit: Int) = read {
+        requireReadable(institutionId)
+        query(
+            "SELECT s.*, $COMMIT_COLUMNS FROM institution_statements s JOIN commits c USING (sequence) WHERE s.institution_id = ? " +
+                "ORDER BY s.period_start DESC, s.sequence DESC, s.position DESC LIMIT ?",
+            institutionId, limit, read = ::statement,
+        )
+    }
+
+    override suspend fun registerPeriods(register: String) = read {
+        requireReadable(register)
+        query("SELECT DISTINCT period_start FROM institution_statements WHERE register = ? ORDER BY period_start", register) { it.date("period_start") }
+    }
+
     // Retrieval and synchronization
 
     override suspend fun record(retrieval: Retrieval, requestKey: String): Unit = write { insertRetrieval(retrieval, requestKey) }
@@ -913,6 +1014,22 @@ private fun source(it: ResultSet) = Source(it.text("id"), it.text("code"), it.te
 
 private fun dataset(it: ResultSet) = Dataset(
     it.text("id"), it.text("code"), it.text("title"), it.text("publisher_id"), it.textOrNull("url"), it.textOrNull("license"),
+)
+
+/** What each register last said about each institution for each period. The condition goes between the two. */
+private const val LATEST_STATEMENTS = "SELECT DISTINCT ON (s.register, s.institution_id, s.period_start) s.* FROM institution_statements s WHERE"
+private const val LATEST_ORDER = "ORDER BY s.register, s.institution_id, s.period_start, s.sequence DESC, s.position DESC"
+
+private fun institution(it: ResultSet) =
+    Institution(InstitutionScheme.entries.single { scheme -> scheme.code == it.text("scheme") }, it.text("code"), it.textOrNull("legal_entity_id"))
+
+private fun statement(it: ResultSet) = Noted(
+    InstitutionStatement(
+        it.text("institution_id"), it.text("register"), ReferencePeriod(it.date("period_start"), it.date("period_end")), it.textOrNull("name"),
+        ArtifactPointer(it.text("retrieval_id"), it.textOrNull("locator")), it.items("group_ids"),
+        it.items<String>("attribute_names").zip(it.items<String>("attribute_values")).toMap(),
+    ),
+    commit(it),
 )
 
 private fun retrieval(it: ResultSet) = Retrieval(

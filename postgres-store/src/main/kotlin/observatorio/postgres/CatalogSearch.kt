@@ -43,6 +43,9 @@ internal fun matching(filter: SeriesFilter): Fragment = buildList {
 private fun folded(sql: String) =
     "lower(CASE WHEN octet_length($sql) = char_length($sql) THEN $sql ELSE translate($sql, '$ACCENTED', '$UNACCENTED') END)"
 
+/** True if one of [columns] contains [word], which is one of the [observatorio.knowledge.searchWords], whatever its case and accents. */
+internal fun containing(columns: List<String>, word: String) = contains(columns.map(::folded), word).let { Fragment("(${it.sql})", it.parameters) }
+
 private fun literal(word: String) = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 /** True if one of [columns] contains [word]. */

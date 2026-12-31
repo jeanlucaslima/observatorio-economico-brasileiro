@@ -31,7 +31,7 @@ class PostgresStoreTest : IngestionStoreContract() {
         assertEquals(listOf("1"), reopened.values())
         assertEquals(1, reopened.head("d"))
         assertEquals(store.logs("s"), reopened.logs("s"))
-        assertEquals(3, count("schema_migrations"), "migrations ran once")
+        assertEquals(6, count("schema_migrations"), "migrations ran once")
     }
 
     @Test

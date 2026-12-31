@@ -11,6 +11,12 @@ enum class RevisionOrigin {
     /** Another parser version read the very same bytes, so the source did not change anything. */
     REINTERPRETATION,
 
+    /** We calculated it again by the same method, from other revisions of the inputs or from other inputs. */
+    INPUT_CHANGE,
+
+    /** We calculated it by another method, or by another version of it. */
+    METHOD_CHANGE,
+
     /** The artifacts do not settle it. */
     UNDETERMINED,
 }
@@ -25,6 +31,13 @@ enum class RevisionOrigin {
  */
 fun originOf(revision: Revision, before: Revision?, retrieval: (String) -> Retrieval): RevisionOrigin {
     if (before == null) return RevisionOrigin.FIRST_RECORD
+    val derivation = revision.recorded.derivation
+    val earlier = before.recorded.derivation
+    if (derivation != null && earlier != null) return when {
+        revision.recorded.methodologyId != before.recorded.methodologyId -> RevisionOrigin.METHOD_CHANGE
+        !derivation.sameAs(earlier) -> RevisionOrigin.INPUT_CHANGE
+        else -> RevisionOrigin.UNDETERMINED
+    }
     val reader = revision.recordedIn?.interpreter ?: return RevisionOrigin.UNDETERMINED
     val earlierReader = before.recordedIn?.interpreter ?: return RevisionOrigin.UNDETERMINED
     val read = revision.ownArtifacts(retrieval)
@@ -46,7 +59,7 @@ private fun Revision.ownArtifacts(retrieval: (String) -> Retrieval): List<Retrie
 
 private val Revision.valueEvidence: List<Evidence>
     get() = evidence.filter { it.commit == recordedIn }.map { it.evidence }
-        .filter { it.claim == EvidenceClaim.OBSERVATION_VALUE || it.claim == EvidenceClaim.PAST_EDITION_VALUE }
+        .filter { it.claim.present || it.claim == EvidenceClaim.PAST_EDITION_VALUE }
 
 /** The retrievals [originOf] needs to explain every revision of [observations]. */
 fun retrievalsForOrigins(observations: Collection<Observation>): Set<String> = observations.filter { it.revisions.size > 1 }

@@ -3,8 +3,11 @@ package observatorio.source
 import java.math.BigDecimal
 import java.net.URI
 import java.time.LocalDate
+import observatorio.knowledge.Derivation
 import observatorio.knowledge.Evidence
 import observatorio.knowledge.Finding
+import observatorio.knowledge.Institution
+import observatorio.knowledge.InstitutionStatement
 import observatorio.knowledge.Interpreter
 import observatorio.knowledge.MissingReason
 import observatorio.knowledge.PublicationNotice
@@ -150,9 +153,11 @@ data class ObservationCandidate(
     val missingReason: MissingReason? = if (kind == ValueKind.MISSING) MissingReason.NOT_STATED else null,
     /** Set only if the source itself says which value this one replaced. */
     val replaces: ReplacedValue? = null,
+    /** Set only for a value we calculated. */
+    val derivation: Derivation? = null,
 ) {
     /** Throws [IllegalArgumentException] if the facts contradict each other. */
-    fun toRevision() = RecordedRevision(seriesId, period, value, kind, evidence, stage, missingReason)
+    fun toRevision() = RecordedRevision(seriesId, period, value, kind, evidence, stage, missingReason, derivation)
 }
 
 /** "This replaces the earlier figure of [value]", and where the source says so. */
@@ -173,4 +178,18 @@ data class Interpretation(
     /** What the source says it has already published or modified. Never what it plans to. */
     val notices: List<PublicationNotice> = emptyList(),
     val nextCursor: String? = null,
+    /** Registers that the artifacts state in full, so an institution they leave out is no longer listed. */
+    val registers: List<RegisterReading> = emptyList(),
 )
+
+/** All that [register] says for [period]. [institutions] has every identity that [statements] name. */
+data class RegisterReading(
+    val register: String,
+    val period: ReferencePeriod,
+    val institutions: List<Institution>,
+    val statements: List<InstitutionStatement>,
+) {
+    init {
+        require(statements.isNotEmpty() && statements.all { it.register == register && it.period == period && it.listed }) { "$register: statements of another register or period, or none" }
+    }
+}

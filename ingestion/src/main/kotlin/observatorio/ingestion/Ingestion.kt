@@ -333,9 +333,10 @@ class Ingestion(
         val series = store.seriesById(touched).filterValues { it.datasetId == dataset.id }
         val logs = series.mapValues { (id, _) -> store.logs(id, days.minOrNull(), days.maxOrNull()) }
         val all = logs.values.flatMap { it.values }
+        val stated = read.registers.flatMap { register -> store.register(register.register, register.period.start).map { it.item } }
         val evidence = all.flatMap { log -> log.revisions.flatMap { it.revision.evidence } + log.evidence.map { it.evidence } }
         val methodologies = read.candidates.flatMap { it.evidence }.filter { it.claim == EvidenceClaim.METHODOLOGY }.mapNotNullTo(mutableSetOf()) { it.refersTo }
-        return History(dataset, logs, store.methodologiesById(methodologies).keys, own + store.retrievalsById(evidence.mapTo(mutableSetOf()) { it.retrievalId } - own.keys), series)
+        return History(dataset, logs, store.methodologiesById(methodologies).keys, own + store.retrievalsById(evidence.mapTo(mutableSetOf()) { it.retrievalId } - own.keys), series, stated)
     }
 
     private suspend fun commit(batch: PublicationBatch, basedOn: Long): CommitResult {

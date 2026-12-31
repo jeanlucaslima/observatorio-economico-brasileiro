@@ -10,6 +10,9 @@ import observatorio.knowledge.Distribution
 import observatorio.knowledge.Evidence
 import observatorio.knowledge.Finding
 import observatorio.knowledge.Indicator
+import observatorio.knowledge.Institution
+import observatorio.knowledge.InstitutionReader
+import observatorio.knowledge.InstitutionStatement
 import observatorio.knowledge.Interpreter
 import observatorio.knowledge.Methodology
 import observatorio.knowledge.ModificationDateMeaning
@@ -78,6 +81,9 @@ data class PublicationBatch(
     val quarantine: List<QuarantinedRecord> = emptyList(),
     /** Where to resume, by distribution, for sources that can only be followed with a cursor. */
     val cursors: Map<String, String> = emptyMap(),
+    /** Identities that [statements] need. Those already known are left as they are. */
+    val institutions: List<Institution> = emptyList(),
+    val statements: List<InstitutionStatement> = emptyList(),
 )
 
 sealed interface CommitResult {
@@ -269,4 +275,4 @@ interface WriterLock {
 /** Everything ingestion needs from one database. */
 interface IngestionStore :
     CatalogReader, CatalogWriter, ObservationReader, KnowledgeWriter, LogReader, RetrievalLog, AcquisitionLog, AttemptLog,
-    SyncStateReader, ExecutionLog, QualityReader, WriterLock
+    SyncStateReader, ExecutionLog, QualityReader, InstitutionReader, WriterLock

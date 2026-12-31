@@ -40,6 +40,15 @@ data class Methodology(
 
 enum class Frequency { HOURLY, DAILY, BUSINESS_DAILY, WEEKLY, MONTHLY, QUARTERLY, YEARLY, IRREGULAR }
 
+/** Who arrived at a series' values. Never both in one series, even where they agree. */
+enum class SeriesOrigin {
+    /** The publisher states them, and we read them. */
+    STATED,
+
+    /** We calculate them from other series. Each revision says from what: see [Derivation]. */
+    DERIVED,
+}
+
 enum class Transformation { NONE, CHANGE_ON_PREVIOUS_PERIOD, CHANGE_OVER_12_MONTHS, CHANGE_YEAR_TO_DATE }
 
 data class MeasurementUnit(val code: String, val name: String, val symbol: String)
@@ -52,10 +61,20 @@ data class Dimension(val dimension: String, val scheme: String, val code: String
             requireNotNull(known) { "Unknown geography scheme '$scheme'" }
             require(known.pattern.matches(code)) { "'$code' is not a valid $scheme code" }
         }
+        if (dimension == INSTITUTION) {
+            val known = requireNotNull(InstitutionScheme.entries.find { it.code == scheme }) { "Unknown institution scheme '$scheme'" }
+            require(known.pattern.matches(code)) { "'$code' is not a valid $scheme code" }
+        }
     }
 
     companion object {
         const val GEOGRAPHY = "geography"
+
+        /** Whom the figures are about, by an [InstitutionScheme]. */
+        const val INSTITUTION = "institution"
+
+        /** The register whose perimeter the figures have. Figures of two of these must never be added. */
+        const val CONSOLIDATION = "consolidation"
 
         fun geography(scheme: GeographyScheme, code: String, label: String) =
             Dimension(GEOGRAPHY, scheme.code, code, label)
@@ -112,6 +131,7 @@ data class Series(
     val dimensions: List<Dimension> = emptyList(),
     /** Null if a value depends on its whole period, which is the usual case. */
     val measuredThrough: MeasuredThrough? = null,
+    val origin: SeriesOrigin = SeriesOrigin.STATED,
 )
 
 /**

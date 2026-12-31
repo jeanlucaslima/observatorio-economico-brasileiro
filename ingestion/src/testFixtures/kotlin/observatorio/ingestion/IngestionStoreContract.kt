@@ -15,6 +15,8 @@ import observatorio.knowledge.ArtifactPointer
 import observatorio.knowledge.Check
 import observatorio.knowledge.CurrentBasis
 import observatorio.knowledge.Dataset
+import observatorio.knowledge.Derivation
+import observatorio.knowledge.DerivationInput
 import observatorio.knowledge.Dimension
 import observatorio.knowledge.DimensionFacet
 import observatorio.knowledge.DimensionFilter
@@ -26,11 +28,18 @@ import observatorio.knowledge.Finding
 import observatorio.knowledge.Frequency
 import observatorio.knowledge.GeographyScheme
 import observatorio.knowledge.Indicator
+import observatorio.knowledge.Institution
+import observatorio.knowledge.InstitutionFilter
+import observatorio.knowledge.InstitutionKind
+import observatorio.knowledge.InstitutionScheme
+import observatorio.knowledge.InstitutionStatement
 import observatorio.knowledge.Interpreter
+import observatorio.knowledge.MeasuredThrough
 import observatorio.knowledge.MeasurementUnit
 import observatorio.knowledge.Methodology
 import observatorio.knowledge.MissingReason
 import observatorio.knowledge.ModificationDateMeaning
+import observatorio.knowledge.NamedInstitution
 import observatorio.knowledge.Noted
 import observatorio.knowledge.ObservationQuery
 import observatorio.knowledge.Page
@@ -44,6 +53,7 @@ import observatorio.knowledge.Retrieval
 import observatorio.knowledge.Series
 import observatorio.knowledge.SeriesCoverage
 import observatorio.knowledge.SeriesFilter
+import observatorio.knowledge.SeriesOrigin
 import observatorio.knowledge.Severity
 import observatorio.knowledge.Source
 import observatorio.knowledge.Transformation
@@ -132,6 +142,113 @@ abstract class IngestionStoreContract {
         assertEquals("b1-0", page.observations[0].current!!.id)
         assertEquals(commit.recordedAt, page.recordedBy)
         assertEquals(revision(1, "1.50"), store.logs("s").values.first().revisions.single().revision)
+    }
+
+    private val scope = Dimension(Dimension.CONSOLIDATION, "scopes", "1", "Groups")
+    private fun bank(code: String, consolidation: Dimension? = scope) = catalog.series.single { it.id == "s" }.copy(
+        id = "bank-$code-${consolidation?.code}", externalCode = "bank-$code-${consolidation?.code}",
+        dimensions = listOfNotNull(Dimension(Dimension.INSTITUTION, "bcb-prudential-conglomerate", code, code), consolidation),
+    )
+    private val sum = catalog.series.single { it.id == "s" }.copy(id = "sum", externalCode = "sum", origin = SeriesOrigin.DERIVED)
+    private val groups = listOf("C0000001", "C0000002").map { Institution(InstitutionScheme.BCB_PRUDENTIAL_CONGLOMERATE, it) }
+
+    private fun derived(value: String?, inputs: List<DerivationInput>, missing: List<String> = emptyList(), day: Int = 1) = RecordedRevision(
+        "sum", ReferencePeriod.day(january(day)), value?.let(::BigDecimal), if (value == null) ValueKind.MISSING else ValueKind.OBSERVED,
+        listOf(Evidence("r3", EvidenceClaim.DERIVED_VALUE, "/0"), Evidence("r3", EvidenceClaim.METHODOLOGY, refersTo = "m")),
+        missingReason = if (value == null) MissingReason.INCOMPLETE_INPUTS else null,
+        derivation = Derivation(inputs, inputs.size + missing.size, missing),
+    )
+
+    @Test
+    fun `keeps what a derived value was calculated from`() = runBlocking {
+        val a = bank("C0000001")
+        val b = bank("C0000002")
+        store.register(CatalogEntries(series = listOf(a, b, sum)))
+        assertEquals(SeriesOrigin.DERIVED, store.seriesById(setOf("sum")).getValue("sum").origin)
+        assertFailsWith<IllegalArgumentException>("origin is part of what a series is") { store.register(CatalogEntries(series = listOf(sum.copy(origin = SeriesOrigin.STATED)))) }
+        store.publish(batch("in", revision(1, "1").copy(seriesId = a.id), revision(1, "2").copy(seriesId = b.id)).copy(institutions = groups))
+        val inputs = listOf(DerivationInput("in-0", a.id), DerivationInput("in-1", b.id))
+        store.publish(batch("out", derived("3", inputs)))
+        val gap = derived(null, inputs.take(1), listOf(groups[1].id))
+        store.publish(batch("again", gap.copy(evidence = gap.evidence.map { it.copy(retrievalId = "r4") })))
+        val versions = store.observation("sum", january(1))!!.revisions
+        assertEquals(listOf(derived("3", inputs).derivation, gap.derivation), versions.map { it.recorded.derivation })
+        assertEquals(MissingReason.INCOMPLETE_INPUTS, versions.last().recorded.missingReason)
+        assertNull(store.observation(a.id, january(1))!!.current!!.recorded.derivation)
+    }
+
+    @Test
+    fun `refuses calculations that do not hold together`() = runBlocking<Unit> {
+        val a = bank("C0000001")
+        val other = bank("C0000001", scope.copy(code = "2"))
+        val twice = a.copy(id = "twice", externalCode = "twice")
+        val loose = bank("C0000002", null)
+        store.register(CatalogEntries(series = listOf(a, other, twice, loose, sum)))
+        store.publish(
+            batch(
+                "in", revision(1, "1").copy(seriesId = a.id), revision(1, "2").copy(seriesId = other.id), revision(1, "3").copy(seriesId = twice.id),
+                revision(1, "4").copy(seriesId = loose.id), revision(2, "5").copy(seriesId = a.id), revision(3, null).copy(seriesId = a.id),
+            ),
+        )
+        val first = DerivationInput("in-0", a.id)
+        mapOf(
+            "two consolidation scopes" to derived("3", listOf(first, DerivationInput("in-1", other.id))),
+            "one institution twice" to derived("4", listOf(first, DerivationInput("in-2", twice.id))),
+            "no consolidation scope" to derived("4", listOf(DerivationInput("in-3", loose.id))),
+            "another period" to derived("5", listOf(DerivationInput("in-4", a.id))),
+            "an input without a value" to derived("5", listOf(DerivationInput("in-5", a.id)), day = 3),
+            "an unknown input" to derived("5", listOf(DerivationInput("nope", a.id))),
+            "an input of another series" to derived("5", listOf(DerivationInput("in-0", other.id))),
+            "an unknown institution" to derived(null, listOf(first), listOf("nope")),
+            "a derived value in a stated series" to derived("1", listOf(first)).copy(seriesId = "s"),
+            "a stated value in a derived series" to revision(1, "1").copy(seriesId = "sum"),
+        ).forEach { (what, bad) -> assertFailsWith<IllegalArgumentException>(what) { store.publish(batch("bad", bad)) } }
+        assertNull(store.observation("sum", january(1)))
+    }
+
+    @Test
+    fun `keeps what registers said about institutions, by period`() = runBlocking {
+        val company = Institution(InstitutionScheme.CNPJ_ROOT, "00000001")
+        val bank = Institution(InstitutionScheme.BCB_INSTITUTION, "00000001", company.id)
+        val group = groups[0]
+        fun quarter(month: Int) = LocalDate.of(2025, month, 1).let { ReferencePeriod(it, it.plusMonths(3).minusDays(1)) }
+        fun said(month: Int, name: String?, vararg of: Institution, about: Institution = bank, segment: String? = "S3") = InstitutionStatement(
+            about.id, "reg", quarter(month), name, ArtifactPointer("r1", "/0"), of.map { it.id }, segment?.let { mapOf(InstitutionStatement.SEGMENT to it) }.orEmpty(),
+        )
+        val first = batch("b1").copy(institutions = listOf(company, bank, group), statements = listOf(said(1, "Banco São João"), said(1, "Grupo", about = group)))
+        store.publish(first)
+        store.publish(batch("b2").copy(statements = listOf(said(4, "Banco Novo", group, segment = "S2"))))
+        store.publish(batch("b3").copy(statements = listOf(said(1, "Banco São João S.A."), said(1, null, about = group, segment = null))))
+
+        assertEquals(listOf(LocalDate.of(2025, 1, 1), LocalDate.of(2025, 4, 1)), store.registerPeriods("reg"))
+        assertEquals(listOf(said(1, "Banco São João S.A.")), store.register("reg", LocalDate.of(2025, 1, 1)).map { it.item }, "corrected, and without the one no longer listed")
+        assertEquals(listOf(said(4, "Banco Novo", group, segment = "S2")), store.register("reg", LocalDate.of(2025, 4, 1)).map { it.item })
+        assertEquals(listOf("Banco Novo", "Banco São João S.A.", "Banco São João"), store.statementsAbout(bank.id, 10).map { it.item.name })
+        assertEquals(listOf("b2"), store.statementsAbout(bank.id, 1).map { it.commit.id })
+        assertEquals(NamedInstitution(bank, "Banco Novo"), store.institutionsById(setOf(bank.id, "nope")).values.single())
+        assertEquals(NamedInstitution(company, null), store.institutionsById(setOf(company.id)).values.single())
+        assertEquals(listOf(bank.id), store.institutions("sao JOAO", limit = 10).items.map { it.institution.id }, "by an earlier name")
+        assertEquals(Page(3, listOf(NamedInstitution(group, "Grupo"))), store.institutions(limit = 1, offset = 1))
+        assertEquals(listOf(company.id), store.institutions(filter = InstitutionFilter(InstitutionKind.LEGAL_ENTITY), limit = 10).items.map { it.institution.id })
+        suspend fun members(month: Int) = store.institutions(filter = InstitutionFilter(memberOf = group.id, periodStart = LocalDate.of(2025, month, 1)), limit = 10).items.map { it.institution.id }
+        assertEquals(emptyList<String>() to listOf(bank.id), members(1) to members(4), "membership is of a period")
+
+        val stranger = Institution(InstitutionScheme.BCB_PRUDENTIAL_CONGLOMERATE, "C0000009")
+        listOf(
+            batch("x").copy(statements = listOf(said(1, "x", stranger))),
+            batch("x").copy(statements = listOf(said(1, "x", about = stranger))),
+            batch("x").copy(statements = listOf(said(1, "x", company))),
+            batch("x").copy(statements = listOf(said(1, "x"), said(1, "y"))),
+            batch("x").copy(institutions = listOf(Institution(InstitutionScheme.BCB_INSTITUTION, "00000009", "cnpj-root-00000009"))),
+            batch("x").copy(institutions = listOf(Institution(InstitutionScheme.BCB_INSTITUTION, "00000001", "cnpj-root-00000002"))),
+        ).forEach { assertFailsWith<IllegalArgumentException> { store.publish(it) } }
+    }
+
+    @Test
+    fun `keeps the day a series is measured through`() = runBlocking {
+        val series = catalog.series.single { it.id == "s" }.copy(id = "early", externalCode = "early", measuredThrough = MeasuredThrough(15))
+        store.register(CatalogEntries(series = listOf(series)))
+        assertEquals(series, store.seriesById(setOf("early")).getValue("early"))
     }
 
     @Test
