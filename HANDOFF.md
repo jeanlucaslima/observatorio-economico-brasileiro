@@ -3,9 +3,27 @@
 State as of 2026-12-29. The project is leaving the development machine for a dedicated Mac mini. This file and what
 it links to are all there is to know: nothing depends on earlier conversations.
 
-> **Read the integration update just below first**, then the research client's and the overnight campaign's. They supersede everything
+> **Read the update of 31 December just below first**, then the integration update, then the research client's and the overnight campaign's. They supersede everything
 > after them where they disagree, including the earlier update of the same day (deployment onto this machine, the
 > first twelve series).
+
+## Session update, 2026-12-31: institutions, derived totals and large files, in code only
+
+On local `main`, not pushed. **Nothing below is installed or has touched the operational database**: the release is still `62e2257`, and 8787 still runs its older build.
+
+- **Early publication:** the 59 `SYNC_FAILED` series were never failed fetches. Their values are published before the period ends, which is legitimate: they measure 1 July (table 6579) or the
+  month to the 15th (table 3065). `Series.measuredThrough` now says so. A reading we refuse has a status of its own, `READING_REJECTED`. The 59 clear only once this is installed and both tables are ingested again.
+- **Institutions:** `Institution` (legal entity, operating institution, reporting group) and what each register says of it by period. The IF.data reader takes 8 figures of 87 institutions of S1 to S3
+  from 2025 on, by name only (`bcb-ifdata-*`, some 50 requests and 175 MB for seven quarters).
+- **Derived totals:** 35 series `observatorio-ifdata-*`, sums by segment. A missing input means no total. One other method, for S3, leaves out institutions without a figure, needs 90% of them, and names those
+  left out. Each revision keeps its inputs, method and snapshot. Unlike the proposal, a derived value is known from the day we calculated it. They run every night, from what is held, without requests.
+- **Large files:** up to 512 MiB, for `mte-novo-caged-tables` and `bcb-scr-data-files` only: see [ingestion](docs/ingestion.md).
+- **Tested** on the merged tree: 828 unit and PostgreSQL tests, none skipped, and 139 of the client. IF.data's reader has only met synthetic files in the shape of the real ones, and no SCR.data file has been downloaded.
+
+**Next, in this order:** `fullTest` in a clean clone; back up and verify the backup; check that no ingestion runs; install; migrate (V004, V005 and V006); `doctor`. Then ingest tables 6579 and 3065, IF.data and the totals,
+check them against the files, capture one SCR.data year (`scrdata_2012.zip`, 57 MB) and `inspect` it. Then rebuild and restart 8787. The other documents, the three proposals and `queue.json` do not describe the first three points yet.
+
+**Branches:** all is on `main`, except two unfinished connectors: `pending/anac-sums` and `pending/transfers-sums`. The agents' worktrees and branches were removed.
 
 ## Session update, 2026-12-30 (integration): one release for the acquisition and the client
 
