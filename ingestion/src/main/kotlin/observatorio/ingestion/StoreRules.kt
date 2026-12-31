@@ -59,7 +59,7 @@ fun PublicationBatch.validate(context: BatchContext) {
     }
     revisions.forEach { (_, revision) ->
         checkSeries(revision.seriesId)
-        dateRevision(revision, context.dataset, retrieval = ::retrieval)
+        dateRevision(revision, context.dataset, measuredThrough = context.series.getValue(revision.seriesId).measuredThrough, retrieval = ::retrieval)
     }
 
     fun known(id: String) = requireNotNull(context.revisions[id] ?: new[id]) { "Unknown revision '$id'" }
@@ -67,7 +67,7 @@ fun PublicationBatch.validate(context: BatchContext) {
         require(id !in new) { "Evidence for a new revision belongs in the revision" }
         val target = known(id)
         checkSeries(target.seriesId)
-        checkEvidence(target, evidence, context.dataset, ::retrieval)
+        checkEvidence(target, evidence, context.dataset, context.series.getValue(target.seriesId).measuredThrough, ::retrieval)
         require(evidence.claim != EvidenceClaim.METHODOLOGY || target.methodologyId in setOf(null, evidence.refersTo)) {
             "Revision '$id' already has another methodology"
         }

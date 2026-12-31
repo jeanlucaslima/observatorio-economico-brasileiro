@@ -330,12 +330,12 @@ class Ingestion(
         val dataset = service.datasets.single { it.dataset.id == group.datasetId }.dataset
         val touched = (read.candidates.map { it.seriesId } + read.covers.map { it.seriesId } + read.notices.map { it.seriesId }).toSet()
         val days = read.candidates.map { it.period.start } + read.covers.flatMap { listOf(it.from, it.to) }
-        val logs = store.seriesById(touched).values.filter { it.datasetId == dataset.id }
-            .associate { it.id to store.logs(it.id, days.minOrNull(), days.maxOrNull()) }
+        val series = store.seriesById(touched).filterValues { it.datasetId == dataset.id }
+        val logs = series.mapValues { (id, _) -> store.logs(id, days.minOrNull(), days.maxOrNull()) }
         val all = logs.values.flatMap { it.values }
         val evidence = all.flatMap { log -> log.revisions.flatMap { it.revision.evidence } + log.evidence.map { it.evidence } }
         val methodologies = read.candidates.flatMap { it.evidence }.filter { it.claim == EvidenceClaim.METHODOLOGY }.mapNotNullTo(mutableSetOf()) { it.refersTo }
-        return History(dataset, logs, store.methodologiesById(methodologies).keys, own + store.retrievalsById(evidence.mapTo(mutableSetOf()) { it.retrievalId } - own.keys))
+        return History(dataset, logs, store.methodologiesById(methodologies).keys, own + store.retrievalsById(evidence.mapTo(mutableSetOf()) { it.retrievalId } - own.keys), series)
     }
 
     private suspend fun commit(batch: PublicationBatch, basedOn: Long): CommitResult {

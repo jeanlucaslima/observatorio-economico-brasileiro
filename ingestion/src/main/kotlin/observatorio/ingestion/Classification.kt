@@ -15,6 +15,7 @@ import observatorio.knowledge.QuarantinedRecord
 import observatorio.knowledge.RecordedRevision
 import observatorio.knowledge.ReferencePeriod
 import observatorio.knowledge.Retrieval
+import observatorio.knowledge.Series
 import observatorio.knowledge.Severity
 import observatorio.knowledge.ValueKind
 import observatorio.knowledge.dateRevision
@@ -32,6 +33,8 @@ class History(
     val methodologies: Set<String>,
     /** The group's own artifacts, and every one cited in [logs]. */
     val retrievals: Map<String, Retrieval>,
+    /** Those of [logs]. */
+    val series: Map<String, Series> = emptyMap(),
 )
 
 /** How many periods ended up how. */
@@ -105,7 +108,7 @@ fun classify(
                 require(merged.methodologyId == null || merged.methodologyId in history.methodologies) { "Unknown methodology '${merged.methodologyId}'" }
                 val other = log.keys.find { it.start == key.second && it.startAt == key.third && it != merged.period }
                 require(other == null) { "Already recorded as a period ending ${other!!.end}" }
-                merged.also { dateRevision(it, history.dataset, retrieval = ::retrieval) }
+                merged.also { dateRevision(it, history.dataset, measuredThrough = history.series[it.seriesId]?.measuredThrough, retrieval = ::retrieval) }
             } catch (e: IllegalArgumentException) {
                 rejected += key.first to key.second
                 reject(candidates, e.message ?: "Contradicts itself")

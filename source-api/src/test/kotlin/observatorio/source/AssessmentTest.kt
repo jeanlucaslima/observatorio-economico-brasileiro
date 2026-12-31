@@ -161,7 +161,7 @@ class AssessmentTest {
         val facts = SeriesFacts(observed("2026-01"), listOf(check("2026-03-20T12:00:00Z")), quarantined = setOf(LocalDate.parse("2026-01-01"), LocalDate.parse("2026-02-01")))
         val result = assess(facts)
         assertEquals(listOf(PeriodStatus.RECORDED, PeriodStatus.QUARANTINED), result.periods.take(2).map { it.status })
-        assertEquals(Freshness.SYNC_FAILED, result.freshness)
+        assertEquals(Freshness.READING_REJECTED, result.freshness, "the answer came, so nothing failed to be fetched")
     }
 
     @Test

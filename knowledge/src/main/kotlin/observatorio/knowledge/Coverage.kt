@@ -44,8 +44,11 @@ enum class PeriodStatus {
 
 /** How current a series is, relative to what its source is expected to publish. Most urgent first. */
 enum class Freshness {
-    /** The latest attempt to get something we need did not produce usable data. */
+    /** The latest attempt to fetch something we need failed. */
     SYNC_FAILED,
+
+    /** We did get an answer, and validation refused what it says about the end of the series. Asking again will not help by itself. */
+    READING_REJECTED,
 
     /** Some of what may be available is covered by no completed check that is recent enough. We may have looked in vain. */
     SYNC_REQUIRED,

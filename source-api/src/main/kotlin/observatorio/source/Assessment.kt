@@ -109,7 +109,8 @@ fun SeriesDescriptor.assess(
     val ended = coverage.through != null && coverage.through < today
     val conditions = buildSet {
         val outstanding = needsLook || tail.any { it in setOf(PeriodStatus.AWAITED, PeriodStatus.DELAYED, PeriodStatus.UNKNOWN) }
-        if (failed && outstanding || PeriodStatus.QUARANTINED in tail) add(Freshness.SYNC_FAILED)
+        if (failed && outstanding) add(Freshness.SYNC_FAILED)
+        if (PeriodStatus.QUARANTINED in tail) add(Freshness.READING_REJECTED)
         if (needsLook) add(Freshness.SYNC_REQUIRED)
         if (PeriodStatus.DELAYED in tail) add(Freshness.UPSTREAM_DELAYED)
         if (PeriodStatus.UNKNOWN in tail || !calendar.complete && !ended) add(Freshness.FRESHNESS_UNKNOWN)

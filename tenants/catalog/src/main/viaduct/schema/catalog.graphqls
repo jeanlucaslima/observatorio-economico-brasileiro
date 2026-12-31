@@ -173,6 +173,11 @@ type Series implements Node @resolver(isBatching: true) {
   dimensions: [SeriesDimension!]
   indicator: Indicator
   dataset: Dataset
+  """
+  The last day of a period that a value depends on, if that is not the whole period: `07-01` in a year, or `15` in a
+  month. Such a value is rightly published before its period ends.
+  """
+  measuredThrough: String
 
   """
   Values for periods starting within `from` to `to`, both inclusive.
@@ -273,8 +278,10 @@ enum FreshnessStatus {
   UPSTREAM_DELAYED
   "Something may be available, or need another look, that no recent enough completed check covers. `reason` says so if we looked and found nothing usable."
   SYNC_REQUIRED
-  "The latest attempt to get something we need did not produce usable data."
+  "The latest attempt to fetch something we need failed."
   SYNC_FAILED
+  "We did get an answer, and validation refused what it says about the end of the series. See `quarantined`."
+  READING_REJECTED
   "It cannot be established. See `reason`."
   UNKNOWN
 }

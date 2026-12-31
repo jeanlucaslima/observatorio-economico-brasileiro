@@ -6,7 +6,9 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
+import observatorio.knowledge.MeasuredThrough
 import observatorio.knowledge.ReferencePeriod
+import observatorio.knowledge.measuredEnd
 
 /** Where an expected time comes from. */
 enum class ExpectationBasis {
@@ -73,17 +75,17 @@ data class ReleaseCalendar(
 }
 
 /**
- * Usually published between [earliest] and [latest] after the period ends in [zone].
+ * Usually published between [earliest] and [latest] after the period ends in [zone], or after what is measured in it does.
  *
  * Covers periodic data, and frequently updated data with a short [latest].
  */
-data class AfterPeriodEnds(val earliest: Duration, val latest: Duration, val zone: ZoneId) : PublicationPolicy {
+data class AfterPeriodEnds(val earliest: Duration, val latest: Duration, val zone: ZoneId, val measuredThrough: MeasuredThrough? = null) : PublicationPolicy {
     init {
         require(!earliest.isNegative && earliest <= latest) { "Expected between $earliest and $latest after the period ends" }
     }
 
     override fun expectationFor(period: ReferencePeriod): PublicationExpectation {
-        val end = period.endAt ?: period.end.plusDays(1).atStartOfDay(zone).toInstant()
+        val end = period.endAt ?: period.measuredEnd(measuredThrough).plusDays(1).atStartOfDay(zone).toInstant()
         return PublicationExpectation.Between(end + earliest, end + latest, ExpectationBasis.USUAL_PATTERN)
     }
 }

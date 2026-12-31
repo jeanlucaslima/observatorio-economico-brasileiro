@@ -51,6 +51,7 @@ import observatorio.knowledge.Frequency
 import observatorio.knowledge.Indicator
 import observatorio.knowledge.Interpreter
 import observatorio.knowledge.KNOWLEDGE_ZONE
+import observatorio.knowledge.MeasuredThrough
 import observatorio.knowledge.MeasurementUnit
 import observatorio.knowledge.Methodology
 import observatorio.knowledge.MissingReason
@@ -212,10 +213,11 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
             exists("datasets", "dataset", new.datasetId)
             existing[new.id]?.let { requireSameSeries(it, new) }
             update(
-                "INSERT INTO series VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET " +
-                    "title = excluded.title, unit_name = excluded.unit_name, unit_symbol = excluded.unit_symbol",
+                "INSERT INTO series (id, external_code, title, indicator_id, dataset_id, frequency, transformation, unit_code, unit_name, unit_symbol, " +
+                    "measured_through) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, " +
+                    "unit_name = excluded.unit_name, unit_symbol = excluded.unit_symbol, measured_through = excluded.measured_through",
                 new.id, new.externalCode, new.title, new.indicatorId, new.datasetId, new.frequency, new.transformation,
-                new.unit.code, new.unit.name, new.unit.symbol,
+                new.unit.code, new.unit.name, new.unit.symbol, new.measuredThrough?.toString(),
             )
             update("DELETE FROM series_dimensions WHERE series_id = ?", new.id)
             insert(
@@ -319,6 +321,7 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
                 it.text("id"), it.text("external_code"), it.text("title"), it.text("indicator_id"), it.text("dataset_id"),
                 Frequency.valueOf(it.text("frequency")), Transformation.valueOf(it.text("transformation")),
                 MeasurementUnit(it.text("unit_code"), it.text("unit_name"), it.text("unit_symbol")),
+                measuredThrough = it.textOrNull("measured_through")?.let(MeasuredThrough::parse),
             )
         }
         val dimensions = query(

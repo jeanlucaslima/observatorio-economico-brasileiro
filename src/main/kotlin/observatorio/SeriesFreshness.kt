@@ -99,10 +99,9 @@ internal fun SeriesAssessment.reason(coverage: HistoricalCoverage, noted: List<F
             listOf("We looked after the expected time, and the source did not have ${waiting(PeriodStatus.DELAYED)}")
         Freshness.SYNC_REQUIRED -> unseenReasons(coverage, noted) +
             listOfNotNull(revisit.from()?.let { "It is time to look for revisions of $it" })
-        Freshness.SYNC_FAILED -> listOf(
-            waiting(PeriodStatus.QUARANTINED)?.let { "Validation rejected what we retrieved for $it" }
-                ?: "The latest attempt to fetch it failed, while something is outstanding",
-        )
+        Freshness.SYNC_FAILED -> listOf("The latest attempt to fetch it failed, while something is outstanding")
+        Freshness.READING_REJECTED ->
+            listOf("We did fetch it, and validation rejected what the source says about ${waiting(PeriodStatus.QUARANTINED)}")
         Freshness.FRESHNESS_UNKNOWN -> listOf(
             waiting(PeriodStatus.UNKNOWN)?.let { "Nothing says whether or when the source publishes $it" }
                 ?: "It is not known which periods the source should cover, so nothing says whether a newer one should exist",

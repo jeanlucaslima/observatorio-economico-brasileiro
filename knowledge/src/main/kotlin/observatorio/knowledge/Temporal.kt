@@ -84,7 +84,13 @@ internal fun place(
  * Evidence that merely contradicts the order we inferred for a period's versions is not rejected. It is
  * kept, and [observationAsOf] reports the ambiguity.
  */
-fun checkEvidence(revision: RecordedRevision, evidence: Evidence, dataset: Dataset, retrieval: (String) -> Retrieval) {
+fun checkEvidence(
+    revision: RecordedRevision,
+    evidence: Evidence,
+    dataset: Dataset,
+    measuredThrough: MeasuredThrough? = null,
+    retrieval: (String) -> Retrieval,
+) {
     val label = "${revision.seriesId} ${revision.period.start}"
     val artifact = retrieval(evidence.retrievalId)
     if (evidence.claim == EvidenceClaim.OBSERVATION_VALUE || evidence.claim == EvidenceClaim.PAST_EDITION_VALUE) {
@@ -98,7 +104,7 @@ fun checkEvidence(revision: RecordedRevision, evidence: Evidence, dataset: Datas
     }
     require(
         evidence.claim != EvidenceClaim.VERSION_AVAILABILITY || revision.kind != ValueKind.OBSERVED ||
-            revision.period.end <= evidence.date!!,
+            revision.period.measuredEnd(measuredThrough) <= evidence.date!!,
     ) { "$label: an OBSERVED value cannot have been public before its period ended" }
 }
 
@@ -112,16 +118,18 @@ fun dateRevision(
     revision: RecordedRevision,
     dataset: Dataset,
     meaning: ModificationDateMeaning = ModificationDateMeaning.UNVERIFIED,
+    /** That of the revision's series. */
+    measuredThrough: MeasuredThrough? = null,
     retrieval: (String) -> Retrieval,
 ): DatedRevision {
     val label = "${revision.seriesId} ${revision.period.start}"
-    revision.evidence.forEach { checkEvidence(revision, it, dataset, retrieval) }
+    revision.evidence.forEach { checkEvidence(revision, it, dataset, measuredThrough, retrieval) }
     val dated = place(revision, meaning, retrieval)
     val retrievedOn = dated.retrievedAt.knowledgeDate()
     require(dated.publicOn.isEmpty() || dated.publicOn.min() <= retrievedOn) {
         "$label: value was retrieved before it was available"
     }
-    require(revision.kind != ValueKind.OBSERVED || revision.period.end <= dated.availability.knownFrom) {
+    require(revision.kind != ValueKind.OBSERVED || revision.period.measuredEnd(measuredThrough) <= dated.availability.knownFrom) {
         "$label: a value known before its period ended cannot be OBSERVED"
     }
     return dated

@@ -9,6 +9,7 @@ import observatorio.knowledge.Frequency
 import observatorio.knowledge.GeographyScheme
 import observatorio.knowledge.Indicator
 import observatorio.knowledge.KNOWLEDGE_ZONE
+import observatorio.knowledge.MeasuredThrough
 import observatorio.knowledge.MeasurementUnit
 import observatorio.knowledge.Series
 import observatorio.knowledge.Transformation
@@ -38,7 +39,8 @@ internal fun ibgeSidra(url: String): PortfolioPart {
 
 // Every publication delay and revision habit below is our estimate. IBGE does not document them here.
 
-private fun after(earliest: Long, latest: Long) = AfterPeriodEnds(Duration.ofDays(earliest), Duration.ofDays(latest), KNOWLEDGE_ZONE)
+private fun after(earliest: Long, latest: Long, measuredThrough: MeasuredThrough? = null) =
+    AfterPeriodEnds(Duration.ofDays(earliest), Duration.ofDays(latest), KNOWLEDGE_ZONE, measuredThrough)
 
 private val PRICES_OUT = after(5, 15)
 private val ACTIVITY_OUT = after(30, 50)
@@ -46,8 +48,8 @@ private val LABOUR_OUT = after(40, 60)
 private val ACCOUNTS_OUT = after(55, 75)
 private val HOUSEHOLD_INCOME_OUT = after(100, 150)
 private val SURVEYS_OUT = after(480, 620)
-// IPCA-15 comes out about a week before its month ends. We can only expect things after a period ends.
-private val PREVIEW_OUT = after(0, 5)
+// IPCA-15 compares prices collected until about the 15th, and comes out about a week before its month ends.
+private val PREVIEW_OUT = after(6, 16, MeasuredThrough(day = 15))
 private val PRODUCER_PRICES_OUT = after(25, 45)
 private val LIVESTOCK_OUT = after(65, 100)
 
@@ -170,7 +172,7 @@ private class Table(
         indicators += measure.indicator
         series += Series(
             id, "${measure.code}", title, measure.indicator.id, dataset.id, frequency, measure.transformation, measure.unit,
-            place + classified + listOfNotNull(measure.adjustment),
+            place + classified + listOfNotNull(measure.adjustment), publication.measuredThrough,
         )
         descriptors += SeriesDescriptor(
             id, distribution.id, calendar, publication, HistoricalCoverage(measure.from ?: from, measure.through ?: through), measure.revisions, Duration.ofHours(6),
@@ -923,8 +925,8 @@ private fun yearly(url: String): List<Table> {
     fun table(dataset: Dataset, number: Int, from: LocalDate, publication: AfterPeriodEnds, byState: Boolean = false, fill: Table.() -> Unit) =
         Table(number, dataset, url, SidraPeriod.YEAR, publication, from, byState).apply(fill)
 
-    // Population estimates for a year come out during it, so they can be there as soon as it ends.
-    val populationOut = after(0, 30)
+    // The estimate for a year is of 1 July, and comes out around the end of August.
+    val populationOut = after(50, 100, MeasuredThrough(day = 1, month = 7))
     val accountsOut = after(330, 400)
 
     val population = Measure(

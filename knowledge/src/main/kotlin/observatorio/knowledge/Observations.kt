@@ -30,7 +30,10 @@ data class ReferencePeriod(
 
 /** What sort of statement a value is. */
 enum class ValueKind {
-    /** Measured, or in force, for a period that had already ended or was current when retrieved. */
+    /**
+     * Measured, or in force. What was measured had already ended when the value was retrieved, which can be before
+     * the period does: see [MeasuredThrough].
+     */
     OBSERVED,
 
     /** Already decided and announced for a future period, such as the Selic target. */

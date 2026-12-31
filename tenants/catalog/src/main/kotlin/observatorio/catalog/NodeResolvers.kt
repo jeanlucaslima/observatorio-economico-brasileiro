@@ -120,6 +120,7 @@ class SeriesNodeResolver(private val catalog: CatalogReader) : NodeResolvers.Ser
                 )
                 .indicator(ctx.ref(ctx.globalIDFor(Indicator.Reflection, series.indicatorId)))
                 .dataset(ctx.ref(ctx.globalIDFor(Dataset.Reflection, series.datasetId)))
+                .measuredThrough(series.measuredThrough?.toString())
                 .build()
         }
 }

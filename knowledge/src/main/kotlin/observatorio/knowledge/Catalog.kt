@@ -69,6 +69,36 @@ enum class GeographyScheme(val code: String, val pattern: Regex) {
     MUNICIPALITY("ibge-municipality", Regex("\\d{7}")),
 }
 
+/**
+ * The last day of a period that a value depends on, where the period's name covers more days than were measured.
+ *
+ * IBGE's population estimate "of 2026" is the population on 1 July, and the IPCA-15 "of December" compares prices
+ * collected until about the 15th. Both are rightly published before the year or the month ends. [month] counts
+ * from January, and is null for a day of the period's own month.
+ */
+data class MeasuredThrough(val day: Int, val month: Int? = null) {
+    init {
+        require(day in 1..31 && (month == null || month in 1..12)) { "Not a day of a period: $this" }
+    }
+
+    /** That day in [period]. Never outside it. */
+    fun within(period: ReferencePeriod): LocalDate {
+        val first = if (month == null) period.start else period.start.withDayOfMonth(1).withMonth(month)
+        return first.withDayOfMonth(day.coerceAtMost(first.lengthOfMonth())).coerceIn(period.start, period.end)
+    }
+
+    /** `07-01` or `15`. */
+    override fun toString() = listOfNotNull(month, day).joinToString("-") { "%02d".format(it) }
+
+    companion object {
+        fun parse(text: String): MeasuredThrough =
+            text.split('-').map(String::toInt).let { if (it.size == 1) MeasuredThrough(it[0]) else MeasuredThrough(it[1], it[0]) }
+    }
+}
+
+/** The last day whose events the value of [this] period depends on. */
+fun ReferencePeriod.measuredEnd(through: MeasuredThrough?): LocalDate = through?.within(this) ?: end
+
 /** One indicator, from one dataset, with fixed unit, frequency, transformation and dimensions. */
 data class Series(
     val id: String,
@@ -80,6 +110,8 @@ data class Series(
     val transformation: Transformation,
     val unit: MeasurementUnit,
     val dimensions: List<Dimension> = emptyList(),
+    /** Null if a value depends on its whole period, which is the usual case. */
+    val measuredThrough: MeasuredThrough? = null,
 )
 
 /**

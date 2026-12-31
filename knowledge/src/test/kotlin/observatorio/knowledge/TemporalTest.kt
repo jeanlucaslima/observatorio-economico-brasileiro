@@ -207,4 +207,26 @@ class TemporalTest {
         assertFailsWith<IllegalArgumentException> { ObservationPage(listOf(observation(2), observation(1)), false) }
         assertFailsWith<IllegalArgumentException> { ObservationPage(listOf(observation(1), observation(1)), false) }
     }
+
+    @Test
+    fun `a value may come out before its period ends if what it measures has ended`() {
+        val year = ReferencePeriod(LocalDate.parse("2026-01-01"), LocalDate.parse("2026-12-31"))
+        val estimate = RecordedRevision("s", year, BigDecimal(213), ValueKind.OBSERVED, listOf(Evidence("r", EvidenceClaim.OBSERVATION_VALUE)))
+        fun retrievedAt(day: String): (String) -> Retrieval = { Retrieval(it, "d", "d", Instant.parse("${day}T15:00:00Z"), "https://example.org", "00") }
+        val july = MeasuredThrough(day = 1, month = 7)
+        assertFailsWith<IllegalArgumentException> { dateRevision(estimate, dataset, retrieval = retrievedAt("2026-08-28")) }
+        assertEquals(LocalDate.parse("2026-08-28"), dateRevision(estimate, dataset, measuredThrough = july, retrieval = retrievedAt("2026-08-28")).availability.knownFrom)
+        assertFailsWith<IllegalArgumentException>("the population of 1 July cannot be known in June") {
+            dateRevision(estimate, dataset, measuredThrough = july, retrieval = retrievedAt("2026-06-30"))
+        }
+    }
+
+    @Test
+    fun `the last day measured is never outside its period`() {
+        val february = ReferencePeriod.month(YearMonth.of(2026, 2))
+        assertEquals(LocalDate.parse("2026-02-15"), february.measuredEnd(MeasuredThrough(15)))
+        assertEquals(LocalDate.parse("2026-02-28"), february.measuredEnd(MeasuredThrough(31)))
+        assertEquals(february.end, february.measuredEnd(null))
+        listOf(MeasuredThrough(15), MeasuredThrough(1, 7)).forEach { assertEquals(it, MeasuredThrough.parse(it.toString())) }
+    }
 }

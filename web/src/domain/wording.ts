@@ -64,7 +64,7 @@ export const ORIGIN = {
 
 export const FRESHNESS = {
   UP_TO_DATE: 'Up to date', NOT_YET_DUE: 'Next release not yet due', UPSTREAM_DELAYED: 'Publisher is late',
-  SYNC_REQUIRED: 'We need to fetch again', SYNC_FAILED: 'Our last fetch failed', UNKNOWN: 'Unknown',
+  SYNC_REQUIRED: 'We need to fetch again', SYNC_FAILED: 'Our last fetch failed', READING_REJECTED: 'We refused what we read', UNKNOWN: 'Unknown',
 } as const
 
 export const BASIS = {
