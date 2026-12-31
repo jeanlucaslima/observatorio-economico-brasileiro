@@ -1,0 +1,175 @@
+import { useState } from 'react'
+import { useHover } from '../app/hover'
+import type { HistoryState } from '../app/useHistories'
+import type { SeriesView } from '../app/view'
+import { parseDay, periodLabel, toIso, type Day } from '../domain/calendar'
+import { readAt, valueText } from '../domain/readout'
+import { choiceLabel, choiceOf, CHOICES, unavailable, type Choice, type Transform } from '../domain/transform'
+import { COLOR_COUNT, internalId, type WorkspaceSeries } from '../domain/workspace'
+import { FREQUENCY, markText } from '../domain/wording'
+import { seriesColor } from './ChartArea'
+
+interface Props {
+  series: readonly WorkspaceSeries[]
+  views: readonly SeriesView[]
+  histories: ReadonlyMap<string, HistoryState>
+  inspected: string | null
+  onChange(id: string, change: Partial<WorkspaceSeries>): void
+  onChoose(id: string, choice: Choice): void
+  onMove(id: string, by: -1 | 1): void
+  onRemove(id: string): void
+  onRetry(id: string): void
+  onInspect(id: string): void
+}
+
+/** Legend, readout and controls of every series in the workspace. */
+export function SeriesTable({ series, views, histories, inspected, ...on }: Props) {
+  const byId = new Map(views.map((v) => [v.entry.id, v]))
+  const panes = Math.max(0, ...series.map((s) => s.pane)) + 1
+  return (
+    <table className="series">
+      <thead>
+        <tr>
+          <th><span className="hidden">Colour and visibility</span></th><th>Series</th><th>Value</th><th>Shown as</th><th>Pane</th>
+          <th>Drawing</th><th><span className="hidden">Order and removal</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {series.map((entry, i) => {
+          const view = byId.get(entry.id)
+          const state = histories.get(entry.id)
+          const title = view?.history.info.title ?? internalId(entry.id)
+          return (
+            <tr key={entry.id} className={entry.visible ? '' : 'off'} aria-current={inspected === entry.id || undefined}>
+              <td className="look">
+                <ColorPicker value={entry.color} title={title} onPick={(color) => on.onChange(entry.id, { color })} />
+                <input type="checkbox" checked={entry.visible} aria-label={`Show ${title}`} onChange={(e) => on.onChange(entry.id, { visible: e.target.checked })} />
+              </td>
+              <td className="name">
+                <button type="button" className="link" onClick={() => on.onInspect(entry.id)}>{title}</button>
+                {view && <small>{view.history.info.dataset.publisher}, {FREQUENCY[view.history.info.frequency].toLowerCase()}, {view.transformed.unit.label}</small>}
+              </td>
+              <td className="value">
+                {view && <Value view={view} />}
+                {state?.status === 'loading' && <span role="status">Loading</span>}
+                {state?.status === 'error' && (
+                  <span className="problem" role="alert">{state.message} <button type="button" onClick={() => on.onRetry(entry.id)}>Load again</button></span>
+                )}
+              </td>
+              <td className="transform">
+                {view && <TransformControls view={view} onChoose={(c) => on.onChoose(entry.id, c)} onChange={(transform) => on.onChange(entry.id, { transform })} />}
+              </td>
+              <td className="pane">
+                <select aria-label={`Pane of ${title}`} value={entry.pane} onChange={(e) => on.onChange(entry.id, { pane: Number(e.target.value) })}>
+                  {Array.from({ length: panes + 1 }, (_, p) => <option key={p} value={p}>{p === panes ? 'New pane' : `Pane ${p + 1}`}</option>)}
+                </select>
+                <label title="Do not share a scale with series of the same unit">
+                  <input type="checkbox" checked={entry.ownScale} onChange={(e) => on.onChange(entry.id, { ownScale: e.target.checked })} /> Own scale
+                </label>
+              </td>
+              <td>
+                <select aria-label={`Drawing of ${title}`} value={entry.style} onChange={(e) => on.onChange(entry.id, { style: e.target.value as 'line' | 'steps' })}>
+                  <option value="line">Line</option>
+                  <option value="steps">Steps</option>
+                </select>
+              </td>
+              <td className="order">
+                <button type="button" disabled={i === 0} aria-label={`Move ${title} up`} onClick={() => on.onMove(entry.id, -1)}>↑</button>
+                <button type="button" disabled={i === series.length - 1} aria-label={`Move ${title} down`} onClick={() => on.onMove(entry.id, 1)}>↓</button>
+                <button type="button" aria-label={`Remove ${title}`} onClick={() => on.onRemove(entry.id)}>×</button>
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
+/** The value under the crosshair, or the latest one while there is no crosshair. */
+function Value({ view }: { view: SeriesView }) {
+  const hover = useHover()
+  const { points, unit, problem } = view.transformed
+  if (problem) return <span className="problem">{problem}</span>
+  if (!view.history.points.length) return <span className="problem">Nothing recorded under the chosen dates</span>
+  if (!hover) {
+    const last = view.path.drawn.at(-1)
+    if (!last) return <span>No values</span>
+    const mark = markText(last.kind, last.stage)
+    return <><b>{valueText(last)}</b> {unit.symbol}<small>{periodLabel(last)}, latest{mark && <em>{mark}</em>}</small></>
+  }
+  const r = readAt(points, view.path.gaps, view.history.info.frequency, hover.day)
+  return <><b>{r.value ?? '–'}</b> {r.value !== null && unit.symbol}<small>{r.period}{r.detail && <em>{r.detail}</em>}</small></>
+}
+
+function TransformControls({ view, onChoose, onChange }: { view: SeriesView; onChoose(c: Choice): void; onChange(t: Transform): void }) {
+  const { info, points } = view.history
+  const transform = view.entry.transform
+  const basis = transform.kind === 'percent' || transform.kind === 'difference' ? transform.basis : null
+  const { calculation } = view.transformed
+  const refused = CHOICES.map((c) => ({ choice: c, reason: unavailable(c, info, points) }))
+  const reasons = new Set(refused.flatMap((r) => r.reason ?? []))
+  return (
+    <>
+      <select aria-label={`Calculation for ${info.title}`} value={choiceOf(transform)} onChange={(e) => onChoose(e.target.value as Choice)}>
+        {refused.map(({ choice, reason }) => (
+          <option key={choice} value={choice} disabled={reason !== null}>{choiceLabel(choice, info)}{reason ? ' (not meaningful)' : ''}</option>
+        ))}
+      </select>
+      {reasons.size > 0 && (
+        <details className="why">
+          <summary>Why some are off</summary>
+          {[...reasons].map((r) => <p key={r}>{r}</p>)}
+        </details>
+      )}
+      {transform.kind === 'rebase' && (
+        <label>Reference <DateInput value={transform.reference} label={`Reference date for ${info.title}`} onCommit={(reference) => onChange({ kind: 'rebase', reference })} /></label>
+      )}
+      {basis?.type === 'interval' && (transform.kind === 'percent' || transform.kind === 'difference') && (
+        <span className="interval">
+          <DateInput value={basis.from} label={`Interval start for ${info.title}`} onCommit={(from) => onChange({ kind: transform.kind, basis: { ...basis, from } })} /> to{' '}
+          <DateInput value={basis.to} label={`Interval end for ${info.title}`} onCommit={(to) => onChange({ kind: transform.kind, basis: { ...basis, to } })} />
+        </span>
+      )}
+      {calculation && (
+        <small className="formula">
+          Calculated for display, not a recorded value: {calculation.formula}.{calculation.reference && ` Reference: ${calculation.reference}.`}
+        </small>
+      )}
+    </>
+  )
+}
+
+/** Commits only real dates, so typing a year digit by digit changes nothing until it is complete. */
+export function DateInput({ value, label, onCommit }: { value: Day; label: string; onCommit(day: Day): void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const commit = () => {
+    const day = draft === null ? null : parseDay(draft)
+    if (day !== null && day !== value && day > -40_000 && day < 80_000) onCommit(day)
+    setDraft(null)
+  }
+  return (
+    <input
+      type="date" aria-label={label} value={draft ?? toIso(value)} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') commit() }}
+    />
+  )
+}
+
+const COLOR_NAMES = ['Blue', 'Orange', 'Aqua', 'Yellow', 'Magenta', 'Green', 'Violet', 'Red', 'Ink']
+
+function ColorPicker({ value, title, onPick }: { value: number; title: string; onPick(color: number): void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <span className="colors" onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}>
+      <button type="button" className="dot" style={{ background: seriesColor(value) }} aria-expanded={open} aria-label={`Colour of ${title}: ${COLOR_NAMES[value]}`} onClick={() => setOpen(!open)} />
+      {open && (
+        <span className="palette" role="group" aria-label="Colours">
+          {Array.from({ length: COLOR_COUNT }, (_, c) => (
+            <button key={c} type="button" className="dot" style={{ background: seriesColor(c) }} aria-label={COLOR_NAMES[c]} aria-pressed={c === value} onClick={() => { onPick(c); setOpen(false) }} />
+          ))}
+        </span>
+      )}
+    </span>
+  )
+}
