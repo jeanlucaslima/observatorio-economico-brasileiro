@@ -1,4 +1,4 @@
-"""Every table of docs/research/2026-12-brazil.md, from the graph. Usage: research/brazil.py [recordedBy] > tables.md
+"""The tables behind the December 2026 report (see docs/research/README.md), from the graph. Usage: research/brazil.py [recordedBy] > tables.md
 
 Give the `recordedBy` printed at the top of a set of tables to get the same ones again.
 """
@@ -89,6 +89,10 @@ def households():
     table("Real growth over 12 months, %, deflated by IPCA", [(n, l.real(IPCA).change(12), 1) for n, l in zip(credit, lines)], months)
     contributions("2024-12", "2026-11")
     contributions("2025-06", "2026-11")
+    total, rate, farm, late = get(sgs(20541), sgs(21084), sgs(20609), sgs(21148))
+    rest = rate.of({p: (total[p] * v - farm[p] * late[p]) / (total[p] - farm[p]) for p, v in rate.values.items() if farm[p] and late[p] is not None and total[p]}, "", "")
+    top = max(rest.values, key=rest.values.get)
+    table("Delinquency of individuals with and without rural credit, %", [("All", rate, 2), ("Without rural credit", rest, 2)], ["2012-05", "2024-12", "2025-06", "2025-12", "2026-06", "2026-11"], f"Highest without rural credit: {rest[top]:.2f}% in {top:%Y-%m}.")
     income_and_consumption()
 
 
@@ -103,6 +107,13 @@ def income_and_consumption():
     changes = {n: l.change(12) for n, l in rows.items()}
     table("Real income and consumption, % on a year earlier", [(n, l, 1) for n, l in changes.items()],
           ["2024Q1", "2024Q2", "2024Q3", "2024Q4", "2025Q1", "2025Q2", "2025Q3", "2025Q4", "2026Q1", "2026Q2", "2026Q3"])
+    # Between different quarters of the year only the seasonally adjusted estimate compares.
+    adjusted = quarter(get(sgs(29027))[0])
+    adjusted_left = Line({p: v * (1 - service[p] / 100) for p, v in adjusted.values.items() if service[p]}, 3)
+    print("\n**Growth to 2026 Q3 in all, seasonally adjusted, %**\n\n| From | Disposable income | After debt service | Consumption |\n|---|---:|---:|---:|")
+    for a in ("2019Q4", "2022Q4", "2024Q4"):
+        ends = [(l["2026Q3"] / l[a] - 1) * 100 for l in (adjusted, adjusted_left, consumption)]
+        print(f"| {label(a, 3)} |" + "".join(f" {v:.1f} |" for v in ends))
     print("\n**Correlation of each with consumption** (changes over a year, so neighbouring quarters overlap)\n\n| | 2013–2019 | Quarters | Since 2022 Q3 | Quarters |\n|---|---:|---:|---:|---:|")
     *incomes, spent = changes.items()
     for n, l in incomes:
@@ -303,6 +314,15 @@ def states():
     rows = sorted(zip(UFS.values(), unemployment, informal, income, per_person, overdue, debt, personnel), key=lambda r: r[5]["2024-10"] - r[5]["2026-10"])
     for name, u, i, w, h, o, d, s in rows:
         print(f"| {name} | {number(u['2026Q3'])} | {number(i['2026Q3'])} | {number(w['2026Q3'], 0)} | {number(h['2025'], 0)} | {number(o['2024-10'])} | {number(o['2026-10'])} | {number(o['2026-10'] - o['2024-10'])} | {number(d['2025'], 0)} | {number(s['2025'], 0)} |")
+    pairs = lambda a, b: correlation(Line(dict(zip(MONTHS27, a)), 1), Line(dict(zip(MONTHS27, b)), 1))[0]
+    MONTHS27 = [add_months(date(2000, 1, 1), i) for i in range(27)]
+    at = lambda lines, p: [l[p] for l in lines]
+    rise = [l["2026-10"] - l["2024-10"] for l in overdue]
+    jobless_change = [l["2026Q3"] - l["2024Q3"] for l in unemployment]
+    print("\n**Across the 27 states, unweighted. Arrears are of all credit, companies included**\n\n| | Correlation |\n|---|---:|")
+    for name, a, b in (("Arrears 2026-10 and unemployment", at(overdue, "2026-10"), at(unemployment, "2026Q3")), ("Arrears 2024-10 and unemployment", at(overdue, "2024-10"), at(unemployment, "2024Q3")),
+                       ("Rise in arrears and rise in unemployment", rise, jobless_change), ("Arrears 2026-10 and household income", at(overdue, "2026-10"), at(per_person, "2025"))):
+        print(f"| {name} | {pairs(a, b):+.2f} |")
     print("\n**Household income per person across states**\n\n| | Highest ÷ lowest | Coefficient of variation |\n|---|---:|---:|")
     for year in ("2012", "2019", "2025"):
         values = [l[year] for l in per_person]
