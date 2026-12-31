@@ -1,16 +1,19 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { loadObservation, loadSeriesDetails, type Commit, type EvidenceItem, type Finding, type Pointer, type Quarantined, type Revision } from '../api/inspect'
 import type { Evidence } from '../api/series'
 import { useQuery } from '../app/useQuery'
 import type { SeriesView } from '../app/view'
 import { dayLabel, indexContaining, periodLabel, toDay, toIso, type Day } from '../domain/calendar'
 import { groupDigits } from '../domain/decimal'
+import { absences } from '../domain/gaps'
+import { instant } from '../domain/instant'
 import { groupRepeated } from '../domain/repeated'
+import { whatChanged } from '../domain/revisions'
 import { noValueText, readAt, valueText } from '../domain/readout'
 import type { SeriesInfo } from '../domain/types'
 import { originalUnit } from '../domain/units'
 import { internalId } from '../domain/workspace'
-import { BASIS, FREQUENCY, FRESHNESS, GAP, KIND, KIND_MEANING, knownFromText, markText, ORIGIN, TRANSFORMATION } from '../domain/wording'
+import { BASIS, FREQUENCY, FRESHNESS, GAP, KIND, KIND_MEANING, knownFromText, ORIGIN, STAGE, TRANSFORMATION } from '../domain/wording'
 import { Swatch } from './ChartArea'
 import { dimensionName } from './SearchPanel'
 
@@ -32,9 +35,12 @@ interface Props {
   evidence: Evidence
   onSelect(id: string, day: Day | null): void
   onClose(): void
+  onFreshness(id: string, status: Freshness): void
 }
 
-export function Inspector({ views, view, day, evidence, onSelect, onClose }: Props) {
+export type Freshness = keyof typeof FRESHNESS
+
+export function Inspector({ views, view, day, evidence, onSelect, onClose, onFreshness }: Props) {
   const { info } = view.history
   return (
     <aside className="inspector" aria-label="Inspector">
@@ -49,7 +55,7 @@ export function Inspector({ views, view, day, evidence, onSelect, onClose }: Pro
         <button type="button" aria-pressed={day === null} onClick={() => onSelect(info.id, null)}>Series</button>
       </div>
       <div className="inspector-body" key={`${info.id} ${day}`}>
-        {day === null ? <SeriesFacts view={view} evidence={evidence} /> : <ValueFacts view={view} day={day} evidence={evidence} onSelect={onSelect} />}
+        {day === null ? <SeriesFacts view={view} evidence={evidence} onFreshness={onFreshness} /> : <ValueFacts view={view} day={day} evidence={evidence} onSelect={onSelect} />}
       </div>
     </aside>
   )
@@ -115,8 +121,8 @@ function Provenance({ info, start, evidence }: { info: SeriesInfo; start: string
     <>
       <h3>{revisions.length === 1 ? 'One recorded version' : `${revisions.length} recorded versions, latest first`}</h3>
       <p className="hint">{BASIS[o.currentBasis]}</p>
-      {revisions.map((r) => (
-        <RevisionFacts key={r.revisionId} revision={r} symbol={info.unit.symbol} current={r.revisionId === o.revision?.revisionId}
+      {revisions.map((r, i) => (
+        <RevisionFacts key={r.revisionId} revision={r} before={revisions[i + 1] ?? null} symbol={info.unit.symbol} current={r.revisionId === o.revision?.revisionId}
           candidate={!o.revision && !!o.candidates?.some((c) => c.revisionId === r.revisionId)} />
       ))}
       <Findings title={`Quality findings for this period${whenPinned(evidence)}`} findings={query.data?.findings ?? []} none="No finding names this period." />
@@ -125,19 +131,20 @@ function Provenance({ info, start, evidence }: { info: SeriesInfo; start: string
   )
 }
 
-function RevisionFacts({ revision: r, symbol, current, candidate }: { revision: Revision; symbol: string; current: boolean; candidate: boolean }) {
-  const mark = markText(r.kind, r.stage)
+function RevisionFacts({ revision: r, before, symbol, current, candidate }: { revision: Revision; before: Revision | null; symbol: string; current: boolean; candidate: boolean }) {
   return (
     <section className="revision">
       <h4>
         Version {r.number}: {r.value === null ? 'no value' : `${groupDigits(r.value)} ${symbol}`}
-        {mark && <em> {mark}</em>}
         {current && <span className="tag">Current</span>}
         {candidate && <span className="tag">May be current</span>}
       </h4>
       {r.origin && <p>{ORIGIN[r.origin]}</p>}
-      {r.missingReason && <p>{GAP[r.missingReason]}.</p>}
+      {before && <p><b>Compared with version {before.number}.</b> {whatChanged(before, r)}</p>}
       <Facts rows={[
+        ['Value', r.value === null ? GAP[r.missingReason ?? (r.kind === 'AMBIGUOUS' ? 'AMBIGUOUS' : 'NOT_STATED')] : `${groupDigits(r.value)} ${symbol}`],
+        ['Kind', KIND[r.kind]],
+        ['Release stage', STAGE[r.stage]],
         ['Availability', knownFromText(r.knownFrom, r.knownFromBasis)],
         r.publishedOn && ['Source published', `Something for this period on ${r.publishedOn}, possibly an earlier version`],
         r.sourceModifiedOn && ['Source modified', r.sourceModifiedOn],
@@ -151,6 +158,10 @@ function RevisionFacts({ revision: r, symbol, current, candidate }: { revision: 
       </details>
     </section>
   )
+}
+
+function count(n: number, noun: string, plural = 's'): string {
+  return `${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : plural}`
 }
 
 function CommitText({ commit }: { commit: Commit }) {
@@ -191,11 +202,14 @@ function whenPinned({ asOf, recordedBy }: Evidence): string {
   return asOf || recordedBy ? ', as known today and not under the chosen dates' : ''
 }
 
-function SeriesFacts({ view, evidence }: { view: SeriesView; evidence: Evidence }) {
+function SeriesFacts({ view, evidence, onFreshness }: { view: SeriesView; evidence: Evidence; onFreshness: Props['onFreshness'] }) {
   const { info, points, pages } = view.history
   const query = useQuery(`series ${info.id}`, (signal) => loadSeriesDetails(info.id, signal))
   const details = query.data
   const c = details?.coverage
+  const status = c?.freshness?.status
+  useEffect(() => { if (status) onFreshness(info.id, status) }, [info.id, status])
+  const absent = absences(points, info.frequency)
   const day = (iso: string | null | undefined) => (iso ? dayLabel(toDay(iso)) : 'None')
   return (
     <>
@@ -216,6 +230,18 @@ function SeriesFacts({ view, evidence }: { view: SeriesView; evidence: Evidence 
       ]} />
       <h3>History shown</h3>
       <p>{points.length.toLocaleString('en-US')} periods loaded{pages > 1 && ` in ${pages} requests`}, the complete history {evidence.asOf || evidence.recordedBy ? 'under the chosen dates' : 'as known today'}.</p>
+      {absent.length > 0 && (
+        <>
+          <p>
+            <b>No record {absent.every((a) => a.periods !== null)
+              ? `for ${count(absent.reduce((sum, a) => sum + a.periods!, 0), 'period')}`
+              : `during ${count(absent.length, 'stretch', 'es')}`}</b>{' '}
+            within this history. The source did not report {absent.every((a) => a.periods !== null) ? 'them' : 'these times'} as missing either; we hold nothing.
+          </p>
+          <ul>{absent.slice(0, 12).map((a) => <li key={a.start}>{dayLabel(a.start)} to {dayLabel(a.end)}{a.periods !== null && `, ${count(a.periods, 'period')}`}</li>)}</ul>
+          {absent.length > 12 && <p>And {count(absent.length - 12, 'more stretch', 'es')}.</p>}
+        </>
+      )}
       <h3>Coverage{whenPinned(evidence)}</h3>
       {query.status === 'loading' && <p className="empty" role="status">Loading coverage and findings</p>}
       {query.status === 'error' && <Failed message={query.message} retry={query.retry} />}
@@ -306,10 +332,4 @@ function Url({ url, text }: { url: string | null; text?: string }) {
 
 export function Failed({ message, retry }: { message: string; retry(): void }) {
   return <div className="problem" role="alert"><p>{message}</p><button type="button" onClick={retry}>Try again</button></div>
-}
-
-const BRAZIL = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Sao_Paulo' })
-
-export function instant(iso: string): string {
-  return `${BRAZIL.format(new Date(iso))} (Brasília)`
 }

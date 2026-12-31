@@ -247,6 +247,27 @@ table { border-collapse: collapse; width: 100%; }
 .pane label { display: block; font-size: 12px; margin-top: 4px; }
 .order { position: sticky; right: 0; background: inherit; white-space: nowrap; text-align: right; }
 .order button { width: 26px; padding: 0; }
+/* Too narrow for one line per series: every control moves under its name, and none is cut off. */
+.series-scroll { container-type: inline-size; }
+@container (max-width: 1080px) {
+  .series, .series tbody { display: block; }
+  .series thead { position: absolute; clip-path: inset(50%); }
+  .series tbody tr {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 12px; padding: 7px 10px;
+    border-top: 1px solid var(--rule); grid-template-areas: 'look name value order' 'look transform pane style';
+  }
+  .series td { border: 0; padding: 0; min-width: 0; max-width: none; }
+  .series .look { grid-area: look; } .series .name { grid-area: name; } .series .value { grid-area: value; }
+  .series .transform { grid-area: transform; } .series .pane { grid-area: pane; } .series .style { grid-area: style; }
+  .series .order { grid-area: order; position: static; }
+  .series select { max-width: 100%; }
+}
+@container (max-width: 520px) {
+  .series tbody tr {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'look name order' 'value value value' 'transform transform transform' 'pane pane style';
+  }
+}
 .link { height: auto; padding: 0; border: 0; background: none; font-weight: 600; text-align: left; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
 .link:hover { text-decoration-color: var(--accent); }
 .dot { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid transparent; vertical-align: middle; }

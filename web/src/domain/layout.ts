@@ -70,3 +70,23 @@ export function panesByUnit(series: readonly PlacedSeries[]): number[] {
   const keys = [...new Set(series.map(scaleKey))]
   return series.map((s) => keys.indexOf(scaleKey(s)))
 }
+
+export interface PaneChoice {
+  value: number
+  label: string
+}
+
+/** The panes to offer for a series, numbered from the top as they are drawn, split-off ones included. */
+export function paneChoices(
+  series: readonly { id: string; pane: number }[], layout: readonly PaneLayout[], id: string,
+): PaneChoice[] {
+  const own = layout.findIndex((p) => p.axes.some((a) => a.seriesIds.includes(id)))
+  const panes = [...new Set(series.map((s) => s.pane))].sort((a, b) => a - b)
+  const choices = panes.map((value): PaneChoice => {
+    const first = layout.findIndex((p) => p.pane === value)
+    if (first < 0) return { value, label: 'Not drawn' }
+    const split = layout[own]?.pane === value && layout[own].overflow
+    return { value, label: split ? `Pane ${own + 1}, split from ${first + 1}` : `Pane ${first + 1}` }
+  })
+  return [...choices, { value: Math.max(-1, ...panes) + 1, label: 'New pane' }]
+}

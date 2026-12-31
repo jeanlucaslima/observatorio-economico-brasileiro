@@ -37,6 +37,8 @@ export const GAP: Record<GapReason, string> = {
   ABSENT: 'Absent: we hold no record for these periods',
 }
 
+export const STAGE: Record<ReleaseStage, string> = { UNSPECIFIED: 'Not stated', PROVISIONAL: 'Provisional', FINAL: 'Final' }
+
 /** One letter for tables, where a colour alone would not do. */
 export const KIND_LETTER: Partial<Record<ValueKind, string>> = { ESTIMATED: 'e', FORECAST: 'f', SCHEDULED: 's' }
 

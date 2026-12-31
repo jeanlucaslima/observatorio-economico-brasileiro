@@ -2,16 +2,22 @@ import { useState } from 'react'
 import { useHover } from '../app/hover'
 import type { HistoryState } from '../app/useHistories'
 import type { SeriesView } from '../app/view'
-import { parseDay, periodLabel, toIso, type Day } from '../domain/calendar'
-import { readAt, shortText, valueText } from '../domain/readout'
+import { parseDay, periodLabel, toDay, toIso, type Day } from '../domain/calendar'
+import { todayInBrazil } from '../domain/instant'
+import { paneChoices, type PaneLayout } from '../domain/layout'
+import { headline, readAt, shortText, valueText } from '../domain/readout'
 import { choiceLabel, choiceOf, CHOICES, unavailable, type Choice, type Transform } from '../domain/transform'
 import { COLOR_COUNT, internalId, type WorkspaceSeries } from '../domain/workspace'
-import { FREQUENCY, markText } from '../domain/wording'
+import { FREQUENCY, FRESHNESS, markText } from '../domain/wording'
 import { seriesColor } from './ChartArea'
+import type { Freshness } from './Inspector'
 
 interface Props {
   series: readonly WorkspaceSeries[]
   views: readonly SeriesView[]
+  layout: readonly PaneLayout[]
+  /** Only of the series whose facts were opened. Asking for all of them would cost too much. */
+  freshness: ReadonlyMap<string, Freshness>
   histories: ReadonlyMap<string, HistoryState>
   inspected: string | null
   onChange(id: string, change: Partial<WorkspaceSeries>): void
@@ -23,9 +29,8 @@ interface Props {
 }
 
 /** Legend, readout and controls of every series in the workspace. */
-export function SeriesTable({ series, views, histories, inspected, ...on }: Props) {
+export function SeriesTable({ series, views, layout, freshness, histories, inspected, ...on }: Props) {
   const byId = new Map(views.map((v) => [v.entry.id, v]))
-  const panes = Math.max(0, ...series.map((s) => s.pane)) + 1
   return (
     <table className="series">
       <thead>
@@ -52,6 +57,9 @@ export function SeriesTable({ series, views, histories, inspected, ...on }: Prop
               </td>
               <td className="value">
                 {view && <Value view={view} />}
+                {freshness.has(entry.id) && !['UP_TO_DATE', 'NOT_YET_DUE'].includes(freshness.get(entry.id)!) && (
+                  <small>Freshness: {FRESHNESS[freshness.get(entry.id)!].toLowerCase()}</small>
+                )}
                 {state?.status === 'loading' && <span role="status">Loading</span>}
                 {state?.status === 'error' && (
                   <span className="problem" role="alert">{state.message} <button type="button" onClick={() => on.onRetry(entry.id)}>Load again</button></span>
@@ -62,13 +70,13 @@ export function SeriesTable({ series, views, histories, inspected, ...on }: Prop
               </td>
               <td className="pane">
                 <select aria-label={`Pane of ${title}`} value={entry.pane} onChange={(e) => on.onChange(entry.id, { pane: Number(e.target.value) })}>
-                  {Array.from({ length: panes + 1 }, (_, p) => <option key={p} value={p}>{p === panes ? 'New pane' : `Pane ${p + 1}`}</option>)}
+                  {paneChoices(series, layout, entry.id).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                 </select>
                 <label title="Do not share a scale with series of the same unit">
                   <input type="checkbox" checked={entry.ownScale} onChange={(e) => on.onChange(entry.id, { ownScale: e.target.checked })} /> Own scale
                 </label>
               </td>
-              <td>
+              <td className="style">
                 <select aria-label={`Drawing of ${title}`} value={entry.style} onChange={(e) => on.onChange(entry.id, { style: e.target.value as 'line' | 'steps' })}>
                   <option value="line">Line</option>
                   <option value="steps">Steps</option>
@@ -90,14 +98,20 @@ export function SeriesTable({ series, views, histories, inspected, ...on }: Prop
 /** The value under the crosshair, or the latest one while there is no crosshair. */
 function Value({ view }: { view: SeriesView }) {
   const hover = useHover()
-  const { unit, problem, outside } = view.transformed
+  const { unit, problem } = view.transformed
   if (problem) return <span className="problem">{problem}</span>
   if (!view.history.points.length) return <span className="problem">Nothing recorded under the chosen dates</span>
   if (!hover) {
-    const last = view.path.drawn.at(-1)
-    if (!last) return <span>No values</span>
-    const mark = markText(last.kind, last.stage)
-    return <><b title={valueText(last) ?? undefined}>{shortText(last)}</b> {unit.symbol}<small>{periodLabel(last)}, {outside?.after ? 'end of the interval' : 'latest'}{mark && <em>{mark}</em>}</small></>
+    const shown = headline(view.transformed, view.path, toDay(todayInBrazil()))
+    if (!shown) return <span>No values</span>
+    const { point, when, notes } = shown
+    const mark = markText(point.kind, point.stage)
+    return (
+      <>
+        <b title={valueText(point) ?? undefined}>{shortText(point)}</b> {unit.symbol}
+        <small>{periodLabel(point)}, {when}{mark && <em>{mark}</em>}{notes.map((n) => <em key={n}>{n}</em>)}</small>
+      </>
+    )
   }
   const r = readAt(view.transformed, view.path.gaps, view.history.info.frequency, hover.day)
   return <><b title={r.exact ?? undefined}>{r.value ?? '–'}</b> {r.value !== null && unit.symbol}<small>{r.period}{r.detail && <em>{r.detail}</em>}</small></>

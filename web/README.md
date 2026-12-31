@@ -52,12 +52,21 @@ leaves open whether two indicators are comparable, the axis says so.
 Series are numbered in the list, the legends, the tooltip and at the ends of their lines, because colours repeat
 beyond eight series.
 
+The library scrolls no further than its last point with data. The hidden series that spans the calendar therefore
+has one value, on the last day, so that periods without a value at the end can be reached.
+
+The range buttons count back from today, or from the last recorded period if that is earlier, and keep forecast
+and scheduled periods in view to the right.
+
 ## How gaps are drawn
 
 - The line breaks where the source reports a period without a value and where a period is absent. Marks at
   the foot of the pane tell the reasons apart. Nothing is filled or interpolated.
 - Business-day series break after more than seven days without a value. We hold no holiday calendar, so
   shorter silences cannot be told from holidays.
+- Business-day series compare a day with the last recorded day on or before the same date a year earlier, at most
+  7 days back. A day without such a base breaks the line.
+- A stretch with no record at all is shaded and named, and counted in the inspector.
 - Irregular series are points without a line.
 - "Connect across gaps" adds dotted lines, and says so above the chart.
 

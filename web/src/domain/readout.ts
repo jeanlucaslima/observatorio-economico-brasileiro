@@ -1,6 +1,6 @@
 import { dayLabel, indexContaining, periodLabel, toIso, type Day } from './calendar'
 import { formatComputed, groupDigits, shorten } from './decimal'
-import type { Gap } from './gaps'
+import type { Gap, Path } from './gaps'
 import type { Transformed } from './transform'
 import type { Frequency, PlottedPoint } from './types'
 import { GAP, markText } from './wording'
@@ -29,6 +29,29 @@ export function shortText(p: PlottedPoint): string | null {
 export function noValueText(p: PlottedPoint): string {
   if (p.note) return `Not calculated: ${p.note}`
   return GAP[p.missingReason ?? (p.kind === 'AMBIGUOUS' ? 'AMBIGUOUS' : 'NOT_STATED')]
+}
+
+export interface Headline {
+  point: PlottedPoint
+  when: string
+  notes: string[]
+}
+
+/** The one value to show for a series, with what a reader would otherwise take for granted about it. */
+export function headline({ points, outside }: Pick<Transformed, 'points' | 'outside'>, { drawn, gaps }: Path, today: Day): Headline | null {
+  const last = drawn.at(-1)
+  if (!last) return null
+  if (outside?.after) return { point: last, when: 'end of the interval', notes: [] }
+  const after = points.slice(points.findLastIndex((p) => p.start === last.start) + 1)
+  const notes: string[] = []
+  if (after.length) {
+    const span = `${periodLabel(after[0]!)} to ${periodLabel(after.at(-1)!)}`
+    const reasons = [...new Set(gaps.filter((g) => g.start > last.end && g.reason !== 'ABSENT').map((g) => GAP[g.reason]))]
+    notes.push(`${after.length === 1 ? `${periodLabel(after[0]!)} has` : `${after.length} later periods, ${span}, have`} no value. ${reasons.join('. ')}`)
+  }
+  const now = last.kind === 'SCHEDULED' && last.start > today ? drawn[indexContaining(drawn, today)] : undefined
+  if (now) return { point: now, when: 'in force today', notes: [`Scheduled values until ${dayLabel(last.end)}`, ...notes] }
+  return { point: last, when: after.length ? 'last value' : 'latest', notes }
 }
 
 /** What a series says about `day`: the value of the period containing it, or the reason there is none. */

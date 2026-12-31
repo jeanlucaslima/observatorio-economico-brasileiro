@@ -7,8 +7,10 @@ import { layoutOf, place, viewsOf, type SeriesView } from '../app/view'
 import { calendarOf, clampRange } from '../chart/geometry'
 import type { HistoryChart } from '../chart/HistoryChart'
 import { commonBase, firstValue, needsPositiveBase } from '../domain/baseline'
-import { dayLabel, indexContaining, type Day } from '../domain/calendar'
+import { dayLabel, indexContaining, toDay, type Day } from '../domain/calendar'
+import { todayInBrazil } from '../domain/instant'
 import { panesByUnit, paneForNew } from '../domain/layout'
+import { presetRange } from '../domain/presets'
 import { choiceLabel, CHOICES, makeTransform, unavailable, type Choice, type Transform } from '../domain/transform'
 import type { SeriesInfo } from '../domain/types'
 import { originalUnit } from '../domain/units'
@@ -17,7 +19,7 @@ import { EXAMPLES, openExample } from '../workflows/examples'
 import { ChartArea } from './ChartArea'
 import { DataTable } from './DataTable'
 import { EvidenceControls, tooEarly } from './EvidenceControls'
-import { Inspector } from './Inspector'
+import { Inspector, type Freshness } from './Inspector'
 import { Key } from './Key'
 import { Popover } from './Popover'
 import { SearchPanel } from './SearchPanel'
@@ -41,6 +43,7 @@ export function App() {
   /** What the chart, the date fields and the table all show. The saved range may reach beyond the data. */
   const range = useMemo(() => clampRange(workspace.range, calendar), [workspace.range, calendar])
   const [inspected, setInspected] = useState<{ id: string; day: Day | null } | null>(null)
+  const [freshness, setFreshness] = useState<ReadonlyMap<string, Freshness>>(new Map())
   const [dock, setDock] = useState<'series' | 'table'>('series')
   const [message, setMessage] = useState<string | null>(null)
   const chart = useRef<HistoryChart>(null)
@@ -163,7 +166,7 @@ export function App() {
         <div className="toolbar" role="group" aria-label="Chart controls">
           <span className="group" role="group" aria-label="Range">
             {PRESETS.map(([name, years]) => (
-              <button key={name} type="button" disabled={!calendar} onClick={() => calendar && showRange({ from: Math.max(calendar.from, calendar.to - Math.round(years * 365.25)), to: calendar.to })}>{name}</button>
+              <button key={name} type="button" disabled={!calendar} onClick={() => showRange(presetRange(years, drawable.map((v) => v.transformed.points), toDay(todayInBrazil())))}>{name}</button>
             ))}
             <button type="button" disabled={!calendar} onClick={() => showRange(null)}>All</button>
           </span>
@@ -222,7 +225,7 @@ export function App() {
           {dock === 'series' ? (
             <div className="series-scroll">
               <SeriesTable
-                series={workspace.series} views={views} histories={histories} inspected={inspected?.id ?? null} onChange={setEntry} onRemove={remove} onRetry={retry}
+                series={workspace.series} views={views} layout={layout} freshness={freshness} histories={histories} inspected={inspected?.id ?? null} onChange={setEntry} onRemove={remove} onRetry={retry}
                 onChoose={(id, choice) => { const v = views.find((x) => x.entry.id === id); if (v) setEntry(id, { transform: choose(v, choice) }) }}
                 onMove={(id, by) => change((w) => moveSeries(w, id, by))}
                 onInspect={(id) => setInspected({ id, day: null })}
@@ -233,7 +236,7 @@ export function App() {
       </main>
 
       {inspected && inspectedView && (
-        <Inspector views={views} view={inspectedView} day={inspected.day} evidence={evidence} onSelect={(id, day) => setInspected({ id, day })} onClose={() => setInspected(null)} />
+        <Inspector views={views} view={inspectedView} day={inspected.day} evidence={evidence} onSelect={(id, day) => setInspected({ id, day })} onClose={() => setInspected(null)} onFreshness={(id, status) => setFreshness((known) => new Map(known).set(id, status))} />
       )}
     </div>
   )

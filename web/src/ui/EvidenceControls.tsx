@@ -3,7 +3,7 @@ import type { RecordingSpan } from '../api/catalog'
 import type { Evidence } from '../api/series'
 import { parseDay } from '../domain/calendar'
 import { isInstant } from '../domain/workspace'
-import { instant } from './Inspector'
+import { exactInstant, instantsApart } from '../domain/instant'
 import { Popover } from './Popover'
 
 const BRAZIL_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' })
@@ -17,7 +17,8 @@ export function tooEarly({ asOf, recordedBy }: Evidence, span: RecordingSpan | n
   const first = firstVintage(span)
   if (!first || !span?.first) return null
   if (recordedBy && Date.parse(recordedBy) < Date.parse(span.first)) {
-    return `Nothing had been recorded by ${instant(recordedBy)}. Our first record is from ${instant(span.first)}.`
+    const [asked, earliest] = instantsApart(recordedBy, span.first)
+    return `Nothing had been recorded by ${asked}. Our first record is from ${earliest}.`
   }
   if (asOf && asOf < first) {
     return `You asked what was public on ${asOf}. We first retrieved data on ${first}, and only a source's own proof of an earlier publication could show an older version. Most figures were surely public before, but we cannot show which version.`
@@ -28,7 +29,7 @@ export function tooEarly({ asOf, recordedBy }: Evidence, span: RecordingSpan | n
 export function EvidenceControls({ evidence, span, onChange }: { evidence: Evidence; span: RecordingSpan | null; onChange(e: Evidence): void }) {
   const { asOf, recordedBy } = evidence
   const label = asOf || recordedBy
-    ? `Known ${[asOf && `as of ${asOf}`, recordedBy && 'at a fixed record'].filter(Boolean).join(', ')}`
+    ? `Known ${[asOf && `as of ${asOf}`, recordedBy && `as recorded by ${exactInstant(recordedBy)}`].filter(Boolean).join(', ')}`
     : 'Latest knowledge'
   return (
     <Popover label={label} className={asOf || recordedBy ? 'active' : ''}>
@@ -58,7 +59,7 @@ function Form({ evidence, span, onChange }: { evidence: Evidence; span: Recordin
       </label>
       {span?.first && span.last && (
         <p>
-          Our records run from {instant(span.first)} to {instant(span.last)}. Dates of retrieval are not dates of
+          Our records run from {instantsApart(span.first, span.last).join(' to ')}. Dates of retrieval are not dates of
           publication: earlier vintages, before {first}, are not available.
         </p>
       )}
