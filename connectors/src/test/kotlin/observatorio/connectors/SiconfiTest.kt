@@ -208,7 +208,9 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(31, portfolio.onRequest.count { it.startsWith("bcb-p") })
         // And IF.data's figures of 87 institutions, eight of each.
         assertEquals(87 * 8, portfolio.onRequest.count { it.startsWith("bcb-ifdata-") })
-        assertEquals(567 + 270 + capitals.size + union.size + 81 + 47 + 131 + 103 + 73 + 63 + 32 + 22 + 252 + 156 + sidra + 32 + 45 + 31 + 87 * 8, portfolio.onRequest.size)
+        // And the Focus survey's series of target years before 2026.
+        assertEquals(16 * 8 + 5 + 16 * 3 + 9, portfolio.onRequest.count { it.startsWith("bcb-focus-") })
+        assertEquals(567 + 270 + capitals.size + union.size + 81 + 47 + 131 + 103 + 73 + 63 + 32 + 22 + 252 + 156 + sidra + 32 + 45 + 31 + 87 * 8 + 190, portfolio.onRequest.size)
         // As the run plans it: needs of one distribution that ask for the same addresses are asked for once.
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->
@@ -219,6 +221,6 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
             }
         }
         // First requests only: pages that lead to a file add a few more. A run may make 500.
-        assertTrue(nightly <= 430, "A run that names no series plans $nightly requests")
+        assertTrue(nightly <= 445, "A run that names no series plans $nightly requests")
     }
 }
