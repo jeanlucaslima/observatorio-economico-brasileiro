@@ -1,0 +1,8 @@
+This application includes TradingView Lightweight Charts(TM), licensed under the Apache License,
+Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+
+  TradingView Lightweight Charts(TM)
+  Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/
+
+It also includes React, GraphiQL and GraphQL.js (MIT), Monaco Editor (MIT), and the Archivo typeface
+(SIL Open Font License 1.1).
