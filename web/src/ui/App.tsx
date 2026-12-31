@@ -1,12 +1,13 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { loadRecordingSpan } from '../api/catalog'
 import { useHistories } from '../app/useHistories'
 import { useQuery } from '../app/useQuery'
 import { linkTo, useWorkspace } from '../app/useWorkspace'
 import { layoutOf, place, viewsOf, type SeriesView } from '../app/view'
-import { calendarOf } from '../chart/geometry'
+import { calendarOf, clampRange } from '../chart/geometry'
 import type { HistoryChart } from '../chart/HistoryChart'
-import { indexContaining, type Day } from '../domain/calendar'
+import { commonBase, firstValue, needsPositiveBase } from '../domain/baseline'
+import { dayLabel, indexContaining, type Day } from '../domain/calendar'
 import { panesByUnit, paneForNew } from '../domain/layout'
 import { choiceLabel, CHOICES, makeTransform, unavailable, type Choice, type Transform } from '../domain/transform'
 import type { SeriesInfo } from '../domain/types'
@@ -28,7 +29,7 @@ type Range = { from: Day; to: Day }
 const PRESETS = [['1Y', 1], ['5Y', 5], ['10Y', 10], ['20Y', 20]] as const
 
 export function App() {
-  const { workspace, setWorkspace, replace, replaced, undo, badLink } = useWorkspace()
+  const { workspace, setWorkspace, replace, replaced, undo, opened, badLink, dismissLink } = useWorkspace()
   const { dark, theme, setTheme } = useTheme()
   const span = useQuery('span', loadRecordingSpan)
   const evidence = useMemo(() => ({ asOf: workspace.asOf, recordedBy: workspace.recordedBy }), [workspace.asOf, workspace.recordedBy])
@@ -37,9 +38,11 @@ export function App() {
   const layout = useMemo(() => layoutOf(views), [views])
   const drawable = useMemo(() => views.filter((v) => v.entry.visible && v.path.drawn.length), [views])
   const calendar = useMemo(() => calendarOf(drawable.map((v) => v.transformed.points)), [drawable])
+  /** What the chart, the date fields and the table all show. The saved range may reach beyond the data. */
+  const range = useMemo(() => clampRange(workspace.range, calendar), [workspace.range, calendar])
   const [inspected, setInspected] = useState<{ id: string; day: Day | null } | null>(null)
   const [dock, setDock] = useState<'series' | 'table'>('series')
-  const [message, setMessage] = useState<string | null>(badLink ? 'The link holds no readable workspace, so your last one was opened.' : null)
+  const [message, setMessage] = useState<string | null>(null)
   const chart = useRef<HistoryChart>(null)
 
   const change = useCallback((update: (w: Workspace) => Workspace) => setWorkspace(update), [setWorkspace])
@@ -55,11 +58,30 @@ export function App() {
     rangeTimer.current = window.setTimeout(() => change((w) => ({ ...w, range })), 200)
   }, [change])
 
+  // A range still waiting to be saved belongs to the workspace before, and must not reach the one now open.
+  useLayoutEffect(() => {
+    if (!opened) return
+    clearTimeout(rangeTimer.current)
+    chart.current?.showRange(range)
+    setInspected(null)
+    setMessage(null)
+  }, [opened])
+
+  /** What the search said about the series added, for placing the next one before they have loaded. */
+  const added = useRef(new Map<string, SeriesInfo>())
   const add = (info: SeriesInfo) => {
     setMessage(null)
+    added.current.set(info.id, info)
     change((w) => {
       if (w.series.length >= MAX_SERIES || w.series.some((s) => s.id === info.id)) return w
-      return { ...w, series: [...w.series, newSeries(w, info.id, paneForNew(views.map(place), originalUnit(info)))], paneHeights: [] }
+      const placed = w.series.flatMap((s) => {
+        const view = views.find((v) => v.entry.id === s.id)
+        if (view) return [place(view)]
+        const known = added.current.get(s.id)
+        return known ? [{ id: s.id, indicatorId: known.indicator.id, pane: s.pane, unit: originalUnit(known), ownScale: s.ownScale }] : []
+      })
+      const pane = paneForNew(placed, originalUnit(info), w.series.map((s) => s.pane))
+      return { ...w, series: [...w.series, newSeries(w, info.id, pane)], paneHeights: [] }
     })
   }
   const remove = (id: string) => {
@@ -67,24 +89,24 @@ export function App() {
     if (inspected?.id === id) setInspected(null)
   }
 
-  const visible: Range = workspace.range ?? (calendar ? { from: calendar.from, to: calendar.to } : { from: 0, to: 1 })
-  const choose = (view: SeriesView, choice: Choice, common?: Day): Transform => {
-    const inRange = view.history.points.filter((p) => p.value !== null && p.value > 0 && p.start >= visible.from && p.start <= visible.to)
-    const from = common ?? inRange[0]?.start ?? view.history.points[0]?.start ?? visible.from
-    const to = inRange.at(-1)?.start ?? visible.to
+  const visible: Range = range ?? (calendar ? { from: calendar.from, to: calendar.to } : { from: 0, to: 1 })
+  const choose = ({ history: { points } }: SeriesView, choice: Choice, common?: Day): Transform => {
+    const positive = needsPositiveBase(choice)
+    const all = { from: -Infinity, to: Infinity }
+    const from = common ?? (firstValue(points, visible, positive) ?? firstValue(points, all, positive) ?? points[0])?.start ?? visible.from
+    const to = points.findLast((p) => p.value !== null && p.start >= visible.from && p.start <= visible.to)?.start ?? visible.to
     return makeTransform(choice, from, { from, to: to > from ? to : from + 1 })
   }
   const chooseAll = (choice: Choice) => {
     const able = views.filter((v) => unavailable(choice, v.history.info, v.history.points) === null)
     const skipped = views.filter((v) => !able.includes(v))
-    // A shared reference has to exist in every series, so it is the latest of their first values in view.
-    const starts = able.map((v) => {
-      const t = choose(v, 'rebase')
-      return t.kind === 'rebase' ? t.reference : visible.from
-    })
-    const common = Math.max(...starts)
-    change((w) => able.reduce((next, v) => updateSeries(next, v.entry.id, { transform: choose(v, choice, common) }), w))
-    setMessage(skipped.length ? `Left as they were, because the calculation is not meaningful for them: ${skipped.map((v) => v.history.info.title).join('; ')}.` : null)
+    const usesBase = choice === 'rebase' || choice.endsWith('interval')
+    const base = usesBase ? commonBase(able.map((v) => ({ title: v.history.info.title, points: v.history.points })), visible, needsPositiveBase(choice)) : null
+    change((w) => able.reduce((next, v) => updateSeries(next, v.entry.id, { transform: choose(v, choice, base?.day) }), w))
+    setMessage([
+      base?.setBy && `All are compared with ${dayLabel(base.day)}, because “${base.setBy}” has no usable value in view before. To start earlier, leave it out or change the date of each series.`,
+      skipped.length > 0 && `Left as they were, because the calculation is not meaningful for them: ${skipped.map((v) => v.history.info.title).join('; ')}.`,
+    ].filter(Boolean).join(' ') || null)
   }
   const arrange = (how: 'unit' | 'separate' | 'together') => change((w) => {
     const units = panesByUnit(views.map(place))
@@ -121,9 +143,9 @@ export function App() {
           onChange={(e) => change((w) => ({ ...w, name: e.target.value }))}
         />
         <Popover label="Examples">
-          {(close) => <Examples onOpen={(w) => { replace(w); setInspected(null); setMessage(null); close() }} />}
+          {(close) => <Examples onOpen={(w) => { replace(w); close() }} />}
         </Popover>
-        <button type="button" disabled={!workspace.series.length} onClick={() => { replace(EMPTY); setInspected(null) }}>Clear</button>
+        <button type="button" disabled={!workspace.series.length} onClick={() => replace(EMPTY)}>Clear</button>
         {replaced && <button type="button" onClick={undo}>Bring back “{replaced.name}”</button>}
         <button type="button" disabled={!workspace.series.length} onClick={() => void shareLink()}>Copy link</button>
         <span className="spacer" />
@@ -135,7 +157,7 @@ export function App() {
         <a href="/playground">GraphQL playground</a>
       </header>
 
-      <SearchPanel added={new Set(workspace.series.map((s) => s.id))} full={workspace.series.length >= MAX_SERIES} onAdd={add} onRemove={remove} />
+      <SearchPanel added={new Set(workspace.series.map((s) => s.id))} full={workspace.series.length >= MAX_SERIES} evidence={evidence} onAdd={add} onRemove={remove} />
 
       <main>
         <div className="toolbar" role="group" aria-label="Chart controls">
@@ -165,13 +187,20 @@ export function App() {
           </label>
         </div>
         {message && <p className="notice" role="status">{message} <button type="button" onClick={() => setMessage(null)}>Dismiss</button></p>}
+        {badLink && <p className="notice" role="status">The link holds no readable workspace, so nothing was opened from it. <button type="button" onClick={dismissLink}>Dismiss</button></p>}
+        {workspace.range && calendar && !range && !loading && (
+          <p className="notice" role="status">
+            The saved range, {dayLabel(workspace.range.from)} to {dayLabel(workspace.range.to)}, holds nothing of the series shown, so everything is shown.{' '}
+            <button type="button" onClick={() => showRange(null)}>Forget the range</button>
+          </p>
+        )}
         {early && <p className="notice" role="status">{early} <button type="button" onClick={() => change((w) => ({ ...w, asOf: null, recordedBy: null }))}>Back to the latest</button></p>}
         {workspace.bridgeGaps && <p className="notice quiet">Dotted lines connect values across gaps. They are drawn at your request and are not data.</p>}
 
         <div className="stage" aria-busy={loading}>
           {/* The chart stays mounted, so its size and range survive an empty moment. */}
           <ChartArea
-            views={drawable} layout={layout} range={workspace.range} bridgeGaps={workspace.bridgeGaps} paneHeights={workspace.paneHeights}
+            views={drawable} layout={layout} range={range} bridgeGaps={workspace.bridgeGaps} paneHeights={workspace.paneHeights}
             dark={dark} chartRef={chart} pinned={pinned} onRange={onRange} onPick={(id, day) => setInspected({ id, day })}
             onPaneHeights={(paneHeights) => change((w) => ({ ...w, paneHeights }))}
           />
@@ -199,7 +228,7 @@ export function App() {
                 onInspect={(id) => setInspected({ id, day: null })}
               />
             </div>
-          ) : <DataTable views={views} range={workspace.range} onInspect={(id, day) => setInspected({ id, day })} />}
+          ) : <DataTable views={views} range={range} evidence={evidence} onInspect={(id, day) => setInspected({ id, day })} />}
         </section>
       </main>
 

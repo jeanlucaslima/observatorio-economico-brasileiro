@@ -3,20 +3,22 @@ import {
   loadDatasets, loadDimensions, loadDimensionValues, PAGE_SIZE, searchSeries,
   type DimensionValue, type SearchResult, type SeriesFilter,
 } from '../api/catalog'
+import type { Evidence } from '../api/series'
 import { useQuery } from '../app/useQuery'
 import { periodLabel, toDay } from '../domain/calendar'
-import { groupDigits } from '../domain/decimal'
+import { groupDigits, shorten } from '../domain/decimal'
 import type { Frequency, SeriesInfo } from '../domain/types'
 import { FREQUENCY, markText, TRANSFORMATION } from '../domain/wording'
 
 interface Props {
   added: ReadonlySet<string>
   full: boolean
+  evidence: Evidence
   onAdd(info: SeriesInfo): void
   onRemove(id: string): void
 }
 
-export function SearchPanel({ added, full, onAdd, onRemove }: Props) {
+export function SearchPanel({ added, full, evidence, onAdd, onRemove }: Props) {
   const [text, setText] = useState('')
   const [settled, setSettled] = useState('')
   const [frequency, setFrequency] = useState<Frequency | ''>('')
@@ -71,12 +73,12 @@ export function SearchPanel({ added, full, onAdd, onRemove }: Props) {
           ))}
         </ul>
       )}
-      <Results key={JSON.stringify([settled, filter])} text={settled} filter={filter} {...{ added, full, onAdd, onRemove }} />
+      <Results key={JSON.stringify([settled, filter, evidence])} text={settled} filter={filter} {...{ added, evidence, full, onAdd, onRemove }} />
     </section>
   )
 }
 
-function Results({ text, filter, added, full, onAdd, onRemove }: Props & { text: string; filter: SeriesFilter }) {
+function Results({ text, filter, evidence, added, full, onAdd, onRemove }: Props & { text: string; filter: SeriesFilter }) {
   const [pages, setPages] = useState<{ total: number; results: SearchResult[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -88,7 +90,7 @@ function Results({ text, filter, added, full, onAdd, onRemove }: Props & { text:
     abort.current = mine
     setLoading(true)
     setError(null)
-    searchSeries(text, filter, offset, mine.signal).then(
+    searchSeries(text, filter, offset, evidence, mine.signal).then(
       (page) => {
         if (mine.signal.aborted) return
         setLoading(false)
@@ -101,6 +103,7 @@ function Results({ text, filter, added, full, onAdd, onRemove }: Props & { text:
       },
     )
   }
+  const pinned = evidence.asOf !== null || evidence.recordedBy !== null
   // This component is remounted for every new question, so one load on mount is enough.
   useEffect(() => {
     load(0)
@@ -110,7 +113,7 @@ function Results({ text, filter, added, full, onAdd, onRemove }: Props & { text:
   return (
     <div className="results" aria-busy={loading}>
       <p className="count" role="status">
-        {error ? null : pages ? `${pages.total.toLocaleString('en-US')} series${text ? '' : ' in the catalogue'}` : 'Searching'}
+        {error ? null : pages ? `${pages.total.toLocaleString('en-US')} series${text ? '' : ' in the catalogue'}${pinned ? ', with their latest values under the chosen dates' : ''}` : 'Searching'}
       </p>
       {error && (
         <div className="problem" role="alert">
@@ -141,11 +144,11 @@ function Results({ text, filter, added, full, onAdd, onRemove }: Props & { text:
                 <span className="meta">
                   <span>{r.info.dataset.publisher}</span>
                   <span>{FREQUENCY[r.info.frequency]}</span>
-                  <span title={r.info.unit.name}>{r.info.unit.name}</span>
+                  <span>{r.info.unit.name}</span>
                   {r.info.transformation !== 'NONE' && <span>{TRANSFORMATION[r.info.transformation]}</span>}
                   <Geography info={r.info} />
                 </span>
-                <LatestValue result={r} />
+                <LatestValue result={r} pinned={pinned} />
               </div>
             </li>
           )
@@ -165,12 +168,14 @@ function Geography({ info }: { info: SeriesInfo }) {
   return place ? <span lang="pt-BR">{place.label}</span> : null
 }
 
-function LatestValue({ result: { latest, info } }: { result: SearchResult }) {
-  if (!latest) return <span className="latest">No values yet</span>
+function LatestValue({ result: { latest, info }, pinned }: { result: SearchResult; pinned: boolean }) {
+  if (!latest) return <span className="latest">{pinned ? 'No value known under the chosen dates' : 'No values yet'}</span>
+  const all = latest.value === null ? (latest.candidates ?? []).map((c) => c.value) : [latest.value]
+  const write = (format: (text: string) => string) => all.map((v) => (v === null ? 'no value' : format(v))).join(' or ')
   const mark = markText(latest.kind, latest.stage)
   return (
     <span className="latest">
-      <b>{latest.value === null ? (latest.candidates ?? []).map((c) => groupDigits(c.value ?? 'no value')).join(' or ') : groupDigits(latest.value)}</b> {info.unit.symbol} in{' '}
+      <b title={write(groupDigits)}>{write(shorten)}</b> {info.unit.symbol} in{' '}
       {periodLabel({ start: toDay(latest.period.start), end: toDay(latest.period.end) })}
       {mark && <em> {mark}</em>}
     </span>

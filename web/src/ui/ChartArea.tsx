@@ -75,7 +75,7 @@ export function ChartArea(props: Props) {
   // Everything that changes what is drawn. The range is left out: the chart itself changes it.
   const byId = new Map(views.map((v) => [v.entry.id, v]))
   const drawn = layout.map((pane) => pane.axes.map((axis) => ({ axis, views: axis.seriesIds.map((id) => byId.get(id)!) })))
-  const signature = JSON.stringify([dark, bridgeGaps, layout, views.map((v) => [v.entry.id, v.entry.color, v.entry.style, v.entry.transform])])
+  const signature = JSON.stringify([dark, bridgeGaps, layout, views.map((v) => [v.entry.id, v.number, v.entry.color, v.entry.style, v.entry.transform])])
   const histories = views.map((v) => v.history)
   useEffect(() => {
     const chart = chartRef.current!
@@ -91,7 +91,7 @@ export function ChartArea(props: Props) {
         axes: axes.map(({ axis, views }) => ({
           side: axis.side,
           series: views.map((v) => ({
-            id: v.entry.id, style: v.entry.style, path: v.path,
+            id: v.entry.id, number: v.number, style: v.entry.style, path: v.path,
             color: style.getPropertyValue(`--series-${v.entry.color}`).trim(),
           })),
         })),
@@ -139,10 +139,10 @@ export function ChartArea(props: Props) {
             return (
               <div key={side} className={`axis-head ${side}`}>
                 <b>{axes.length > 1 ? `${side === 'left' ? 'Left' : 'Right'} scale: ` : ''}{group.axis.label}</b>
-                {group.axis.mixedBases && <i>same unit, different things measured</i>}
+                {group.axis.caution && <i>{group.axis.caution}</i>}
                 {layout[i]!.overflow && side === 'right' && <i>separate pane: a pane holds two scales at most</i>}
                 {group.views.map((v) => (
-                  <span key={v.entry.id}><Swatch slot={v.entry.color} />{v.history.info.title}</span>
+                  <span key={v.entry.id}><Swatch view={v} />{v.history.info.title}</span>
                 ))}
               </div>
             )
@@ -154,8 +154,9 @@ export function ChartArea(props: Props) {
   )
 }
 
-export function Swatch({ slot }: { slot: number }) {
-  return <span className="swatch" style={{ background: seriesColor(slot) }} aria-hidden />
+/** The colour of a series and its number, which also stands at the end of its line. */
+export function Swatch({ view: { entry, number } }: { view: SeriesView }) {
+  return <span className="mark"><span className="swatch" style={{ background: seriesColor(entry.color) }} aria-hidden />{number}</span>
 }
 
 function Tooltip({ views, live }: { views: readonly SeriesView[]; live: boolean }) {
@@ -177,15 +178,16 @@ function Tooltip({ views, live }: { views: readonly SeriesView[]; live: boolean 
           <p>{dayLabel(hover.day)}</p>
           <ul>
             {views.map((v) => {
-              const r = readAt(v.transformed.points, v.path.gaps, v.history.info.frequency, hover.day)
+              const r = readAt(v.transformed, v.path.gaps, v.history.info.frequency, hover.day)
               return (
                 <li key={v.entry.id}>
-                  <Swatch slot={v.entry.color} />
+                  <Swatch view={v} />
                   <span>
                     {r.value !== null && <><b>{r.value}</b> {v.transformed.unit.symbol} </>}
                     {r.period && <span className="period">{r.period}</span>}
                     {r.detail && <em>{r.detail}</em>}
                     <small>{v.history.info.title}</small>
+                    {v.transformed.unit.label !== v.history.info.unit.name && <small>{v.transformed.unit.label}</small>}
                   </span>
                 </li>
               )

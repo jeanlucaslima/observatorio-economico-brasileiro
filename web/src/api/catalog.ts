@@ -1,6 +1,6 @@
 import type { Frequency, ReleaseStage, SeriesInfo, ValueKind } from '../domain/types'
 import { request } from './client'
-import { readSeries, SERIES_FIELDS, type RawSeries } from './series'
+import { readSeries, SERIES_FIELDS, type Evidence, type RawSeries } from './series'
 
 export interface DimensionChoice {
   dimension: string
@@ -35,18 +35,18 @@ export interface SearchPage {
 
 export const PAGE_SIZE = 25
 
-const SEARCH = `query SearchSeries($text: String!, $filter: SeriesFilter, $limit: Int!, $offset: Int!) {
+const SEARCH = `query SearchSeries($text: String!, $filter: SeriesFilter, $limit: Int!, $offset: Int!, $asOf: Date, $recordedBy: DateTime) {
   catalog { search(text: $text, filter: $filter, limit: $limit, offset: $offset) {
     total
-    series { ${SERIES_FIELDS} latest { period { start end } value kind stage candidates { value } } }
+    series { ${SERIES_FIELDS} latest(asOf: $asOf, recordedBy: $recordedBy) { period { start end } value kind stage candidates { value } } }
   } }
 }`
 
 export async function searchSeries(
-  text: string, filter: SeriesFilter, offset: number, signal: AbortSignal,
+  text: string, filter: SeriesFilter, offset: number, evidence: Evidence, signal: AbortSignal,
 ): Promise<SearchPage> {
   const data = await request<{ catalog: { search: { total: number; series: (RawSeries & { latest: Latest | null })[] } } }>(
-    SEARCH, { text, filter, limit: PAGE_SIZE, offset }, signal,
+    SEARCH, { text, filter, limit: PAGE_SIZE, offset, ...evidence }, signal,
   )
   const { total, series } = data.catalog.search
   return { total, results: series.map((s) => ({ info: readSeries(s), latest: s.latest })) }

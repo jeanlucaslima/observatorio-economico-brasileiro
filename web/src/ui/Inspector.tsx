@@ -8,6 +8,7 @@ import { groupDigits } from '../domain/decimal'
 import { groupRepeated } from '../domain/repeated'
 import { noValueText, readAt, valueText } from '../domain/readout'
 import type { SeriesInfo } from '../domain/types'
+import { originalUnit } from '../domain/units'
 import { internalId } from '../domain/workspace'
 import { BASIS, FREQUENCY, FRESHNESS, GAP, KIND, KIND_MEANING, knownFromText, markText, ORIGIN, TRANSFORMATION } from '../domain/wording'
 import { Swatch } from './ChartArea'
@@ -48,7 +49,7 @@ export function Inspector({ views, view, day, evidence, onSelect, onClose }: Pro
         <button type="button" aria-pressed={day === null} onClick={() => onSelect(info.id, null)}>Series</button>
       </div>
       <div className="inspector-body" key={`${info.id} ${day}`}>
-        {day === null ? <SeriesFacts view={view} /> : <ValueFacts view={view} day={day} evidence={evidence} onSelect={onSelect} />}
+        {day === null ? <SeriesFacts view={view} evidence={evidence} /> : <ValueFacts view={view} day={day} evidence={evidence} onSelect={onSelect} />}
       </div>
     </aside>
   )
@@ -60,7 +61,7 @@ function ValueFacts({ view, day, evidence, onSelect }: { view: SeriesView; day: 
   const point = points[i]
   const step = (by: number) => onSelect(info.id, points[i + by]!.start)
   if (!point) {
-    const r = readAt(view.transformed.points, view.path.gaps, info.frequency, day)
+    const r = readAt(view.transformed, view.path.gaps, info.frequency, day)
     return (
       <>
         <h2>{dayLabel(day)}</h2>
@@ -70,6 +71,7 @@ function ValueFacts({ view, day, evidence, onSelect }: { view: SeriesView; day: 
   }
   const shown = view.transformed.points.find((p) => p.start === point.start)
   const calculated = view.transformed.calculation
+  const nothing = view.transformed.outside && !shown ? 'no value, because the period is outside the chosen interval' : 'no value'
   return (
     <>
       <div className="period-nav">
@@ -80,11 +82,11 @@ function ValueFacts({ view, day, evidence, onSelect }: { view: SeriesView; day: 
       <p className="big">
         {point.text === null ? <em>No value</em> : <><b>{groupDigits(point.text)}</b> {info.unit.symbol}</>}
       </p>
-      <p><Swatch slot={view.entry.color} />{info.title}</p>
+      <p><Swatch view={view} />{info.title}</p>
       {point.text === null && <p>{point.missingReason ? GAP[point.missingReason] : GAP.AMBIGUOUS}.</p>}
       {calculated && (
         <div className="derived">
-          <p>The chart shows <b>{shown ? valueText(shown) ?? 'no value' : 'no value'}</b> {shown?.value != null && view.transformed.unit.symbol}, calculated from this value: {calculated.formula}. Reference: {calculated.reference}.</p>
+          <p>The chart shows <b>{(shown && valueText(shown)) ?? nothing}</b> {shown?.value != null && view.transformed.unit.symbol}, calculated from this value: {calculated.formula}. Reference: {calculated.reference}.</p>
           {shown?.value === null && <p>{noValueText(shown)}.</p>}
         </div>
       )}
@@ -92,7 +94,7 @@ function ValueFacts({ view, day, evidence, onSelect }: { view: SeriesView; day: 
         ['Period', `${toIso(point.start)} to ${toIso(point.end)}, ${FREQUENCY[info.frequency].toLowerCase()}`],
         ['Kind', <>{KIND[point.kind]}. {KIND_MEANING[point.kind]}</>],
         ['Release stage', { UNSPECIFIED: 'Not stated by the source', PROVISIONAL: 'Provisional: the source expects to revise it', FINAL: 'Final: the source does not expect to revise it' }[point.stage]],
-        ['Unit', info.unit.name],
+        ['Unit', originalUnit(info).label],
         ['Publisher', info.dataset.publisher ?? 'Unknown'],
         ['Dataset', info.dataset.title],
       ]} />
@@ -117,8 +119,8 @@ function Provenance({ info, start, evidence }: { info: SeriesInfo; start: string
         <RevisionFacts key={r.revisionId} revision={r} symbol={info.unit.symbol} current={r.revisionId === o.revision?.revisionId}
           candidate={!o.revision && !!o.candidates?.some((c) => c.revisionId === r.revisionId)} />
       ))}
-      <Findings title="Quality findings for this period" findings={query.data?.findings ?? []} none="No finding names this period." />
-      <Refused records={query.data?.quarantined ?? []} />
+      <Findings title={`Quality findings for this period${whenPinned(evidence)}`} findings={query.data?.findings ?? []} none="No finding names this period." />
+      <Refused records={query.data?.quarantined ?? []} evidence={evidence} />
     </>
   )
 }
@@ -184,7 +186,12 @@ function Artifact({ pointer: { locator, retrieval: r } }: { pointer: Pointer }) 
   )
 }
 
-function SeriesFacts({ view }: { view: SeriesView }) {
+/** Coverage, findings and refused records take no dates, so under chosen dates their headings say so. */
+function whenPinned({ asOf, recordedBy }: Evidence): string {
+  return asOf || recordedBy ? ', as known today and not under the chosen dates' : ''
+}
+
+function SeriesFacts({ view, evidence }: { view: SeriesView; evidence: Evidence }) {
   const { info, points, pages } = view.history
   const query = useQuery(`series ${info.id}`, (signal) => loadSeriesDetails(info.id, signal))
   const details = query.data
@@ -207,8 +214,9 @@ function SeriesFacts({ view }: { view: SeriesView }) {
         ['Source code', <code>{info.externalCode}</code>],
         ['Our ID', <code>{internalId(info.id)}</code>],
       ]} />
-      <h3>Coverage</h3>
-      <p className="hint">{points.length.toLocaleString('en-US')} periods loaded{pages > 1 && ` in ${pages} requests`}, the complete history under the chosen dates.</p>
+      <h3>History shown</h3>
+      <p>{points.length.toLocaleString('en-US')} periods loaded{pages > 1 && ` in ${pages} requests`}, the complete history {evidence.asOf || evidence.recordedBy ? 'under the chosen dates' : 'as known today'}.</p>
+      <h3>Coverage{whenPinned(evidence)}</h3>
       {query.status === 'loading' && <p className="empty" role="status">Loading coverage and findings</p>}
       {query.status === 'error' && <Failed message={query.message} retry={query.retry} />}
       {c && (
@@ -230,8 +238,8 @@ function SeriesFacts({ view }: { view: SeriesView }) {
           {m.summary && <p>{m.summary}</p>}
         </section>
       ))}
-      {details && <Findings title="Quality findings" findings={details.findings ?? []} none="Validation noticed nothing about this series." />}
-      {details && <Refused records={details.quarantined ?? []} />}
+      {details && <Findings title={`Quality findings${whenPinned(evidence)}`} findings={details.findings ?? []} none="Validation noticed nothing about this series." />}
+      {details && <Refused records={details.quarantined ?? []} evidence={evidence} />}
     </>
   )
 }
@@ -259,12 +267,12 @@ function Findings({ title, findings, none }: { title: string; findings: Finding[
   )
 }
 
-function Refused({ records }: { records: Quarantined[] }) {
+function Refused({ records, evidence }: { records: Quarantined[]; evidence: Evidence }) {
   if (!records.length) return null
   const groups = groupRepeated(records, (r) => [r.periodStart, r.reasons, r.content])
   return (
     <>
-      <h3>Records we refused ({groups.length}{records.length === 50 ? ', from the latest 50 entries' : ''})</h3>
+      <h3>Records we refused{whenPinned(evidence)} ({groups.length}{records.length === 50 ? ', from the latest 50 entries' : ''})</h3>
       <p className="hint">Retrieved but never published. A later fetch may have accepted the same period.</p>
       {groups.map(({ item: q, count }, i) => (
         <details key={i} className="finding">

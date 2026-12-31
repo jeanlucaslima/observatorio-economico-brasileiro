@@ -26,13 +26,21 @@ function stored(): Workspace | null {
   }
 }
 
-/** A link wins over the saved workspace. The hash is then removed, because later edits would contradict it. */
-function initial(): { workspace: Workspace; badLink: boolean; replaced: Workspace | null } {
+/** The workspace in a link, null if the link is damaged, undefined if the address holds none. */
+function linked(): Workspace | null | undefined {
+  return location.hash.startsWith(HASH) ? decode(location.hash.slice(HASH.length)) : undefined
+}
+
+/** Later edits would contradict the link, so it does not stay in the address. */
+function removeLink(): void {
+  if (location.hash.startsWith(HASH)) history.replaceState(null, '', location.pathname)
+}
+
+/** A link wins over the saved workspace. */
+function initial(): { workspace: Workspace; replaced: Workspace | null; badLink: boolean } {
   const saved = stored()
-  if (!location.hash.startsWith(HASH)) return { workspace: saved ?? EMPTY, badLink: false, replaced: null }
-  const linked = decode(location.hash.slice(HASH.length))
-  if (linked) return { workspace: linked, badLink: false, replaced: saved?.series.length ? saved : null }
-  return { workspace: saved ?? EMPTY, badLink: true, replaced: null }
+  const link = linked()
+  return { workspace: link ?? saved ?? EMPTY, replaced: link && saved?.series.length ? saved : null, badLink: link === null }
 }
 
 export function linkTo(workspace: Workspace): string {
@@ -44,9 +52,9 @@ export function useWorkspace() {
   const [workspace, setWorkspace] = useState(start.workspace)
   /** What the last wholesale replacement removed, for undo. */
   const [replaced, setReplaced] = useState<Workspace | null>(start.replaced)
-  useEffect(() => {
-    if (location.hash.startsWith(HASH)) history.replaceState(null, '', location.pathname)
-  }, [])
+  const [badLink, setBadLink] = useState(start.badLink)
+  /** Counts the times another workspace was opened, as opposed to edits of this one. */
+  const [opened, setOpened] = useState(0)
   useEffect(() => {
     try {
       localStorage.setItem(KEY, serialize(workspace))
@@ -59,10 +67,26 @@ export function useWorkspace() {
       setReplaced(current.series.length ? current : null)
       return next
     })
+    setOpened((n) => n + 1)
   }, [])
   const undo = useCallback(() => {
     if (replaced) setWorkspace(replaced)
     setReplaced(null)
+    setOpened((n) => n + 1)
   }, [replaced])
-  return { workspace, setWorkspace, replace, replaced, undo, badLink: start.badLink }
+  // A link pasted into the address bar of an open workspace changes only the hash and loads nothing.
+  useEffect(() => {
+    const open = () => {
+      const link = linked()
+      if (link === undefined) return
+      removeLink()
+      setBadLink(link === null)
+      if (link) replace(link)
+    }
+    removeLink()
+    window.addEventListener('hashchange', open)
+    return () => window.removeEventListener('hashchange', open)
+  }, [replace])
+  const dismissLink = useCallback(() => setBadLink(false), [])
+  return { workspace, setWorkspace, replace, replaced, undo, opened, badLink, dismissLink }
 }

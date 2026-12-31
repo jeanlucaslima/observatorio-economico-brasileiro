@@ -1,10 +1,12 @@
 import { useMemo, useRef, useState } from 'react'
+import type { Evidence } from '../api/series'
 import type { SeriesView } from '../app/view'
 import { periodLabel, type Day } from '../domain/calendar'
 import { noValueText, valueText } from '../domain/readout'
 import { buildRows, toCsv } from '../domain/table'
 import { choiceLabel, choiceOf } from '../domain/transform'
 import type { PlottedPoint } from '../domain/types'
+import { originalUnit } from '../domain/units'
 import { internalId } from '../domain/workspace'
 import { markLetters, markText } from '../domain/wording'
 import { Swatch } from './ChartArea'
@@ -14,10 +16,11 @@ const ROW = 26
 interface Props {
   views: readonly SeriesView[]
   range: { from: Day; to: Day } | null
+  evidence: Evidence
   onInspect(id: string, day: Day): void
 }
 
-export function DataTable({ views, range, onInspect }: Props) {
+export function DataTable({ views, range, evidence, onInspect }: Props) {
   const [onlyRange, setOnlyRange] = useState(true)
   const [top, setTop] = useState(0)
   const [height, setHeight] = useState(400)
@@ -33,9 +36,10 @@ export function DataTable({ views, range, onInspect }: Props) {
 
   const download = () => {
     const csv = toCsv(shown.map((v) => ({
-      internalId: internalId(v.entry.id), title: v.history.info.title, unit: v.history.info.unit.name,
+      internalId: internalId(v.entry.id), title: v.history.info.title, unit: originalUnit(v.history.info).label,
       shownAs: choiceLabel(choiceOf(v.entry.transform), v.history.info), shownUnit: v.transformed.unit.label,
-      recorded: v.history.points, shown: v.transformed.points,
+      calculation: v.transformed.calculation, recorded: v.history.points, shown: v.transformed.points,
+      asOf: evidence.asOf, recordedBy: v.history.recordedBy,
     })))
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     const link = Object.assign(document.createElement('a'), { href: url, download: 'observatorio.csv' })
@@ -62,7 +66,7 @@ export function DataTable({ views, range, onInspect }: Props) {
             <tr>
               <th>Period</th>
               {shown.map((v) => (
-                <th key={v.entry.id} title={v.history.info.title}><Swatch slot={v.entry.color} />{v.history.info.title}<small>{v.transformed.unit.label}{v.transformed.calculation && ', calculated'}</small></th>
+                <th key={v.entry.id} title={v.history.info.title}><Swatch view={v} />{v.history.info.title}<small>{v.transformed.unit.label}</small>{v.transformed.calculation && <small title={v.transformed.calculation.formula}>Calculated. Reference: {v.transformed.calculation.reference}</small>}</th>
               ))}
             </tr>
           </thead>

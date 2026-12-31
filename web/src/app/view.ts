@@ -8,6 +8,8 @@ import type { HistoryState } from './useHistories'
 /** A loaded series with its transformation applied, ready to draw or tabulate. */
 export interface SeriesView {
   entry: WorkspaceSeries
+  /** Position in the series list from 1. Tells apart series that share a colour. */
+  number: number
   history: History
   transformed: Transformed
   path: Path
@@ -30,10 +32,10 @@ function calculate(history: History, transform: Transform) {
 }
 
 export function viewsOf(workspace: Workspace, histories: ReadonlyMap<string, HistoryState>): SeriesView[] {
-  return workspace.series.flatMap((entry) => {
+  return workspace.series.flatMap((entry, i) => {
     const state = histories.get(entry.id)
     if (state?.status !== 'ready') return []
-    return [{ entry, history: state.history, ...calculate(state.history, entry.transform) }]
+    return [{ entry, number: i + 1, history: state.history, ...calculate(state.history, entry.transform) }]
   })
 }
 

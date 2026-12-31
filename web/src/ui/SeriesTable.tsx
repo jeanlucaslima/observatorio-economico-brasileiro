@@ -3,7 +3,7 @@ import { useHover } from '../app/hover'
 import type { HistoryState } from '../app/useHistories'
 import type { SeriesView } from '../app/view'
 import { parseDay, periodLabel, toIso, type Day } from '../domain/calendar'
-import { readAt, valueText } from '../domain/readout'
+import { readAt, shortText, valueText } from '../domain/readout'
 import { choiceLabel, choiceOf, CHOICES, unavailable, type Choice, type Transform } from '../domain/transform'
 import { COLOR_COUNT, internalId, type WorkspaceSeries } from '../domain/workspace'
 import { FREQUENCY, markText } from '../domain/wording'
@@ -42,6 +42,7 @@ export function SeriesTable({ series, views, histories, inspected, ...on }: Prop
           return (
             <tr key={entry.id} className={entry.visible ? '' : 'off'} aria-current={inspected === entry.id || undefined}>
               <td className="look">
+                <span className="number">{i + 1}</span>
                 <ColorPicker value={entry.color} title={title} onPick={(color) => on.onChange(entry.id, { color })} />
                 <input type="checkbox" checked={entry.visible} aria-label={`Show ${title}`} onChange={(e) => on.onChange(entry.id, { visible: e.target.checked })} />
               </td>
@@ -89,17 +90,17 @@ export function SeriesTable({ series, views, histories, inspected, ...on }: Prop
 /** The value under the crosshair, or the latest one while there is no crosshair. */
 function Value({ view }: { view: SeriesView }) {
   const hover = useHover()
-  const { points, unit, problem } = view.transformed
+  const { unit, problem, outside } = view.transformed
   if (problem) return <span className="problem">{problem}</span>
   if (!view.history.points.length) return <span className="problem">Nothing recorded under the chosen dates</span>
   if (!hover) {
     const last = view.path.drawn.at(-1)
     if (!last) return <span>No values</span>
     const mark = markText(last.kind, last.stage)
-    return <><b>{valueText(last)}</b> {unit.symbol}<small>{periodLabel(last)}, latest{mark && <em>{mark}</em>}</small></>
+    return <><b title={valueText(last) ?? undefined}>{shortText(last)}</b> {unit.symbol}<small>{periodLabel(last)}, {outside?.after ? 'end of the interval' : 'latest'}{mark && <em>{mark}</em>}</small></>
   }
-  const r = readAt(points, view.path.gaps, view.history.info.frequency, hover.day)
-  return <><b>{r.value ?? '–'}</b> {r.value !== null && unit.symbol}<small>{r.period}{r.detail && <em>{r.detail}</em>}</small></>
+  const r = readAt(view.transformed, view.path.gaps, view.history.info.frequency, hover.day)
+  return <><b title={r.exact ?? undefined}>{r.value ?? '–'}</b> {r.value !== null && unit.symbol}<small>{r.period}{r.detail && <em>{r.detail}</em>}</small></>
 }
 
 function TransformControls({ view, onChoose, onChange }: { view: SeriesView; onChoose(c: Choice): void; onChange(t: Transform): void }) {

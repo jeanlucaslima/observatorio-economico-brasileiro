@@ -6,7 +6,18 @@ import { createTransport } from '@graphiql/toolkit'
 import { DEFAULT_PLUGINS, GraphiQL } from 'graphiql'
 import { OPERATIONS, type Operation } from './examples'
 
-const transport = createTransport({ url: '/graphql', method: 'POST', supportedMethods: ['POST'] })
+// Our server answers in one piece, and only then is an answer a promise.
+const http = createTransport({ url: '/graphql', method: 'POST', supportedMethods: ['POST'], enableIncrementalDelivery: false })
+
+/** GraphiQL reports a connection error for any answer with GraphQL errors. Those errors are in the answer itself. */
+const transport: typeof http = {
+  ...http,
+  send: (request) => {
+    const sent = http.send(request)
+    if (!(sent instanceof Promise)) return sent
+    return sent.then((answer) => (answer.status === undefined ? answer : { ...answer, ok: answer.status >= 200 && answer.status < 300 }))
+  },
+}
 
 const examples: GraphiQLPlugin = {
   title: 'Examples',
