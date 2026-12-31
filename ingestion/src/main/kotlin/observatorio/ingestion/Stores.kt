@@ -1,5 +1,6 @@
 package observatorio.ingestion
 
+import java.nio.file.Path
 import java.time.Instant
 import java.time.LocalDate
 import observatorio.knowledge.CatalogReader
@@ -22,6 +23,7 @@ import observatorio.knowledge.ReferencePeriod
 import observatorio.knowledge.Retrieval
 import observatorio.knowledge.Series
 import observatorio.knowledge.Source
+import observatorio.source.Content
 
 /** Keeps artifact bytes under their SHA-256. Bytes are never changed or removed. */
 interface ArtifactStore {
@@ -30,7 +32,21 @@ interface ArtifactStore {
 
     /** Returns the bytes, or null if they are not here. Throws [CorruptArtifact] if they no longer match the hash. */
     suspend fun get(sha256: String): ByteArray?
+
+    /**
+     * Takes [file], which is complete and flushed, by moving it: afterwards it is an artifact, or still where it was.
+     * Throws [CorruptArtifact], taking nothing, if it does not hash to [sha256]. It must be on the store's filesystem.
+     */
+    suspend fun adopt(file: Path, sha256: String)
+
+    /** The bytes without holding or checking them, or null if they are not here. Ask [check] first. */
+    suspend fun content(sha256: String): Content?
+
+    /** Reads all the bytes again, in small pieces. */
+    suspend fun check(sha256: String): ArtifactCondition
 }
+
+enum class ArtifactCondition { INTACT, DAMAGED, MISSING }
 
 class CorruptArtifact(sha256: String) : IllegalStateException("Stored bytes no longer match $sha256")
 
