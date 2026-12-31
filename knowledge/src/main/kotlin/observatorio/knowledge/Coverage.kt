@@ -20,7 +20,7 @@ enum class PeriodStatus {
     /** No publication is expected yet. */
     NOT_YET_DUE,
 
-    /** It may have been published by now, and we have not looked since. */
+    /** It may have been published by now, and no completed check since covers it. */
     UNCHECKED,
 
     /** The source says it published this, but we do not hold it. */
@@ -47,7 +47,7 @@ enum class Freshness {
     /** The latest attempt to get something we need did not produce usable data. */
     SYNC_FAILED,
 
-    /** Something may be available that we have not looked for. */
+    /** Some of what may be available is covered by no completed check that is recent enough. We may have looked in vain. */
     SYNC_REQUIRED,
 
     /** We looked in time. The source is late. */
@@ -59,7 +59,7 @@ enum class Freshness {
     /** We hold nothing, and nothing is due. */
     NOT_YET_DUE,
 
-    /** We hold everything that is due. */
+    /** Nothing is overdue at the end of the series. There may be older [gaps][SeriesAssessment.gaps]. */
     UP_TO_DATE,
 }
 
