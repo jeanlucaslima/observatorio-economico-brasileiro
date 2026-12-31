@@ -182,7 +182,9 @@ type Series implements Node @resolver(isBatching: true) {
   `recordedBy` of an earlier answer, to repeat that answer exactly.
   `limit` accepts 1 to 10000 and keeps the earliest matching periods. `last` accepts the same, keeps the
   latest ones instead, still in ascending order, and overrides `limit`. To page forward through a long
-  history, ask again with `from` set to the day after the last period returned.
+  history, ask again with `from` set to the day after the start of the last period returned. If `startTimes`
+  are set, the limit may have cut a day short: ask again from that same day instead, with a limit larger than
+  a day has periods, and drop the periods you already have.
   """
   observations(
     from: Date
@@ -263,13 +265,13 @@ type FreshnessAssessment {
 }
 
 enum FreshnessStatus {
-  "We hold everything that is due."
+  "Nothing is overdue at the end of the series. Older periods may be missing, which `reason` then says."
   UP_TO_DATE
   "We hold nothing, and nothing is due."
   NOT_YET_DUE
   "We looked in time. The source is late."
   UPSTREAM_DELAYED
-  "Something may be available that we have not looked for."
+  "Something may be available, or need another look, that no recent enough completed check covers. `reason` says so if we looked and found nothing usable."
   SYNC_REQUIRED
   "The latest attempt to get something we need did not produce usable data."
   SYNC_FAILED

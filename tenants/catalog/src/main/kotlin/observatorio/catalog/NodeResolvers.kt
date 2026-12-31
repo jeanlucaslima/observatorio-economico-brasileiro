@@ -23,7 +23,8 @@ private suspend fun <C, T, R> loadNodes(
     load: suspend (Set<String>) -> Map<String, T>,
     build: (C, T) -> R,
 ): Map<C, FieldValue<R>> {
-    val found = load(contexts.mapTo(mutableSetOf(), id))
+    // Nothing has an ID that cannot be read, so it is as unknown as any other.
+    val found = load(contexts.map(id).filterTo(mutableSetOf()) { '\u0000' !in it })
     return contexts.associateWith { ctx ->
         found[id(ctx)]?.let { FieldValue.ofValue(build(ctx, it)) }
             ?: FieldValue.ofError(NoSuchElementException("Nothing found with ID '${id(ctx)}'"))

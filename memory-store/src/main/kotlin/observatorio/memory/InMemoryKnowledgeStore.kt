@@ -57,6 +57,8 @@ import observatorio.knowledge.coverageOf
 import observatorio.knowledge.folded
 import observatorio.knowledge.observation
 import observatorio.knowledge.rank
+import observatorio.knowledge.requireReadable
+import observatorio.knowledge.requireReadableTimes
 import observatorio.knowledge.revisionId
 import observatorio.knowledge.searchTerms
 import observatorio.knowledge.searchWords
@@ -171,10 +173,13 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
 
     override suspend fun sources() = lock.withLock { sources.values.toList() }
 
-    override suspend fun datasets(publisherId: String?) =
-        lock.withLock { datasets.values.filter { publisherId == null || it.publisherId == publisherId } }
+    override suspend fun datasets(publisherId: String?) = lock.withLock {
+        requireReadable(publisherId)
+        datasets.values.filter { publisherId == null || it.publisherId == publisherId }
+    }
 
     override suspend fun indicators(search: String?, limit: Int, offset: Int) = lock.withLock {
+        requireReadable(search)
         indicators.values
             .filter { indicator ->
                 search == null || listOfNotNull(indicator.code, indicator.name, indicator.description)
@@ -225,6 +230,7 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
     }
 
     override suspend fun dimensionValues(dimension: String, scheme: String?, filter: SeriesFilter, search: String?, limit: Int, offset: Int) = lock.withLock {
+        requireReadable(dimension, scheme)
         val words = searchWords(search)
         matching(filter).flatMap { series -> series.dimensions.map { it to series.id } }
             .filter { (it, _) -> it.dimension == dimension && (scheme == null || it.scheme == scheme) }
@@ -343,11 +349,13 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
         asOf: LocalDate?,
         recordedBy: Instant?,
     ): Observation? = lock.withLock {
+        requireReadableTimes(listOf(periodStart, asOf), listOf(startAt, recordedBy))
         logsNow(seriesId, periodStart, periodStart).entries.find { it.key.startAt == startAt }
             ?.value?.observation(asOf, recordedBy, ::retrieval)
     }
 
     override suspend fun latest(seriesIds: Set<String>, asOf: LocalDate?, recordedBy: Instant?) = lock.withLock {
+        requireReadableTimes(listOf(asOf), listOf(recordedBy))
         seriesIds.mapNotNull { id ->
             logsNow(id, null, null).values.reversed().asSequence()
                 .mapNotNull { it.observation(asOf, recordedBy, ::retrieval) }.firstOrNull { it.holdsValue }?.let { id to it }
@@ -362,11 +370,13 @@ class InMemoryKnowledgeStore(data: KnowledgeData = KnowledgeData()) : IngestionS
     }
 
     override suspend fun findingsAbout(seriesId: String, periodStart: LocalDate?, limit: Int) = lock.withLock {
+        requireReadableTimes(listOf(periodStart))
         commits.flatMap { (commit, batch) -> batch.findings.map { Noted(it, commit) } }
             .filter { (it, _) -> it.seriesId == seriesId && (periodStart == null || it.periodStart == periodStart) }.reversed().take(limit)
     }
 
     override suspend fun quarantinedOf(seriesId: String, periodStart: LocalDate?, limit: Int) = lock.withLock {
+        requireReadableTimes(listOf(periodStart))
         commits.flatMap { (commit, batch) -> batch.quarantine.map { Noted(it, commit) } }
             .filter { (it, _) -> it.seriesId == seriesId && (periodStart == null || it.periodStart == periodStart) }.reversed().take(limit)
     }

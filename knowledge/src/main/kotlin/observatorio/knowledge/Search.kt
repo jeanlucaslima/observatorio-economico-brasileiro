@@ -72,6 +72,7 @@ fun folded(text: String): String =
  */
 fun searchWords(text: String?): List<String> {
     if (text == null) return emptyList()
+    requireReadable(text)
     require(text.length <= MAX_TEXT) { "Search text must have at most $MAX_TEXT characters" }
     val words = folded(text).split(BETWEEN_WORDS).filter { it.isNotEmpty() }.distinct()
     return words.filter { it !in CONNECTING }.ifEmpty { words }

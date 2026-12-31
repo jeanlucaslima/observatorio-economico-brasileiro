@@ -211,6 +211,77 @@ abstract class IngestionStoreContract {
         assertEquals(january(2), store.latest(setOf("s")).getValue("s").period.start)
     }
 
+    /** Sub-daily periods of one day: [hour] is when they start. */
+    private fun hourly(day: Int, hour: Int, value: String?, retrieval: String = "r1") = revision(day, value, retrieval).let {
+        val start = Instant.parse("2026-01-%02dT%02d:00:00Z".format(day, hour))
+        it.copy(period = ReferencePeriod(january(day), january(day), start, start.plusSeconds(3600)))
+    }
+
+    @Test
+    fun `coverage leaves retracted versions and periods out`() = runBlocking {
+        store.publish(batch("b1", hourly(1, 10, "1"), hourly(1, 11, "2"), hourly(1, 12, "3"), hourly(1, 13, "4")))
+        // 10h: a value, then missing. 11h: only the missing version is left. 12h and 13h: 13h is gone altogether.
+        store.publish(batch("b2", hourly(1, 10, null, "r5"), hourly(1, 11, null, "r5")))
+        store.publish(batch("b3").copy(retractions = listOf(Retraction("b1-1", "misread"), Retraction("b1-3", "misread"))))
+        val coverage = store.coverage(setOf("s")).getValue("s")
+        assertEquals(coverageOf(store.observations(ObservationQuery("s", limit = 100)).observations, emptyList()), coverage)
+        assertEquals(3 to 2, coverage.periodCount to coverage.missingCount)
+        assertEquals(hourly(1, 12, "3").period, coverage.lastPeriod)
+    }
+
+    @Test
+    fun `a limit that cuts a day short loses nothing if the day is asked for again`() = runBlocking {
+        store.publish(batch("b1", *(1..3).flatMap { day -> listOf(10, 11, 12).map { hourly(day, it, "$day$it") } }.toTypedArray()))
+        val all = store.values()
+        suspend fun page(from: LocalDate?) = store.observations(ObservationQuery("s", from = from, limit = 4))
+        val first = page(null)
+        assertEquals(listOf("110", "111", "112", "210") to true, first.observations.map { it.current!!.recorded.value!!.toPlainString() } to first.truncated)
+        val found = mutableListOf(*first.observations.toTypedArray())
+        var truncated = first.truncated
+        while (truncated) {
+            val next = page(found.last().period.start)
+            found += next.observations.filter { it.period > found.last().period }
+            truncated = next.truncated
+        }
+        assertEquals(all, found.map { it.current!!.recorded.value!!.toPlainString() })
+    }
+
+    @Test
+    fun `few known periods among many are all found, from either end`() = runBlocking {
+        val proof = Evidence("r1", EvidenceClaim.VERSION_AVAILABILITY, date = january(31))
+        val known = setOf(3, 17, 29)
+        store.publish(batch("b1", *(1..30).map { if (it in known) revision(it, "$it", "r1", proof) else revision(it, "$it") }.toTypedArray()))
+        store.publish(batch("b2").copy(retractions = (4..16).map { Retraction("b1-${it - 1}", "misread") }))
+        suspend fun days(limit: Int, latest: Boolean, asOf: LocalDate? = null) =
+            store.observations(ObservationQuery("s", asOf = asOf, limit = limit, latest = latest)).let { page -> page.observations.map { it.period.start.dayOfMonth } to page.truncated }
+        assertEquals(listOf(3, 17) to true, days(2, false, january(31)))
+        assertEquals(listOf(17, 29) to true, days(2, true, january(31)))
+        assertEquals(listOf(3, 17, 29) to false, days(3, true, january(31)))
+        assertEquals(emptyList<Int>() to false, days(1, false, january(30)))
+        assertEquals(listOf(1, 2, 3, 17) to true, days(4, false), "retracted ones do not use up the limit")
+        assertEquals((17..30).toList() to true, days(14, true))
+    }
+
+    @Test
+    fun `rejects times and text that not every store can hold`() = runBlocking<Unit> {
+        val late = LocalDate.MAX
+        val lateInstant = Instant.parse("+300000-12-31T00:00:00Z")
+        assertFailsWith<IllegalArgumentException> { ObservationQuery("s", from = late, limit = 1) }
+        assertFailsWith<IllegalArgumentException> { ObservationQuery("s", limit = 1, recordedBy = lateInstant) }
+        assertFailsWith<IllegalArgumentException> { store.latest(setOf("s"), asOf = late) }
+        assertFailsWith<IllegalArgumentException> { store.latest(setOf("s"), recordedBy = Instant.MIN) }
+        assertFailsWith<IllegalArgumentException> { store.observation("s", late) }
+        assertFailsWith<IllegalArgumentException> { store.observation("s", january(1), startAt = lateInstant) }
+        assertFailsWith<IllegalArgumentException> { store.findingsAbout("s", late, 1) }
+        assertFailsWith<IllegalArgumentException> { store.quarantinedOf("s", late, 1) }
+        assertFailsWith<IllegalArgumentException> { store.searchSeries("a\u0000b", limit = 1) }
+        assertFailsWith<IllegalArgumentException> { store.indicators("a\u0000b", 1) }
+        assertFailsWith<IllegalArgumentException> { store.dimensionValues("a\u0000b", limit = 1) }
+        assertFailsWith<IllegalArgumentException> { DimensionFilter("geography", "\u0000") }
+        assertFailsWith<IllegalArgumentException> { SeriesFilter(dimensions = List(11) { DimensionFilter("geography", "$it") }) }
+        assertEquals(emptyMap(), store.latest(setOf("s"), asOf = LocalDate.of(9999, 12, 31), recordedBy = Instant.parse("9999-12-31T23:59:59Z")))
+    }
+
     @Test
     fun `searches, ranks and pages series`() = runBlocking {
         suspend fun find(text: String, filter: SeriesFilter = SeriesFilter(), limit: Int = 10, offset: Int = 0) = store.searchSeries(text, filter, limit, offset)

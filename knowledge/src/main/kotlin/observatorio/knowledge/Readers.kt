@@ -2,15 +2,43 @@ package observatorio.knowledge
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset.UTC
 
-data class DimensionFilter(val dimension: String, val code: String, val scheme: String? = null)
+/** Text that a reader is asked for. PostgreSQL has no text with a NUL character. */
+fun requireReadable(vararg text: String?) =
+    require(text.none { it != null && '\u0000' in it }) { "Text must not contain the NUL character" }
+
+private val READABLE = LocalDate.of(1, 1, 1)..LocalDate.of(9999, 12, 31)
+
+/** Times that a reader is asked for. Every store can hold these, and add a day to them. */
+fun requireReadableTimes(dates: List<LocalDate?>, instants: List<Instant?> = emptyList()) {
+    dates.filterNotNull().forEach { require(it in READABLE) { "Date $it is outside ${READABLE.start} to ${READABLE.endInclusive}" } }
+    instants.filterNotNull().forEach {
+        require(it >= READABLE.start.atStartOfDay(UTC).toInstant() && it < READABLE.endInclusive.plusDays(1).atStartOfDay(UTC).toInstant()) {
+            "Time $it is outside ${READABLE.start} to ${READABLE.endInclusive}"
+        }
+    }
+}
+
+data class DimensionFilter(val dimension: String, val code: String, val scheme: String? = null) {
+    init {
+        requireReadable(dimension, code, scheme)
+    }
+}
+
+private const val MAX_DIMENSIONS = 10
 
 data class SeriesFilter(
     val indicatorId: String? = null,
     val datasetId: String? = null,
     val frequency: Frequency? = null,
     val dimensions: List<DimensionFilter> = emptyList(),
-)
+) {
+    init {
+        requireReadable(indicatorId, datasetId)
+        require(dimensions.size <= MAX_DIMENSIONS) { "A filter must have at most $MAX_DIMENSIONS dimensions" }
+    }
+}
 
 /** Part of a longer list. [total] counts all of it. */
 data class Page<T>(val total: Int, val items: List<T>)
@@ -99,6 +127,7 @@ data class ObservationQuery(
 ) {
     init {
         require(limit > 0) { "limit must be positive" }
+        requireReadableTimes(listOf(from, to, asOf), listOf(recordedBy))
     }
 }
 

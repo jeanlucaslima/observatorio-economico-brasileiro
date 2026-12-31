@@ -11,6 +11,8 @@ import java.time.OffsetDateTime
 import javax.sql.DataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import observatorio.ingestion.AnotherWriter
 import observatorio.ingestion.Attempt
@@ -76,6 +78,8 @@ import observatorio.knowledge.Source
 import observatorio.knowledge.Transformation
 import observatorio.knowledge.ValueKind
 import observatorio.knowledge.observation
+import observatorio.knowledge.requireReadable
+import observatorio.knowledge.requireReadableTimes
 import org.postgresql.ds.PGSimpleDataSource
 
 private const val COMMIT_COLUMNS =
@@ -110,11 +114,11 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
     }
 
     /** One transaction on one snapshot. */
-    private suspend fun <T> read(block: Connection.() -> T): T = transaction(Connection.TRANSACTION_REPEATABLE_READ, true, block)
+    private suspend fun <T> read(block: suspend Connection.() -> T): T = transaction(Connection.TRANSACTION_REPEATABLE_READ, true, block)
 
-    private suspend fun <T> write(block: Connection.() -> T): T = transaction(Connection.TRANSACTION_READ_COMMITTED, false, block)
+    private suspend fun <T> write(block: suspend Connection.() -> T): T = transaction(Connection.TRANSACTION_READ_COMMITTED, false, block)
 
-    private suspend fun <T> transaction(isolation: Int, readOnly: Boolean, block: Connection.() -> T): T =
+    private suspend fun <T> transaction(isolation: Int, readOnly: Boolean, block: suspend Connection.() -> T): T =
         withContext(Dispatchers.IO) {
             dataSource.connection.use { connection ->
                 connection.transactionIsolation = isolation
@@ -227,10 +231,12 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
     override suspend fun sources() = read { query("SELECT * FROM sources ORDER BY id COLLATE \"C\"", read = ::source) }
 
     override suspend fun datasets(publisherId: String?) = read {
+        requireReadable(publisherId)
         query("SELECT * FROM datasets WHERE ?::text IS NULL OR publisher_id = ? ORDER BY id COLLATE \"C\"", publisherId, publisherId, read = ::dataset)
     }
 
     override suspend fun indicators(search: String?, limit: Int, offset: Int) = read {
+        requireReadable(search)
         val pattern = search?.replace("\\", "\\\\")?.replace("%", "\\%")?.replace("_", "\\_")?.let { "%$it%" }
         findIndicators(
             "?::text IS NULL OR i.code ILIKE ? OR i.name ILIKE ? OR i.description ILIKE ?", pattern, pattern, pattern, pattern,
@@ -250,8 +256,10 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
 
     override suspend fun dimensions(filter: SeriesFilter) = read { findDimensions(filter) }
 
-    override suspend fun dimensionValues(dimension: String, scheme: String?, filter: SeriesFilter, search: String?, limit: Int, offset: Int) =
-        read { findDimensionValues(dimension, scheme, filter, search, limit, offset) }
+    override suspend fun dimensionValues(dimension: String, scheme: String?, filter: SeriesFilter, search: String?, limit: Int, offset: Int) = read {
+        requireReadable(dimension, scheme)
+        findDimensionValues(dimension, scheme, filter, search, limit, offset)
+    }
 
     override suspend fun sourcesById(ids: Set<String>) =
         read { query("SELECT * FROM sources WHERE id = ANY (?)", texts(ids), read = ::source) }.associateBy { it.id }
@@ -509,6 +517,12 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
         "r.series_id = ? AND r.period_start BETWEEN coalesce(?::date, '-infinity') AND coalesce(?::date, 'infinity')", seriesId, from, to,
     )[seriesId].orEmpty()
 
+    /** The logs of every period starting on one of [days], which are in either order. */
+    private fun Connection.findLogs(seriesId: String, days: List<LocalDate>): Map<ReferencePeriod, ObservationLog> = findLogs(
+        "r.series_id = ? AND r.period_start BETWEEN ? AND ? AND r.period_start = ANY (?)",
+        seriesId, days.min(), days.max(), Items("date", days.map(Date::valueOf)),
+    )[seriesId].orEmpty()
+
     /** The logs of every period starting on one of [days], each a series and a date. */
     private fun Connection.findLogs(days: List<Pair<String, LocalDate>>): Map<String, Map<ReferencePeriod, ObservationLog>> = findLogs(
         "(r.series_id, r.period_start) IN (SELECT * FROM unnest(?, ?))",
@@ -563,26 +577,43 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
         return logs.mapNotNull { it.observation(asOf, recordedBy, retrievals::getValue) }
     }
 
+    /**
+     * True unless what is known of revision `r` at the two times of [timesOf] cannot include it.
+     *
+     * Leaves the decision on the others to the shared rules. Written as scalar subqueries because PostgreSQL would
+     * answer EXISTS by reading all evidence there is.
+     */
+    private val maybeKnown = "(?::timestamptz IS NULL OR (SELECT c.recorded_at <= ? FROM commits c WHERE c.sequence = r.sequence)) " +
+        "AND (?::date IS NULL OR (SELECT true FROM evidence e JOIN retrievals t ON t.id = e.retrieval_id " +
+        "WHERE e.revision_id = r.id AND (e.claim_date <= ? OR t.retrieved_at < ?) LIMIT 1))"
+
+    /** The parameters of [maybeKnown]. */
+    private fun timesOf(asOf: LocalDate?, recordedBy: Instant?): Array<Any?> =
+        arrayOf(recordedBy, recordedBy, asOf, asOf, asOf?.plusDays(1)?.atStartOfDay(KNOWLEDGE_ZONE)?.toInstant())
+
     override suspend fun observations(query: ObservationQuery): ObservationPage = read {
         val found = mutableListOf<Observation>()
         var from = query.from
         var to = query.to
         val direction = if (query.latest) "DESC" else "ASC"
-        // Periods may turn out to be unknown at `asOf`, so keep reading until there are enough.
+        var periods = query.limit + 1
+        // Some periods may turn out to be unknown, so keep reading until there are enough.
         while (found.size <= query.limit) {
-            // The last period of this part. All others that start on the same day belong to it too.
-            val end = query(
-                "SELECT period_start FROM observations WHERE series_id = ? AND period_start BETWEEN coalesce(?::date, '-infinity') " +
-                    "AND coalesce(?::date, 'infinity') ORDER BY period_start $direction, start_at $direction LIMIT ?",
-                query.seriesId, from, to, query.limit + 1,
-            ) { it.date("period_start") }.lastOrNull() ?: break
-            if (query.latest) {
-                found.addAll(0, answer(findLogs(query.seriesId, end, to).values, query.asOf, query.recordedBy))
-                to = end.minusDays(1)
-            } else {
-                found += answer(findLogs(query.seriesId, from, end).values, query.asOf, query.recordedBy)
-                from = end.plusDays(1)
-            }
+            currentCoroutineContext().ensureActive()
+            val days = query(
+                "SELECT DISTINCT r.period_start, r.start_at FROM revisions r WHERE r.series_id = ? " +
+                    "AND r.period_start BETWEEN coalesce(?::date, '-infinity') AND coalesce(?::date, 'infinity') AND $maybeKnown " +
+                    "ORDER BY r.period_start $direction, r.start_at $direction LIMIT ?",
+                query.seriesId, from, to, *timesOf(query.asOf, query.recordedBy), periods,
+            ) { it.date("period_start") }
+            if (days.isEmpty()) break
+            // All periods that start on the last day belong to this part, even those beyond its size.
+            val part = answer(findLogs(query.seriesId, days.distinct()).values, query.asOf, query.recordedBy)
+            if (query.latest) found.addAll(0, part) else found += part
+            if (days.size < periods) break
+            if (query.latest) to = days.last().minusDays(1) else from = days.last().plusDays(1)
+            // The more were in vain, the more to try at once.
+            periods = (periods * 10L).coerceIn(1_000, 10_000).toInt()
         }
         val snapshot = query(
             "SELECT recorded_at FROM commits WHERE ?::timestamptz IS NULL OR recorded_at <= ? ORDER BY sequence DESC LIMIT 1",
@@ -599,27 +630,25 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
         asOf: LocalDate?,
         recordedBy: Instant?,
     ): Observation? = read {
+        requireReadableTimes(listOf(periodStart, asOf), listOf(startAt, recordedBy))
         val log = findLogs(seriesId, periodStart, periodStart).entries.find { it.key.startAt == startAt }?.value
         answer(listOfNotNull(log), asOf, recordedBy).singleOrNull()
     }
 
     override suspend fun latest(seriesIds: Set<String>, asOf: LocalDate?, recordedBy: Instant?): Map<String, Observation> = read {
+        requireReadableTimes(listOf(asOf), listOf(recordedBy))
         val found = mutableMapOf<String, Observation>()
         // Where to go on looking, backwards. A null date is the end of the series.
         var open: Map<String, LocalDate?> = seriesIds.associateWith { null }
         var days = 1
         while (open.isNotEmpty()) {
-            // Leaves out only days that cannot have a value the answer may see. The shared rules decide on the others.
+            currentCoroutineContext().ensureActive()
             val candidates = query(
                 "SELECT w.series_id, p.period_start FROM unnest(?, ?) w (series_id, before) CROSS JOIN LATERAL (" +
                     "SELECT DISTINCT r.period_start FROM revisions r WHERE r.series_id = w.series_id " +
-                    "AND r.period_start < coalesce(w.before, 'infinity') AND r.kind <> 'MISSING' " +
-                    "AND (?::timestamptz IS NULL OR EXISTS (SELECT 1 FROM commits c WHERE c.sequence = r.sequence AND c.recorded_at <= ?)) " +
-                    "AND (?::date IS NULL OR EXISTS (SELECT 1 FROM evidence e JOIN retrievals t ON t.id = e.retrieval_id " +
-                    "WHERE e.revision_id = r.id AND (e.claim_date <= ? OR t.retrieved_at < ?))) " +
+                    "AND r.period_start < coalesce(w.before, 'infinity') AND r.kind <> 'MISSING' AND $maybeKnown " +
                     "ORDER BY r.period_start DESC LIMIT ?) p",
-                texts(open.keys), Items("date", open.values.map { it?.let(Date::valueOf) }), recordedBy, recordedBy,
-                asOf, asOf, asOf?.plusDays(1)?.atStartOfDay(KNOWLEDGE_ZONE)?.toInstant(), days,
+                texts(open.keys), Items("date", open.values.map { it?.let(Date::valueOf) }), *timesOf(asOf, recordedBy), days,
             ) { it.text("series_id") to it.date("period_start") }
             val logs = findLogs(candidates)
             logs.forEach { (id, periods) ->
@@ -643,7 +672,12 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
         ) { it.text("series_id") to it.date("period_start") }
         // So only the others need the shared rules.
         val decided = findLogs(undecided).mapValues { (_, periods) ->
-            answer(periods.filterValues { log -> log.revisions.map { it.revision.kind == ValueKind.MISSING }.distinct().size > 1 }.values, null, null)
+            // Days may also have periods that are decided already.
+            val mixed = periods.filterValues { log ->
+                val retracted = log.retractions.mapTo(mutableSetOf()) { it.revisionId }
+                log.revisions.filter { it.id !in retracted }.distinctBy { it.revision.kind == ValueKind.MISSING }.size > 1
+            }
+            answer(mixed.values, null, null)
         }
         query(
             versions + "SELECT s.id, v.*, o.period_end, o.start_at last_start, o.end_at, c.recorded_at, " +
@@ -651,7 +685,9 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
                 "SELECT series_id, count(*) periods, count(*) FILTER (WHERE all_missing) missing, min(period_start) first_period, " +
                 "max(period_start) last_period, max(period_start) FILTER (WHERE NOT some_missing) last_value, max(latest) latest " +
                 "FROM versions GROUP BY series_id) v ON v.series_id = s.id LEFT JOIN LATERAL (" +
-                "SELECT * FROM observations o WHERE o.series_id = s.id AND o.period_start = v.last_period ORDER BY o.start_at DESC LIMIT 1) o ON true " +
+                "SELECT * FROM observations o WHERE o.series_id = s.id AND o.period_start = v.last_period AND EXISTS (" +
+                "SELECT 1 FROM revisions r WHERE (r.series_id, r.period_start, r.start_at) = (o.series_id, o.period_start, o.start_at) " +
+                "AND NOT EXISTS (SELECT 1 FROM retractions t WHERE t.revision_id = r.id)) ORDER BY o.start_at DESC LIMIT 1) o ON true " +
                 "LEFT JOIN commits c ON c.sequence = v.latest WHERE s.id = ANY (?)",
             ids, ids,
         ) {
@@ -670,11 +706,13 @@ class PostgresKnowledgeStore private constructor(private val dataSource: DataSou
     }
 
     override suspend fun findingsAbout(seriesId: String, periodStart: LocalDate?, limit: Int) = read {
+        requireReadableTimes(listOf(periodStart))
         findFindings("f.series_id = ? AND (?::date IS NULL OR f.period_start = ?) ORDER BY sequence DESC, position DESC LIMIT ?", seriesId, periodStart, periodStart, limit)
             .map { (it, commit) -> Noted(it, commit) }
     }
 
     override suspend fun quarantinedOf(seriesId: String, periodStart: LocalDate?, limit: Int) = read {
+        requireReadableTimes(listOf(periodStart))
         findQuarantine("q.series_id = ? AND (?::date IS NULL OR q.period_start = ?) ORDER BY sequence DESC, position DESC LIMIT ?", seriesId, periodStart, periodStart, limit)
             .map { (it, commit) -> Noted(it, commit) }
     }

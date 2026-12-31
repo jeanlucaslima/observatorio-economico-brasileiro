@@ -237,6 +237,17 @@ class CatalogTest {
         assertContains(runtime.errors("""{ catalog { search(text: "", offset: -1) { total } } }""").first(), "offset must not be negative")
     }
 
+    @Test
+    fun `rejects times, text and filters no store can answer, saying why`() {
+        fun message(selection: String) = runtime.errors("{ catalog { $selection } }").first()
+        assertContains(message("""series { observations(from: "+999999999-01-01") { count } }"""), "is outside 0001-01-01 to 9999-12-31")
+        assertContains(message("""series { observations(recordedBy: "+300000-12-31T00:00:00Z") { count } }"""), "is outside 0001-01-01 to 9999-12-31")
+        assertContains(message("""series { latest(asOf: "+999999999-12-31") { value } }"""), "is outside 0001-01-01 to 9999-12-31")
+        assertContains(message("search(text: \"a\\u0000\") { total }"), "NUL")
+        val many = List(11) { """{ dimension: "d", code: "$it" }""" }.joinToString()
+        assertContains(message("series(filter: { dimensions: [$many] }) { title }"), "at most 10 dimensions")
+    }
+
     private companion object {
         val day: LocalDate = LocalDate.parse("2026-01-01")
 
