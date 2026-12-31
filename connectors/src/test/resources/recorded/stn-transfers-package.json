@@ -1,0 +1,50 @@
+{
+ "success": true,
+ "result": {
+  "name": "transferencias-constitucionais-para-estados",
+  "resources": [
+   {
+    "name": "Metadados - Transferências Constitucionais Para Estados",
+    "url": "https://www.tesourotransparente.gov.br/ckan/dataset/8add38c3-cf27-4428-940e-806548cac95c/resource/6d19ef34-83f9-4744-ab06-0998123bbf5e/download/metadados---transferencias-constitucionais---estados.pdf",
+    "created": "2016-09-29T08:50:59.901461",
+    "format": "PDF"
+   },
+   {
+    "name": "Transferencia_Estados_1997-2015.csv",
+    "url": "https://www.tesourotransparente.gov.br/ckan/dataset/8add38c3-cf27-4428-940e-806548cac95c/resource/1bb3522d-28ef-4665-88b1-8bcc9d0904d4/download/transferenciaestados1997-2015.csv.csv",
+    "created": "2016-09-29T17:35:05.364658",
+    "format": "CSV"
+   },
+   {
+    "name": "Transferencia_Estados_2016-jan-jul.csv",
+    "url": "https://www.tesourotransparente.gov.br/ckan/dataset/8add38c3-cf27-4428-940e-806548cac95c/resource/bde2060d-dfbc-472e-b93e-997b5b4f246a/download/transferenciaestados1997-2015.csv.csv",
+    "created": "2016-09-09T11:35:52.615633",
+    "format": "CSV"
+   },
+   {
+    "name": "Transferencia_Estados_1997-2015.csv",
+    "url": "https://www.tesourotransparente.gov.br/ckan/dataset/8add38c3-cf27-4428-940e-806548cac95c/resource/2d0623f3-6cb5-43e0-81d9-66d277fafbf4/download/cruzeirobstnhomologacaotransferenciaestados1997-2015.csv.csv",
+    "created": "2022-07-22T04:00:02.361280",
+    "format": "CSV"
+   },
+   {
+    "name": "Transferencia_Mensal_Estados_202303",
+    "url": "https://www.tesourotransparente.gov.br/ckan/dataset/8add38c3-cf27-4428-940e-806548cac95c/resource/737b9546-ec45-41d9-9838-0a64213e9b57/download/transferenciamensalestados202303.csv",
+    "created": "2023-03-30T11:08:05.062561",
+    "format": "CSV"
+   },
+   {
+    "name": "Transferencia_Mensal_Estados_202303",
+    "url": "https://www.tesourotransparente.gov.br/ckan/dataset/8add38c3-cf27-4428-940e-806548cac95c/resource/d31ebb7e-2fde-4fc2-a9d8-302cb07a7988/download/transferenciamensalestados202303.csv",
+    "created": "2025-01-14T12:42:22.084482",
+    "format": "CSV"
+   },
+   {
+    "name": "Transferencia_Mensal_Estados_202610.csv",
+    "url": "https://www.tesourotransparente.gov.br/ckan/dataset/8add38c3-cf27-4428-940e-806548cac95c/resource/2880330f-a67e-486a-afaf-0a70d4980d80/download/transferenciamensalestados202610.csv.csv",
+    "created": "2026-10-08T11:00:04.293035",
+    "format": "CSV"
+   }
+  ]
+ }
+}
