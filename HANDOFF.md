@@ -9,7 +9,7 @@ it links to are all there is to know: nothing depends on earlier conversations.
 
 ## Session update, 2026-12-31 (research): from data to answers
 
-On the local branch named at the end, not pushed and **not installed**. The operational database, its artifacts, the nightly job and the server on 8787 were not changed.
+On the local branch `research-2026-12` (worktree under `.claude/worktrees/`), ahead of `main`, not pushed and **not installed**. The operational database, its artifacts, the nightly job and the server on 8787 were not changed.
 
 - **Research copy.** Everything below was ingested into an isolated copy: its own PostgreSQL on 127.0.0.1:55432 and artifact store, under `data/research/`, restored from the backup of 30 December and migrated to V006.
   This was also the rehearsal of the installation: the migration works on real data, and IF.data, tables 6579 and 3065 and the derived totals ingest cleanly. `source data/research/env.sh` gives the commands.
