@@ -16,6 +16,8 @@ interface Props {
   series: readonly WorkspaceSeries[]
   views: readonly SeriesView[]
   layout: readonly PaneLayout[]
+  /** True if the evidence is restricted by dates the user chose. */
+  pinned: boolean
   /** Only of the series whose facts were opened. Asking for all of them would cost too much. */
   freshness: ReadonlyMap<string, Freshness>
   histories: ReadonlyMap<string, HistoryState>
@@ -29,7 +31,7 @@ interface Props {
 }
 
 /** Legend, readout and controls of every series in the workspace. */
-export function SeriesTable({ series, views, layout, freshness, histories, inspected, ...on }: Props) {
+export function SeriesTable({ series, views, layout, pinned, freshness, histories, inspected, ...on }: Props) {
   const byId = new Map(views.map((v) => [v.entry.id, v]))
   return (
     <table className="series">
@@ -56,7 +58,7 @@ export function SeriesTable({ series, views, layout, freshness, histories, inspe
                 {view && <small>{view.history.info.dataset.publisher}, {FREQUENCY[view.history.info.frequency].toLowerCase()}, {view.transformed.unit.label}</small>}
               </td>
               <td className="value">
-                {view && <Value view={view} />}
+                {view && <Value view={view} pinned={pinned} />}
                 {freshness.has(entry.id) && !['UP_TO_DATE', 'NOT_YET_DUE'].includes(freshness.get(entry.id)!) && (
                   <small>Freshness: {FRESHNESS[freshness.get(entry.id)!].toLowerCase()}</small>
                 )}
@@ -96,11 +98,11 @@ export function SeriesTable({ series, views, layout, freshness, histories, inspe
 }
 
 /** The value under the crosshair, or the latest one while there is no crosshair. */
-function Value({ view }: { view: SeriesView }) {
+function Value({ view, pinned }: { view: SeriesView; pinned: boolean }) {
   const hover = useHover()
   const { unit, problem } = view.transformed
   if (problem) return <span className="problem">{problem}</span>
-  if (!view.history.points.length) return <span className="problem">Nothing recorded under the chosen dates</span>
+  if (!view.history.points.length) return <span className="problem">Nothing recorded{pinned && ' under the chosen dates'}</span>
   if (!hover) {
     const shown = headline(view.transformed, view.path, toDay(todayInBrazil()))
     if (!shown) return <span>No values</span>

@@ -225,7 +225,7 @@ export function App() {
           {dock === 'series' ? (
             <div className="series-scroll">
               <SeriesTable
-                series={workspace.series} views={views} layout={layout} freshness={freshness} histories={histories} inspected={inspected?.id ?? null} onChange={setEntry} onRemove={remove} onRetry={retry}
+                series={workspace.series} views={views} layout={layout} pinned={!!(evidence.asOf || evidence.recordedBy)} freshness={freshness} histories={histories} inspected={inspected?.id ?? null} onChange={setEntry} onRemove={remove} onRetry={retry}
                 onChoose={(id, choice) => { const v = views.find((x) => x.entry.id === id); if (v) setEntry(id, { transform: choose(v, choice) }) }}
                 onMove={(id, by) => change((w) => moveSeries(w, id, by))}
                 onInspect={(id) => setInspected({ id, day: null })}
