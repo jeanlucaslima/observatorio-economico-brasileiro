@@ -101,8 +101,8 @@ internal val RFB_STATE_TAXES = listOf(
     ),
 )
 
-/** The file writes each state by its two letters. */
-private val RFB_STATE_CODES = mapOf(
+/** The IBGE code of each state by its two letters, as files usually write it. */
+internal val UF_CODES = mapOf(
     "RO" to "11", "AC" to "12", "AM" to "13", "RR" to "14", "PA" to "15", "AP" to "16", "TO" to "17", "MA" to "21", "PI" to "22",
     "CE" to "23", "RN" to "24", "PB" to "25", "PE" to "26", "AL" to "27", "SE" to "28", "BA" to "29", "MG" to "31", "ES" to "32",
     "RJ" to "33", "SP" to "35", "PR" to "41", "SC" to "42", "RS" to "43", "MS" to "50", "MT" to "51", "GO" to "52", "DF" to "53",
@@ -112,7 +112,7 @@ internal fun receitaFederalStates(url: String = RFB_STATES_FILE): PortfolioPart 
     val distribution = Distribution("rfb-collection-by-state-csv", RFB_BY_STATE.id, "One CSV with a line per month and state since 2000, rewritten as months are released", url)
     val names = STATES.toMap()
     val series = RFB_STATE_TAXES.flatMap { tax ->
-        RFB_STATE_CODES.values.map { state ->
+        UF_CODES.values.map { state ->
             val name = names.getValue(state)
             tax to Series(
                 tax.seriesId(state), "${tax.key}/$state", "Federal collection by state: ${tax.title}, $name", "federal-collection-by-state-${tax.key}",
@@ -186,7 +186,7 @@ internal class RfbStateService(dataset: Dataset, private val distribution: Distr
             val cells = line.split(';')
             val year = cells.getOrNull(0)?.toIntOrNull()?.takeIf { it in 2000..2100 }
             val month = MONTH_NAMES.indexOf(cells.getOrNull(1))
-            val state = RFB_STATE_CODES[cells.getOrNull(2)]
+            val state = UF_CODES[cells.getOrNull(2)]
             if (cells.size != header.size || year == null || month < 0 || state == null) {
                 problems += problem("rfb-collection-state.line", artifact, "Not a line of a month and a state with ${header.size} fields", "line $number")
                 continue

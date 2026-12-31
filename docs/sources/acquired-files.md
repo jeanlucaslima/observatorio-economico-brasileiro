@@ -71,11 +71,20 @@ What was read on 2026-12-30. This is a reading of the texts, not legal advice.
 - **Path.** `https://www.confaz.fazenda.gov.br/boletim-arrecadacao/setor-economico` and `…/boletim-arrecadacao/cnae`
   link the workbooks. A plain client works. The names carry the extraction date: read them from the page.
   The Power BI panel and the old query form are not needed.
-- **By sector, 1997–2023:** 324 months × 27 states = 8,748 rows. Old binary `.xls`: needs a reader we do not have.
+- **Read by `Confaz.kt`**, on request: `confaz-sector-…-ufNN` and `confaz-cnae-…-ufNN`. No national figure by month is stated in either file.
+- **By sector, 1997–2023:** 324 months × 27 states = 8,748 rows. Old binary `.xls`, read by `Xls`.
+- **In the sector file every amount is one column left of its heading.** The heading `id_usuario` stayed when its column went, so
+  `va_icms_total` stands over the IPVA. Read so, 97% of the totals are the sum of their parts, and the figures are those of CONFAZ's old query pages.
+- **Totals wrong in the file, kept as stated:** the overall total of Acre in 8 months of 1997 (some 20 times too high) and of Rio Grande do Sul in March 2013 (a hundredth).
+  Acre gives its ICMS without sectors for most of 2000 to 2009.
+- **Months that hold only part of the ICMS**, with a total that agrees: Santa Catarina in December 2024 and January, July and October 2025
+  (R$ 25 to 71 million where 3.7 billion is usual), and Bahia in December 2024 (no trade, transport or communication).
+- **Months that copy another to the cent**, such as Minas Gerais in March and April 2026. The reader reports each one.
 - **By CNAE division, from 2024:** `.xlsx`. The page's edition reaches June 2026; the dados.gov.br one is newer (extracted
   3 September 2026) and says data to July 2026, with states pending, though it has rows to September.
 - **Do not join the two.** The classification changed with the agreement that defines it (Convênio ICMS 98/96, then 205/2023).
-- In the CNAE file row 1 holds column totals, not a header. A row for a month does not mean the state has reported it.
+- In the CNAE file row 1 holds sums of the rows a filter left visible, not a header. A month a state has not reported is a row of zeros. The page lists them as "pendência".
+- The page's edition has Acre's 2024 and 2025 twice. The dados.gov.br edition has the columns of the ICMS total and of the overall total empty.
   States may correct any month at any time.
 
 ## BCB IF.data

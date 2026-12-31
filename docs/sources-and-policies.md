@@ -110,7 +110,7 @@ after our last look. A modification on the day of the last look is checked once 
 | Missing values | An empty cell is no value | An empty cell is no value |
 | Checked on every answer | Title, unit, an unbroken run of months, each line's number and label, lines 1 - 2 - 4 = 5 | Title, unit, an unbroken run of months from December 2000, each line's block and label |
 
-Workbooks are read by `Xlsx`, which needs only the JDK. It gives numbers exactly as stored and reads nothing
+Workbooks are read by `Xlsx`, and those of Excel 97 to 2003 (`.xls`) by `Xls`, which need only the JDK. They give numbers exactly as stored and read nothing
 but cell values: no formulas are evaluated, and external links are ignored.
 
 The other services, each in a file of its own in `connectors`:
@@ -138,6 +138,7 @@ The other services, each in a file of its own in `connectors`:
 | `Conab.kt` | CONAB, ten workbooks | Area, yield and production of grains, soy, maize by harvest, rice, beans, wheat and cotton lint, by crop year, for Brazil, regions and states. A crop year is stored under its second year; the year running is an estimate and the next a forecast | 10 |
 | `Senatran.kt` | SENATRAN, a page per year and a workbook per month | Registered vehicles by type, for Brazil and the states. Only the months published as `.xlsx`: 2014, scattered months to 2023, and from February 2024 | 13 per year: 65. On request only |
 | `Bndes.kt` | BNDES, three CSVs of its open data | Monthly disbursements by sector, by state and by company size, in R$ million. The files state no national total and none is summed | 3 |
+| `Confaz.kt` | CONFAZ, two workbooks linked by two pages | What each state collected by month: ICMS, IPVA, ITCD, all but ICMS, and all, with the main parts of the ICMS. By economic sector 1997–2023 (`.xls`) and by CNAE section from 2024: two classifications, never one series. No national figure is stated and none is summed. A month without a report has zeros in the file and no value here | 2 for each workbook. On request only |
 | `TreasuryGeneralGovernment.kt` | Treasury, two publication pages and their workbooks | Revenue, expense and net lending of the general government and of each level on the GFSM 2014 basis, yearly (also as fractions of GDP) and quarterly (general government, states, municipalities); general government expenditure by function (COFOG) | 6 |
 | `Ipeadata.kt` | Ipea, the Ipeadata OData service | 45 national series Ipea itself computes: fixed capital formation and apparent consumption indicators, inflation by income bracket, real minimum wage, Gini and poverty, capital stock, monthly labour estimates. Each answer is checked against the series' own metadata (source, unit, multiplier, periodicity, index base) | 90, two a series. On request only |
 | `Previdencia.kt` | Ministry of Social Security, the yearbook's zips of workbooks | Monthly benefits in payment and granted, count and value, by kind and (totals) by state, 2018 to 2025 | 9. On request only |

@@ -51,7 +51,7 @@ class Portfolio(
         bcbSgs(sgsUrl), ibgeSidra(sidraUrl), treasury(), treasuryDebt(), treasuryDebtReport(), treasuryTaxBurden(), receitaFederal(), epe(), ons(), worldBank(),
         bcbRealEstate(), comexStat(readFrom = comexUrl), anp(), anpProduction(), mapaDeEmpresas(), archives(), siconfi(), siconfiCapitals(), siconfiUnion(), bcbPayments(), aneel(), mds(), seade(),
         conab(), senatran(), bndes(), treasuryGeneralGovernment(), previdencia(),
-        ipeadata(), ifData(),
+        ipeadata(), ifData(), confaz(),
         // Last, so a run that brings new inputs also calculates from them.
         segmentSums(),
     )
