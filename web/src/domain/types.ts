@@ -8,7 +8,9 @@ export type Transformation =
 
 export type ValueKind = 'OBSERVED' | 'SCHEDULED' | 'FORECAST' | 'ESTIMATED' | 'MISSING' | 'AMBIGUOUS'
 export type ReleaseStage = 'UNSPECIFIED' | 'PROVISIONAL' | 'FINAL'
-export type MissingReason = 'NOT_STATED' | 'UNAVAILABLE' | 'SUPPRESSED' | 'WITHDRAWN'
+export type MissingReason = 'NOT_STATED' | 'UNAVAILABLE' | 'SUPPRESSED' | 'WITHDRAWN' | 'INCOMPLETE_INPUTS'
+/** Whether the publisher states a series, or the Observatório calculates it. */
+export type SeriesOrigin = 'STATED' | 'DERIVED'
 
 export interface Unit {
   code: string
@@ -27,6 +29,7 @@ export interface SeriesInfo {
   id: string
   externalCode: string
   title: string
+  origin: SeriesOrigin
   frequency: Frequency
   transformation: Transformation
   unit: Unit

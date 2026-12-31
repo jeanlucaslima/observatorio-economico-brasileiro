@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Provider
 import observatorio.knowledge.CatalogReader
 import observatorio.knowledge.FreshnessReader
+import observatorio.knowledge.InstitutionReader
 import observatorio.knowledge.ObservationReader
 import viaduct.service.BasicViaductFactory
 import viaduct.service.api.ExecutionInput
@@ -15,6 +16,7 @@ import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 class KnowledgeRuntime(
     catalog: CatalogReader,
     observations: ObservationReader,
+    institutions: InstitutionReader,
     freshness: FreshnessReader = FreshnessReader.UNAVAILABLE,
 ) {
     private val viaduct: Viaduct = BasicViaductFactory.create(
@@ -23,6 +25,7 @@ class KnowledgeRuntime(
                 mapOf(
                     CatalogReader::class.java to catalog,
                     ObservationReader::class.java to observations,
+                    InstitutionReader::class.java to institutions,
                     FreshnessReader::class.java to freshness,
                 ),
             ),

@@ -115,7 +115,7 @@ private fun FreshnessReport.toGraph(ctx: ResolverExecutionContext<*>): Freshness
         .assessedAt(assessedAt)
         .build()
 
-private fun List<KnownPointer>.toGraph(ctx: ResolverExecutionContext<*>): List<ArtifactPointer> = map {
+internal fun List<KnownPointer>.toGraph(ctx: ResolverExecutionContext<*>): List<ArtifactPointer> = map {
     ArtifactPointer.Builder(ctx)
         .retrieval(ctx.ref(ctx.globalIDFor(Retrieval.Reflection, it.retrievalId)))
         .locator(it.locator)

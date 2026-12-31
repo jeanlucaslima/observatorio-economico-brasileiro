@@ -3,7 +3,7 @@ import type { MissingReason, Point, SeriesInfo } from '../src/domain/types'
 
 export function info(change: Partial<SeriesInfo> = {}): SeriesInfo {
   return {
-    id: 'U2VyaWVzOng=', externalCode: 'x', title: 'X', frequency: 'MONTHLY', transformation: 'NONE',
+    id: 'U2VyaWVzOng=', externalCode: 'x', title: 'X', origin: 'STATED', frequency: 'MONTHLY', transformation: 'NONE',
     unit: { code: 'brl-million', name: 'Millions of reais', symbol: 'R$ mi' }, dimensions: [],
     indicator: { id: 'i', code: 'i', name: 'I', producer: null },
     dataset: { id: 'd', code: 'd', title: 'D', publisher: null },

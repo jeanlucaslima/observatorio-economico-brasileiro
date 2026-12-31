@@ -193,7 +193,7 @@ class CatalogTest {
     fun `freshness is assessed only when asked for`() {
         val asked = mutableListOf<Set<String>>()
         val store = InMemoryKnowledgeStore(data)
-        val runtime = KnowledgeRuntime(store, store, FreshnessReader { ids -> asked += ids; FreshnessReader.UNAVAILABLE.freshness(ids) })
+        val runtime = KnowledgeRuntime(store, store, store, FreshnessReader { ids -> asked += ids; FreshnessReader.UNAVAILABLE.freshness(ids) })
         runtime.data("{ catalog { series { coverage { periodCount } } } }")
         assertEquals(emptyList(), asked)
         runtime.data("{ catalog { series { coverage { freshness { status } } } } }")

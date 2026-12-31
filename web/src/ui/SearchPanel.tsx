@@ -8,7 +8,7 @@ import { useQuery } from '../app/useQuery'
 import { periodLabel, toDay } from '../domain/calendar'
 import { groupDigits, shorten } from '../domain/decimal'
 import type { Frequency, SeriesInfo } from '../domain/types'
-import { FREQUENCY, markText, TRANSFORMATION } from '../domain/wording'
+import { DERIVED, FREQUENCY, markText, TRANSFORMATION } from '../domain/wording'
 
 interface Props {
   added: ReadonlySet<string>
@@ -142,7 +142,7 @@ function Results({ text, filter, evidence, added, full, onAdd, onRemove }: Props
                 <strong>{r.info.title}</strong>
                 <span className="indicator" lang={/[ãõçáéíóúâêô]/i.test(r.info.indicator.name) ? 'pt-BR' : undefined}>{r.info.indicator.name}</span>
                 <span className="meta">
-                  <span>{r.info.dataset.publisher}</span>
+                  {r.info.origin === 'DERIVED' ? <span className="tag">{DERIVED}</span> : <span>{r.info.dataset.publisher}</span>}
                   <span>{FREQUENCY[r.info.frequency]}</span>
                   <span>{r.info.unit.name}</span>
                   {r.info.transformation !== 'NONE' && <span>{TRANSFORMATION[r.info.transformation]}</span>}

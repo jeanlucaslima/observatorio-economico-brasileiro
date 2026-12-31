@@ -36,7 +36,7 @@ export function DataTable({ views, range, evidence, onInspect }: Props) {
 
   const download = () => {
     const csv = toCsv(shown.map((v) => ({
-      internalId: internalId(v.entry.id), title: v.history.info.title, unit: originalUnit(v.history.info).label,
+      internalId: internalId(v.entry.id), title: v.history.info.title, origin: v.history.info.origin, unit: originalUnit(v.history.info).label,
       shownAs: choiceLabel(choiceOf(v.entry.transform), v.history.info), shownUnit: v.transformed.unit.label,
       calculation: v.transformed.calculation, recorded: v.history.points, shown: v.transformed.points,
       asOf: evidence.asOf, recordedBy: v.history.recordedBy,

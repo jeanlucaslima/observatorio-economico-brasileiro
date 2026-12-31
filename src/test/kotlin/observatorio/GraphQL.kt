@@ -4,7 +4,7 @@ import kotlinx.coroutines.runBlocking
 import observatorio.memory.InMemoryKnowledgeStore
 import observatorio.memory.KnowledgeData
 
-fun runtimeFor(data: KnowledgeData): KnowledgeRuntime = InMemoryKnowledgeStore(data).let { KnowledgeRuntime(it, it) }
+fun runtimeFor(data: KnowledgeData): KnowledgeRuntime = InMemoryKnowledgeStore(data).let { KnowledgeRuntime(it, it, it) }
 
 /** Runs a query that must succeed and returns its data. */
 fun KnowledgeRuntime.data(query: String, variables: Map<String, Any?> = emptyMap()): Any? = runBlocking {

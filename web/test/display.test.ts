@@ -107,7 +107,7 @@ describe('table', () => {
     const recorded = [{ ...monthly('2026-01-01', [1.5])[0]!, text: '1.500' }, missing('2026-02-01', '2026-02-28', 'SUPPRESSED')]
     const { points: shown, unit, calculation } = applyTransform(info(), recorded, { kind: 'rebase', reference: toDay('2026-01-01') })
     const csv = toCsv([{
-      internalId: 'x', title: 'A, "b"', unit: 'Reais', shownAs: 'Rebase', shownUnit: unit.label, recorded, shown, calculation,
+      internalId: 'x', title: 'A, "b"', origin: 'DERIVED', unit: 'Reais', shownAs: 'Rebase', shownUnit: unit.label, recorded, shown, calculation,
       asOf: '2026-12-31', recordedBy: '2026-12-30T10:00:00Z',
     }])
     // Without the mark Excel reads UTF-8 as something else and breaks every accent.
@@ -120,7 +120,7 @@ describe('table', () => {
       known_from_usually_our_retrieval_date: '2026-12-30', shown_as: 'Rebase',
       calculation: 'value ÷ value in the reference period × 100', calculation_reference: 'Jan 2026',
       shown_value: '100', shown_unit: '"Index, period of 1 Jan 2026 = 100"', shown_kind: 'OBSERVED', shown_stage: 'UNSPECIFIED',
-      as_of: '2026-12-31', recorded_by: '2026-12-30T10:00:00Z',
+      as_of: '2026-12-31', recorded_by: '2026-12-30T10:00:00Z', recorded_value_origin: 'DERIVED',
     })
     expect(second!.slice(5, 10)).toEqual(['', 'Reais', 'MISSING', 'UNSPECIFIED', 'SUPPRESSED'])
   })

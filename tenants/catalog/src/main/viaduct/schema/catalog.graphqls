@@ -53,6 +53,12 @@ type Catalog @namespaceType {
     offset: Int! = 0
   ): DimensionValuePage @resolver
 
+  """
+  Institutions with every word of `search` in a name some register gave them, or in their code. By ID. Give
+  `kind` to leave the others out.
+  """
+  institutionPage(search: String, kind: InstitutionKind, limit: Int! = 50, offset: Int! = 0): InstitutionPage @resolver
+
   "When this system first and last recorded anything."
   recordingSpan: RecordingSpan @resolver
 }
@@ -69,6 +75,13 @@ type IndicatorPage {
   total: Int!
   offset: Int!
   indicators: [Indicator!]!
+}
+
+"One page of institutions. `total` counts every match, on all pages."
+type InstitutionPage {
+  total: Int!
+  offset: Int!
+  institutions: [Institution!]!
 }
 
 "One dimension, with one code list. A dimension used with several code lists appears once for each."
@@ -161,6 +174,51 @@ type Methodology implements Node @resolver(isBatching: true) {
   effectiveTo: Date
 }
 
+"""
+Who a figure is about, where that is an institution. An identity never changes. What registers say about it is
+said for a period: see `statements`.
+"""
+type Institution implements Node @resolver(isBatching: true) {
+  id: ID!
+  kind: InstitutionKind
+  "The code list, as in the `institution` dimension of a series."
+  scheme: String
+  code: String
+  "In the latest period that some register lists it. Null for a legal entity, which we read no register of."
+  name: String
+  "The company behind an operating institution."
+  legalEntity: Institution
+  "What registers said, corrections included. Latest period first, at most `limit` (1 to 500)."
+  statements(limit: Int! = 50): [InstitutionStatement!] @resolver
+  "Whose figures this group's include, in the period that starts on `periodStart`."
+  members(periodStart: Date!, limit: Int! = 100): [Institution!] @resolver
+}
+
+enum InstitutionKind {
+  "A company, by the first eight digits of its CNPJ."
+  LEGAL_ENTITY
+  "What the supervisor authorises and names. One legal entity runs it."
+  OPERATING_INSTITUTION
+  "Several institutions reported as one. Never add its figures to those of its members."
+  REPORTING_GROUP
+}
+
+"What one register said about an institution for one period."
+type InstitutionStatement {
+  "Also the consolidation scope of the figures that go with it."
+  register: String
+  period: ReferencePeriod
+  "False if an earlier edition listed it for this period and this one does not."
+  listed: Boolean!
+  name: String
+  "The size and risk class, S1 to S5."
+  segment: String
+  "The groups whose figures include its own."
+  groups: [Institution!]!
+  evidence: ArtifactPointer
+  recordedIn: Commit
+}
+
 "One indicator, from one dataset, with fixed unit, frequency, transformation and dimensions."
 type Series implements Node @resolver(isBatching: true) {
   id: ID!
@@ -178,6 +236,8 @@ type Series implements Node @resolver(isBatching: true) {
   month. Such a value is rightly published before its period ends.
   """
   measuredThrough: String
+  "Whether the publisher states these values, or we calculate them from other series."
+  origin: SeriesOrigin
 
   """
   Values for periods starting within `from` to `to`, both inclusive.
@@ -238,6 +298,12 @@ type Series implements Node @resolver(isBatching: true) {
   commit may have accepted the same period: see `observation`.
   """
   quarantined(periodStart: Date, limit: Int! = 50): [QuarantinedRecord!] @resolver
+}
+
+enum SeriesOrigin {
+  STATED
+  "Calculated by us. Each revision says from what, in `derivation`, and how, in `methodology`."
+  DERIVED
 }
 
 "What we hold for one series, from everything recorded so far. A MISSING period is one we hold."
@@ -423,10 +489,33 @@ type Revision {
   knownFrom: Date
   knownFromBasis: KnownFromBasis
   methodology: Methodology
+  "What we calculated this from. Set exactly for series whose `origin` is DERIVED."
+  derivation: Derivation
   "When and by which code this revision was recorded. That can be long after it became public."
   recordedIn: Commit
   "Always includes evidence for the value. May cite artifacts we retrieved after `asOf`."
   evidence: [Evidence!]
+}
+
+"""
+The inputs of a calculated revision. `expected` is how many the method asks for: each is in `inputs`, `missing`
+or `notApplicable`. With anything missing there is no value.
+"""
+type Derivation {
+  expected: Int!
+  "How many had a figure."
+  used: Int!
+  inputs: [DerivationInput!]!
+  "Institutions that should have a figure and do not."
+  missing: [Institution!]!
+  "Institutions the method allows to be left out. If there are any, the value covers only the others."
+  notApplicable: [Institution!]!
+}
+
+"The very revision that was used. Later ones of the same series do not change this calculation."
+type DerivationInput {
+  revisionId: String!
+  series: Series
 }
 
 enum RevisionOrigin {
@@ -439,6 +528,10 @@ enum RevisionOrigin {
   SOURCE_CHANGE
   "Another parser version read the very same bytes. Our reading changed, not the source."
   REINTERPRETATION
+  "We calculated it again by the same method, from other revisions of the inputs or from other inputs."
+  INPUT_CHANGE
+  "We calculated it by another method, or another version of it."
+  METHOD_CHANGE
   """
   The artifacts do not settle it: both bytes and parser version differ, neither does, or the values come
   from different distributions.
@@ -472,6 +565,8 @@ type Commit {
 enum EvidenceClaim {
   "The distribution served this value, or no value, as its present answer when it was retrieved."
   OBSERVATION_VALUE
+  "We calculated this value. The artifact is our own snapshot of the inputs, from which it can be repeated."
+  DERIVED_VALUE
   "The artifact states this value as that of a past edition. Not that it was still served."
   PAST_EDITION_VALUE
   "The source published something for this period on `date`. Not which version it was."
@@ -540,7 +635,7 @@ enum CurrentBasis {
   AMBIGUOUS
 }
 
-"Why the source gives no value."
+"Why there is no value."
 enum MissingReason {
   NOT_STATED
   "The source says no value exists."
@@ -549,6 +644,8 @@ enum MissingReason {
   SUPPRESSED
   "A value was published and then removed."
   WITHDRAWN
+  "We would have calculated it, but inputs are missing. See `derivation`."
+  INCOMPLETE_INPUTS
 }
 
 enum KnownFromBasis {

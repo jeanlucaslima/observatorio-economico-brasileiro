@@ -29,7 +29,7 @@ internal fun listLimit(limit: Int): Int {
     return limit
 }
 
-private fun listOffset(offset: Int): Int {
+internal fun listOffset(offset: Int): Int {
     require(offset >= 0) { "offset must not be negative" }
     return offset
 }

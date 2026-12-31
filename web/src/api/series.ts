@@ -1,7 +1,7 @@
 import { toDay } from '../domain/calendar'
 import { toNumber } from '../domain/decimal'
 import type {
-  Dimension, Frequency, MissingReason, Point, ReleaseStage, SeriesInfo, Transformation, Unit, ValueKind,
+  Dimension, Frequency, MissingReason, Point, ReleaseStage, SeriesInfo, SeriesOrigin, Transformation, Unit, ValueKind,
 } from '../domain/types'
 import { ApiError, request } from './client'
 
@@ -13,7 +13,7 @@ export interface Evidence {
 const PAGE = 10_000
 
 export const SERIES_FIELDS = `
-  id externalCode title frequency transformation
+  id externalCode title origin frequency transformation
   unit { code name symbol }
   dimensions { dimension scheme code label }
   indicator { id code name producer { name } }
@@ -23,6 +23,7 @@ export interface RawSeries {
   id: string
   externalCode: string | null
   title: string | null
+  origin: SeriesOrigin | null
   frequency: Frequency
   transformation: Transformation
   unit: Unit
@@ -36,6 +37,7 @@ export function readSeries(raw: RawSeries): SeriesInfo {
     id: raw.id,
     externalCode: raw.externalCode ?? '',
     title: raw.title ?? raw.externalCode ?? raw.id,
+    origin: raw.origin ?? 'STATED',
     frequency: raw.frequency,
     transformation: raw.transformation,
     unit: raw.unit,

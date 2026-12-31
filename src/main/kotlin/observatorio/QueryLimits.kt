@@ -56,17 +56,19 @@ object QueryLimits {
     private val READS = setOf(
         "node", "sources", "datasets", "indicators", "series", "search", "indicatorPage", "dimensions", "dimensionValues",
         "recordingSpan", "observation", "observations", "observationDetails", "latest", "coverage", "findings", "quarantined",
-        "exPostRealInterestRate",
+        "exPostRealInterestRate", "institutionPage", "statements", "members",
     )
     private val LISTS = mapOf(
         "series" to 50, "indicators" to 50, "search" to 25, "indicatorPage" to 50, "dimensionValues" to 100,
         "findings" to 50, "quarantined" to 50, "datasets" to 100, "sources" to 20, "dimensions" to 20,
-        "revisions" to 5, "candidates" to 5, "evidence" to 5, "methodologies" to 3, "inputs" to 3,
+        "revisions" to 5, "candidates" to 5, "evidence" to 5, "methodologies" to 3,
+        // A real rate has three inputs, and a total of a segment some sixty.
+        "inputs" to 20, "missing" to 5, "notApplicable" to 5, "institutionPage" to 50, "statements" to 50, "members" to 100, "groups" to 2,
     )
 
     /** Fields whose answer holds the list that their `limit` already counted. */
-    private val PAGES = setOf("search", "indicatorPage", "dimensionValues")
-    private val PAGED = setOf("series", "indicators", "values")
+    private val PAGES = setOf("search", "indicatorPage", "dimensionValues", "institutionPage")
+    private val PAGED = setOf("series", "indicators", "values", "institutions")
     private const val NESTED_SERIES = 10L
     private val COLUMNS = setOf(
         "periodStarts", "periodEnds", "startTimes", "values", "kinds", "missingReasons", "stages", "knownFrom", "revisionCounts",

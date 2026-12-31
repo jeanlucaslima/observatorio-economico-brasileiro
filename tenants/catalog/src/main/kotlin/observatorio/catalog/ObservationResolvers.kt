@@ -19,8 +19,11 @@ import viaduct.api.FieldValue
 import viaduct.api.context.ResolverExecutionContext
 import viaduct.api.grts.Commit
 import viaduct.api.grts.CurrentBasis
+import viaduct.api.grts.Derivation
+import viaduct.api.grts.DerivationInput
 import viaduct.api.grts.Evidence
 import viaduct.api.grts.EvidenceClaim
+import viaduct.api.grts.Institution
 import viaduct.api.grts.KnownFromBasis
 import viaduct.api.grts.Methodology
 import viaduct.api.grts.MissingReason
@@ -31,6 +34,7 @@ import viaduct.api.grts.ReleaseStage
 import viaduct.api.grts.Retrieval
 import viaduct.api.grts.Revision
 import viaduct.api.grts.RevisionOrigin
+import viaduct.api.grts.Series
 import viaduct.api.grts.ValueKind
 import viaduct.api.resolver.Resolver
 
@@ -179,6 +183,22 @@ private fun KnownRevision.toGraph(ctx: ResolverExecutionContext<*>, origin: Know
         .knownFrom(availability.knownFrom)
         .knownFromBasis(KnownFromBasis.valueOf(availability.basis.name))
         .methodology(recorded.methodologyId?.let { ctx.ref(ctx.globalIDFor(Methodology.Reflection, it)) })
+        .derivation(
+            recorded.derivation?.let {
+                fun institutions(ids: List<String>) = ids.map { id -> ctx.ref(ctx.globalIDFor(Institution.Reflection, id)) }
+                Derivation.Builder(ctx)
+                    .expected(it.expected)
+                    .used(it.inputs.size)
+                    .inputs(
+                        it.inputs.map { input ->
+                            DerivationInput.Builder(ctx).revisionId(input.revisionId).series(ctx.ref(ctx.globalIDFor(Series.Reflection, input.seriesId))).build()
+                        },
+                    )
+                    .missing(institutions(it.missing))
+                    .notApplicable(institutions(it.notApplicable))
+                    .build()
+            },
+        )
         .recordedIn(recordedIn?.toGraph(ctx))
         .evidence(
             evidence.map { entry ->

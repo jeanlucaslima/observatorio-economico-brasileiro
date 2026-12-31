@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { loadObservation, loadSeriesDetails, type Commit, type EvidenceItem, type Finding, type Pointer, type Quarantined, type Revision } from '../api/inspect'
+import { loadObservation, loadSeriesDetails, type Commit, type Derivation, type EvidenceItem, type Finding, type Pointer, type Quarantined, type Revision } from '../api/inspect'
 import type { Evidence } from '../api/series'
 import { useQuery } from '../app/useQuery'
 import type { SeriesView } from '../app/view'
@@ -13,12 +13,13 @@ import { noValueText, readAt, valueText } from '../domain/readout'
 import type { SeriesInfo } from '../domain/types'
 import { originalUnit } from '../domain/units'
 import { internalId } from '../domain/workspace'
-import { BASIS, FREQUENCY, FRESHNESS, GAP, KIND, KIND_MEANING, knownFromText, ORIGIN, STAGE, TRANSFORMATION } from '../domain/wording'
+import { BASIS, DERIVED, FREQUENCY, FRESHNESS, GAP, KIND, KIND_MEANING, knownFromText, ORIGIN, STAGE, TRANSFORMATION } from '../domain/wording'
 import { Swatch } from './ChartArea'
 import { dimensionName } from './SearchPanel'
 
 const CLAIMS: Record<string, string> = {
   OBSERVATION_VALUE: 'The source served this value when we retrieved it',
+  DERIVED_VALUE: 'We calculated this. The file is our own snapshot of the inputs, from which it can be repeated',
   PAST_EDITION_VALUE: 'The file states this as the value of a past edition',
   PUBLICATION_TIMING: 'The source published something for this period on that date',
   VERSION_AVAILABILITY: 'This exact version was public on that date',
@@ -101,7 +102,7 @@ function ValueFacts({ view, day, evidence, onSelect }: { view: SeriesView; day: 
         ['Kind', <>{KIND[point.kind]}. {KIND_MEANING[point.kind]}</>],
         ['Release stage', { UNSPECIFIED: 'Not stated by the source', PROVISIONAL: 'Provisional: the source expects to revise it', FINAL: 'Final: the source does not expect to revise it' }[point.stage]],
         ['Unit', originalUnit(info).label],
-        ['Publisher', info.dataset.publisher ?? 'Unknown'],
+        info.origin === 'DERIVED' ? ['Origin', `${DERIVED}. No publisher states it`] : ['Publisher', info.dataset.publisher ?? 'Unknown'],
         ['Dataset', info.dataset.title],
       ]} />
       <Provenance key={toIso(point.start)} info={info} start={toIso(point.start)} evidence={evidence} />
@@ -148,15 +149,32 @@ function RevisionFacts({ revision: r, before, symbol, current, candidate }: { re
         ['Availability', knownFromText(r.knownFrom, r.knownFromBasis)],
         r.publishedOn && ['Source published', `Something for this period on ${r.publishedOn}, possibly an earlier version`],
         r.sourceModifiedOn && ['Source modified', r.sourceModifiedOn],
-        r.methodology && ['Methodology', r.methodology.title],
+        r.methodology && ['Methodology', <>{r.methodology.title}{r.methodology.summary && <>. {r.methodology.summary}</>}</>],
         ['Recorded by us', <CommitText commit={r.recordedIn} />],
         ['Version ID', <code>{r.revisionId}</code>],
       ]} />
+      {r.derivation && <DerivationFacts derivation={r.derivation} />}
       <details open={current}>
         <summary>{r.evidence.length === 1 ? '1 piece of evidence' : `${r.evidence.length} pieces of evidence`}</summary>
         {r.evidence.map((e, i) => <EvidenceFacts key={i} evidence={e} />)}
       </details>
     </section>
+  )
+}
+
+/** How complete the inputs were, said before anything else, since a sum that lacks a part looks like any other. */
+function DerivationFacts({ derivation: d }: { derivation: Derivation }) {
+  const names = (list: Derivation['missing']) => list.map((i) => i.name ?? i.code ?? 'Unknown').join('; ')
+  return (
+    <div className="derived">
+      <p><b>{DERIVED}</b> from {d.used.toLocaleString('en-US')} of {count(d.expected, 'input')}.</p>
+      {d.missing.length > 0 && <p><b>No total, because {d.missing.length === 1 ? '1 input is' : `${d.missing.length} inputs are`} missing:</b> <span lang="pt-BR">{names(d.missing)}</span>.</p>}
+      {d.notApplicable.length > 0 && <p><b>Partial: the method leaves out</b> <span lang="pt-BR">{names(d.notApplicable)}</span>.</p>}
+      <details>
+        <summary>{count(d.inputs.length, 'input version')} used</summary>
+        <ul>{d.inputs.map((i) => <li key={i.revisionId}><span lang="pt-BR">{i.series?.title ?? 'Unknown series'}</span> <code>{i.revisionId}</code></li>)}</ul>
+      </details>
+    </div>
   )
 }
 
@@ -216,6 +234,7 @@ function SeriesFacts({ view, evidence, onFreshness }: { view: SeriesView; eviden
       <h2>{info.title}</h2>
       {details?.indicator.description && <p lang={/[ãõçáéíóúâêô]/i.test(details.indicator.description) ? 'pt-BR' : undefined}>{details.indicator.description}</p>}
       <Facts rows={[
+        info.origin === 'DERIVED' && ['Origin', `${DERIVED}. No publisher states it`],
         ['Indicator', info.indicator.name],
         ['Producer', info.indicator.producer ?? 'Unknown'],
         ['Publisher', info.dataset.publisher ?? 'Unknown'],

@@ -49,7 +49,7 @@ class HttpServiceTest {
     }
 
     private fun serve(observations: ObservationReader = store, limits: HttpLimits = HttpLimits()): HttpService {
-        val runtime = KnowledgeRuntime(store, observations)
+        val runtime = KnowledgeRuntime(store, observations, store)
         return serving({ query, variables, name -> runtime.execute(query, variables, name) }, limits)
     }
 
@@ -314,7 +314,7 @@ class HttpServiceTest {
         assertContains(response.message, "larger than")
         assertTrue(response.bytes.size < 1_000)
         // The slot and the room for unsent answers are given back.
-        val one = serve(limits = HttpLimits(running = 1, queued = 0, maxAnswerBytes = 100_000, maxUnsentBytes = 100_000))
+        val one = serve(limits = HttpLimits(running = 1, queued = 0, maxAnswerBytes = 200_000, maxUnsentBytes = 200_000))
         repeat(4) { assertNotNull(one.send("POST", "/graphql", query).json.at("data")) }
     }
 

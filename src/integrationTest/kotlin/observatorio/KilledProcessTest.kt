@@ -162,14 +162,14 @@ class KilledProcessTest {
     @Test
     fun `the graph answers from PostgreSQL, down to the artifact`() = runBlocking {
         observatory.ingest(series = CANON, from = FROM, to = TO)
-        val response = KnowledgeRuntime(store, store).execute(
+        val response = KnowledgeRuntime(store, store, store).execute(
             "{ economy { policyRate { effective { observation(periodStart: \"2026-11-30\") { value revision { evidence { claim retrieval { httpStatus retained contentSha256 } } } } } } } }",
         )
         assertEquals(null, response["errors"])
         val table = "{ economy { policyRate { effective { observations%s { recordedBy values } } } } }"
-        val now = KnowledgeRuntime(store, store).execute(table.format(""))
+        val now = KnowledgeRuntime(store, store, store).execute(table.format(""))
         val recordedBy = Regex("recordedBy=([^,}]+)").find(now.toString())!!.groupValues[1]
-        assertEquals(now, KnowledgeRuntime(store, store).execute(table.format("(recordedBy: \"$recordedBy\")")), "an answer can be repeated")
+        assertEquals(now, KnowledgeRuntime(store, store, store).execute(table.format("(recordedBy: \"$recordedBy\")")), "an answer can be repeated")
         assertTrue("0.050788" in response.toString() && "httpStatus=200" in response.toString(), response.toString())
     }
 }

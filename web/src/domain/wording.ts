@@ -23,7 +23,7 @@ export const KIND_MEANING: Record<ValueKind, string> = {
   SCHEDULED: 'Already decided and announced for a future period.',
   FORECAST: 'A prediction.',
   ESTIMATED: 'Inferred by the source instead of measured.',
-  MISSING: 'The source reports the period without a value, or has withdrawn it.',
+  MISSING: 'The source reports the period without a value, or has withdrawn it, or we could not calculate one.',
   AMBIGUOUS: 'Several differing versions may have been current. The evidence does not settle which.',
 }
 
@@ -32,10 +32,13 @@ export const GAP: Record<GapReason, string> = {
   UNAVAILABLE: 'Unavailable: the source says no value exists',
   SUPPRESSED: 'Suppressed: a value exists but is withheld',
   WITHDRAWN: 'Withdrawn: a value was published and then removed',
+  INCOMPLETE_INPUTS: 'Not calculated by us: some of the inputs are missing',
   AMBIGUOUS: 'Ambiguous: several versions may have been current',
   NOT_CALCULATED: 'Not calculated: no base to compare with',
   ABSENT: 'Absent: we hold no record for these periods',
 }
+
+export const DERIVED = 'Calculated by the Observatório'
 
 export const STAGE: Record<ReleaseStage, string> = { UNSPECIFIED: 'Not stated', PROVISIONAL: 'Provisional', FINAL: 'Final' }
 
@@ -59,6 +62,8 @@ export const ORIGIN = {
   FIRST_RECORD: 'First record of this period.',
   SOURCE_CHANGE: 'The source served something different, read by the same version of our code. The publisher changed the figure, as a revision or a correction.',
   REINTERPRETATION: "The same file was read again by a newer version of our code: our reading changed, not the publisher's figure.",
+  INPUT_CHANGE: 'We calculated it again by the same method, because an input was revised or the set of inputs changed.',
+  METHOD_CHANGE: 'We calculated it by another method, or another version of it.',
   UNDETERMINED: 'Both the source data and our code differ, or the evidence is not enough to tell what changed.',
 } as const
 

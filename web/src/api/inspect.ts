@@ -104,6 +104,20 @@ export interface EvidenceItem extends Pointer {
   supersededRevisionId: string | null
 }
 
+interface NamedInstitution {
+  code: string | null
+  name: string | null
+}
+
+/** What a calculated revision was made from. `used` inputs, `missing` and `notApplicable` add up to `expected`. */
+export interface Derivation {
+  expected: number
+  used: number
+  missing: NamedInstitution[]
+  notApplicable: NamedInstitution[]
+  inputs: { revisionId: string; series: { id: string; title: string | null } | null }[]
+}
+
 export interface Revision {
   revisionId: string
   number: number
@@ -116,7 +130,8 @@ export interface Revision {
   sourceModifiedOn: string | null
   knownFrom: string
   knownFromBasis: string | null
-  methodology: { title: string } | null
+  methodology: { title: string; summary: string | null } | null
+  derivation: Derivation | null
   recordedIn: Commit
   evidence: EvidenceItem[]
 }
@@ -145,7 +160,8 @@ export async function loadObservation(
           value kind stage currentBasis revision { revisionId } candidates { revisionId }
           revisions {
             revisionId number origin value kind missingReason stage publishedOn sourceModifiedOn knownFrom knownFromBasis
-            methodology { title } ${COMMIT}
+            methodology { title summary } ${COMMIT}
+            derivation { expected used missing { code name } notApplicable { code name } inputs { revisionId series { id title } } }
             evidence { claim date supersededRevisionId locator ${RETRIEVAL} }
           }
         }

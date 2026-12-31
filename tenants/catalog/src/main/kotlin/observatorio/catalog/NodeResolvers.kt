@@ -11,13 +11,14 @@ import viaduct.api.grts.Methodology
 import viaduct.api.grts.Retrieval
 import viaduct.api.grts.Series
 import viaduct.api.grts.SeriesDimension
+import viaduct.api.grts.SeriesOrigin
 import viaduct.api.grts.Source
 import viaduct.api.grts.Transformation
 import viaduct.api.grts.Unit
 import viaduct.api.resolver.Resolver
 
 /** Loads every requested ID in one call and reports each unknown ID as an error on its own node. */
-private suspend fun <C, T, R> loadNodes(
+internal suspend fun <C, T, R> loadNodes(
     contexts: List<C>,
     id: (C) -> String,
     load: suspend (Set<String>) -> Map<String, T>,
@@ -121,6 +122,7 @@ class SeriesNodeResolver(private val catalog: CatalogReader) : NodeResolvers.Ser
                 .indicator(ctx.ref(ctx.globalIDFor(Indicator.Reflection, series.indicatorId)))
                 .dataset(ctx.ref(ctx.globalIDFor(Dataset.Reflection, series.datasetId)))
                 .measuredThrough(series.measuredThrough?.toString())
+                .origin(SeriesOrigin.valueOf(series.origin.name))
                 .build()
         }
 }
