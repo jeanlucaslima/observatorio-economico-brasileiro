@@ -22,7 +22,7 @@ class BcbSgsTest {
     @Test
     fun `each code is listed once, and shared indicators tell their series apart`() {
         assertEquals(SGS_SERIES.size, entries.size)
-        assertEquals(715, SGS_SERIES.size)
+        assertEquals(731, SGS_SERIES.size)
         val identities = SGS_SERIES.map { entry -> Triple(entry.indicator.id, entry.frequency, (entry.geography + entry.dimensions).map { it.code }.toSet()) }
         assertEquals(identities.size, identities.toSet().size)
         assertEquals(SGS_SERIES.map { it.indicator }.distinct().size, SGS_SERIES.map { it.indicator.id }.distinct().size)
@@ -82,6 +82,9 @@ class BcbSgsTest {
         assertEquals(listOf("BR", "metal", "usd"), dimensions(29040))
         assertEquals(listOf("BR", "state-owned-companies"), dimensions(4509))
         assertEquals(listOf("BR", "all", "seasonally-adjusted"), dimensions(28784))
+        assertEquals(listOf("BR", "health-social", "unadjusted"), dimensions(28782))
+        assertEquals("brl-million-latest-month-prices", unit(29025))
+        assertEquals(listOf("BR", "constant-ipca", "seasonally-adjusted"), dimensions(29027))
         assertEquals("brl-per-eur", unit(21619))
         assertEquals("months", unit(20924))
         assertEquals(listOf("BR", "legal-entities", "micro-small-medium"), dimensions(27701))

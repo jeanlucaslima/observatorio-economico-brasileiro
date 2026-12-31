@@ -184,8 +184,9 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(23, union.size)
         assertEquals(accounts + reports + capitals + union, portfolio.onRequest.filter { it.startsWith("stn-siconfi-") }.toSet())
         // Credit by state and by modality, and all but the headlines of the fourth round of SGS series, are asked for by name too, as is
-        // all of the fifth to seventh: the public sector by level of government, the detail of the balance of payments and that of new lending.
-        assertEquals(81 + 47 + 131 + 103 + 73 + 63, (portfolio.onRequest - accounts - reports).count { it.startsWith("bcb-sgs-") })
+        // all of the fifth to seventh: the public sector by level of government, the detail of the balance of payments and that of new lending,
+        // with formal jobs by section of the economy and household disposable income.
+        assertEquals(81 + 47 + 131 + 103 + 73 + 63 + 13 + 3, (portfolio.onRequest - accounts - reports).count { it.startsWith("bcb-sgs-") })
         // And the ONS's inflow energy and marginal cost: 50 yearly files in a full run.
         assertEquals(32, portfolio.onRequest.count { it.startsWith("ons-") })
         // The ANP's available gas waits for its meaning to be known.
@@ -202,13 +203,13 @@ class SiconfiDcaServiceTest : SourceServiceContract() {
         assertEquals(144 + 81 + 4 + 232 + 189 + 3192 + 560 + 196 + 448 + 27 + 2, sidra)
         // And the MDIC's trade with each partner: a workbook for each flow and partner.
         assertEquals(32, portfolio.onRequest.count { it.startsWith("mdic-comex-") })
-        // And Ipea's own series from Ipeadata: metadata and values of each.
-        assertEquals(45, portfolio.onRequest.count { it.startsWith("ipea-") })
+        // And Ipeadata's series, Ipea's own and the six of the Novo CAGED: metadata and values of each.
+        assertEquals(51, portfolio.onRequest.count { it.startsWith("ipea-") })
         // And the Banco Central's intrabank operations (10) and Pix fraud statistics (21).
         assertEquals(31, portfolio.onRequest.count { it.startsWith("bcb-p") })
         // And IF.data's figures of 87 institutions, eight of each.
         assertEquals(87 * 8, portfolio.onRequest.count { it.startsWith("bcb-ifdata-") })
-        assertEquals(567 + 270 + capitals.size + union.size + 81 + 47 + 131 + 103 + 73 + 63 + 32 + 22 + 252 + 156 + sidra + 32 + 45 + 31 + 87 * 8, portfolio.onRequest.size)
+        assertEquals(567 + 270 + capitals.size + union.size + 81 + 47 + 131 + 103 + 73 + 63 + 13 + 3 + 32 + 22 + 252 + 156 + sidra + 32 + 51 + 31 + 87 * 8, portfolio.onRequest.size)
         // As the run plans it: needs of one distribution that ask for the same addresses are asked for once.
         val nightly = portfolio.services.sumOf { service ->
             service.datasets.sumOf { dataset ->
