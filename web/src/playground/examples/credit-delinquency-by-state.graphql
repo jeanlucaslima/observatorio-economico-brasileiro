@@ -1,0 +1,15 @@
+# One indicator, one state.
+query CreditDelinquency($state: String!, $from: Date) {
+  catalog {
+    series(filter: {
+      indicatorId: "SW5kaWNhdG9yOmNyZWRpdC1kZWxpbnF1ZW5jeQ=="
+      dimensions: [{ dimension: "geography", scheme: "ibge-uf", code: $state }]
+    }) {
+      id
+      externalCode
+      title
+      unit { code }
+      observations(from: $from) { periodStarts values kinds }
+    }
+  }
+}

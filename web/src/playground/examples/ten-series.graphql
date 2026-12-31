@@ -1,0 +1,19 @@
+# Ten headline series in one request.
+query Headlines($ids: [ID!]!, $from: Date, $to: Date) {
+  nodes(ids: $ids) {
+    ... on Series {
+      title
+      frequency
+      unit { code }
+      observations(from: $from, to: $to, limit: 200) {
+        count
+        truncated
+        recordedBy
+        periodStarts
+        values
+        kinds
+        stages
+      }
+    }
+  }
+}

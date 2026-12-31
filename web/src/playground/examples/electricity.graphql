@@ -1,0 +1,21 @@
+# Consumption by month and grid load by day.
+query Electricity($from: Date) {
+  catalog {
+    consumption: series(filter: {
+      indicatorId: "SW5kaWNhdG9yOmVsZWN0cmljaXR5LXRvdGFs"
+      dimensions: [{ dimension: "geography", code: "BR" }]
+    }) {
+      id
+      title
+      unit { code }
+      dataset { title license publisher { code } }
+      observations(from: $from) { periodStarts values kinds stages }
+    }
+    load: series(filter: { indicatorId: "SW5kaWNhdG9yOm9ucy1sb2Fk" }) {
+      title
+      frequency
+      unit { code }
+      observations(last: 5) { periodStarts values kinds }
+    }
+  }
+}

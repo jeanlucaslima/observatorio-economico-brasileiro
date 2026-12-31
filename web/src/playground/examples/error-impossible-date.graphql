@@ -1,0 +1,6 @@
+# Fails on purpose: there is no thirteenth month.
+query ImpossibleDate($id: ID!) {
+  node(id: $id) {
+    ... on Series { observations(from: "2026-13-01") { count } }
+  }
+}

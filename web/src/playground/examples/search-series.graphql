@@ -1,0 +1,17 @@
+# Words are matched without regard to case or accents. Best matches first.
+query SearchSeries($text: String!, $filter: SeriesFilter, $limit: Int! = 10) {
+  catalog {
+    search(text: $text, filter: $filter, limit: $limit) {
+      total
+      series {
+        id
+        title
+        frequency
+        unit { code }
+        indicator { name }
+        dataset { publisher { name } }
+        latest { period { start end } value kind stage }
+      }
+    }
+  }
+}

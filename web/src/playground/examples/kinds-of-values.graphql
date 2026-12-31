@@ -1,0 +1,10 @@
+# Series with estimates, forecasts, scheduled days and withheld values.
+query KindsOfValues($ids: [ID!]!, $last: Int! = 40) {
+  nodes(ids: $ids) {
+    ... on Series {
+      title
+      frequency
+      observations(last: $last) { count periodStarts values kinds missingReasons stages }
+    }
+  }
+}

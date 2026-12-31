@@ -1,0 +1,10 @@
+# 10,000 periods at most per request. `truncated` says that later ones remain:
+# ask again with `from` set to the day after the last period.
+query LongHistory($id: ID!, $from: Date) {
+  node(id: $id) {
+    ... on Series {
+      title
+      observations(from: $from, limit: 10000) { count truncated recordedBy periodStarts values }
+    }
+  }
+}

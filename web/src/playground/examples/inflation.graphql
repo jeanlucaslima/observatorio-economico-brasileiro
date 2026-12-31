@@ -1,0 +1,13 @@
+# A price index with its three published forms.
+query Inflation($code: String!, $from: Date) {
+  economy {
+    consumerPriceIndex(code: $code) {
+      code
+      name
+      indicator { description producer { name } methodologies { title url } }
+      monthlyChange { title unit { code } observations(from: $from) { periodStarts values kinds stages knownFrom } }
+      twelveMonthChange { title observations(from: $from) { periodStarts values } }
+      indexLevel { title unit { code } observations(from: $from) { periodStarts values } }
+    }
+  }
+}

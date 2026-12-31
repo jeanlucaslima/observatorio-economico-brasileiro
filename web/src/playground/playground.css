@@ -1,0 +1,5 @@
+.operations { display: grid; gap: 12px; padding: 12px; }
+.operations h2 { font-size: 16px; }
+.operations h3 { font-size: 13px; margin-bottom: 4px; }
+.operations button { width: 100%; height: auto; padding: 5px 8px; text-align: left; color: inherit; background: none; border-color: transparent; }
+.operations button:hover { border-color: currentColor; }

@@ -1,0 +1,18 @@
+# Two debt ratios, then parts of the federal debt stock.
+query PublicDebt($from: Date) {
+  nodes(ids: ["U2VyaWVzOmJjYi1zZ3MtMTM3NjI=", "U2VyaWVzOmJjYi1zZ3MtNDUxMw=="]) {
+    ... on Series {
+      externalCode
+      title
+      unit { code }
+      observations(from: $from) { periodStarts values kinds }
+    }
+  }
+  catalog {
+    series(filter: { datasetId: "RGF0YXNldDpzdG4tZHBmLXN0b2Nr" }, limit: 4) {
+      title
+      unit { code }
+      observations(from: $from) { periodStarts values }
+    }
+  }
+}

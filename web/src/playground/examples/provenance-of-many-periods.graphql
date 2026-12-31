@@ -1,0 +1,19 @@
+# Revisions and evidence for a range of periods at once.
+query RecentProvenance($id: ID!, $last: Int! = 10) {
+  node(id: $id) {
+    ... on Series {
+      title
+      observationDetails(last: $last) {
+        period { start end }
+        value
+        kind
+        revisions {
+          revisionId
+          origin
+          knownFrom
+          evidence { locator retrieval { requestUrl contentSha256 } }
+        }
+      }
+    }
+  }
+}

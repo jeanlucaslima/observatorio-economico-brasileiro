@@ -1,0 +1,20 @@
+# The search is by indicator, so names are in the language of the source.
+query Unemployment($search: String!, $from: Date) {
+  catalog {
+    indicatorPage(search: $search, limit: 5) {
+      total
+      indicators {
+        code
+        name
+        producer { code }
+        series(limit: 2) {
+          id
+          title
+          frequency
+          dimensions { dimension code label }
+          observations(from: $from) { periodStarts periodEnds values kinds }
+        }
+      }
+    }
+  }
+}

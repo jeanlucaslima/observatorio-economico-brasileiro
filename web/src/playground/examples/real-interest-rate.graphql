@@ -1,0 +1,21 @@
+# Calculated by the server from the effective Selic and the IPCA, with its formula and inputs.
+query RealInterestRate($month: Date!) {
+  economy {
+    exPostRealInterestRate(month: $month) {
+      period { start end }
+      nominalPercent
+      inflationPercent
+      realPercent
+      stage
+      knownFrom
+      unavailableReason
+      formula
+      recordedBy
+      inputs { title }
+    }
+    policyRate {
+      name
+      target { title observations(last: 40) { periodStarts values kinds } }
+    }
+  }
+}

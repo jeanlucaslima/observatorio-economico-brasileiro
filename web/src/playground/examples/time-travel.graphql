@@ -1,0 +1,12 @@
+# One period as known now, by a moment on the day of recording, and before the first record.
+query TimeTravel($id: ID!, $period: Date!, $recordedBy: DateTime!, $asOf: Date!) {
+  catalog { recordingSpan { first last } }
+  node(id: $id) {
+    ... on Series {
+      title
+      now: observations(from: $period, to: $period) { recordedBy values kinds knownFrom revisionCounts }
+      byThen: observations(from: $period, to: $period, recordedBy: $recordedBy) { recordedBy values kinds revisionCounts }
+      asOf: observations(from: $period, to: $period, asOf: $asOf) { count asOf values kinds }
+    }
+  }
+}

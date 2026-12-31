@@ -1,0 +1,20 @@
+# What we hold, when we last looked, and what validation noticed.
+query Coverage($id: ID!) {
+  node(id: $id) {
+    ... on Series {
+      title
+      coverage {
+        firstPeriodStart
+        lastPeriodStart
+        lastValuePeriodStart
+        periodCount
+        missingCount
+        lastRecordedAt
+        lastCheckedAt
+        freshness { status reason nextExpectedAt assessedAt }
+      }
+      findings(limit: 10) { ruleId severity message periodStart }
+      quarantined(limit: 10) { periodStart reasons content }
+    }
+  }
+}

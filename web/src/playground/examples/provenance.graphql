@@ -1,0 +1,45 @@
+# Everything recorded about one period of one series.
+query Provenance($id: ID!, $periodStart: Date!) {
+  node(id: $id) {
+    ... on Series {
+      title
+      observation(periodStart: $periodStart) {
+        period { start end }
+        value
+        kind
+        stage
+        currentBasis
+        revision { revisionId }
+        revisions {
+          revisionId
+          number
+          origin
+          value
+          kind
+          missingReason
+          stage
+          publishedOn
+          sourceModifiedOn
+          knownFrom
+          knownFromBasis
+          recordedIn { commitId recordedAt serviceId parserVersion }
+          evidence {
+            claim
+            locator
+            date
+            retrieval {
+              retrievedAt
+              requestUrl
+              contentSha256
+              contentType
+              byteCount
+              retained
+              distribution { title url }
+              acquisition { actor acquiredAt originUrl }
+            }
+          }
+        }
+      }
+    }
+  }
+}

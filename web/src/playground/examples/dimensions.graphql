@@ -1,0 +1,10 @@
+# Which places and categories exist among some series, and how many series each has.
+query Dimensions($filter: SeriesFilter, $dimension: String! = "geography") {
+  catalog {
+    dimensions(filter: $filter) { dimension scheme valueCount seriesCount }
+    dimensionValues(dimension: $dimension, filter: $filter, limit: 30) {
+      total
+      values { scheme code label seriesCount }
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# Fails on purpose: no series has this ID.
+query UnknownSeries($id: ID!) {
+  node(id: $id) { ... on Series { title } }
+}
