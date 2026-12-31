@@ -126,6 +126,7 @@ The other services, each in a file of its own in `connectors`:
 | `Epe.kt` | EPE, one workbook | Electricity consumption by class, region, state and captive or free market, and consumers by region | 1 |
 | `Ons.kt` | ONS, one CSV per year and dataset | Daily load and stored energy by subsystem; on request only, daily natural inflow energy and the weekly marginal operation cost, averaged and by load level | 2 per year: 54. On request, 50 more |
 | `WorldBank.kt` | World Bank, the Pink Sheet's monthly workbook | Commodity prices and indices | 1 |
+| `BcbFocus.kt` | Banco Central, Olinda | The Focus survey of market expectations, by survey date: medians by target year of IPCA (and their standard deviation), GDP, Selic, exchange rate, fiscal results and debt, external accounts, unemployment, and IPCA over the next 12 months. On request only | 13 |
 | `BcbRealEstate.kt` | Banco Central, Olinda | Real estate credit and its sources, monthly | 2 |
 | `ComexStat.kt` | MDIC, three workbooks and one per flow and partner | Exports and imports: total, by state, by economic category; FOB value in US$ million with 10 countries and 6 blocs | 35, read from the inbox: see below |
 | `Anp.kt`, `AnpPrices.kt` | ANP, one CSV and two workbooks | Monthly fuel sales by state; average retail prices for Brazil and the states | 3 |
@@ -151,7 +152,7 @@ Three things here are not as the engine would have them, and each is deliberate:
   run may make 500 requests in all and the nightly one already plans 424 first requests. These are the states' accounts and
   fiscal reports from SICONFI (one request per state and year), the SGS series of credit by state and by
   modality (one request per series), the ONS's inflow energy and marginal cost (a file per year), the capitals' accounts and reports likewise, the social security yearbooks (published once a year), the SENATRAN's
-  fleet (a workbook per month), the MDIC's trade by partner (a workbook per flow and partner), Ipea's own series (two requests a series), SIDRA's yearly and census tables by state (company register, construction survey, census, capitals' labour and population), SIDRA's municipal price tables of 2012 to 2019 (1419 and 1100, which have ended) and the ANP's available gas (held back until its meaning is known). Ingest them by
+  fleet (a workbook per month), the MDIC's trade by partner (a workbook per flow and partner), Ipea's own series (two requests a series), SIDRA's yearly and census tables by state (company register, construction survey, census, capitals' labour and population), SIDRA's municipal price tables of 2012 to 2019 (1419 and 1100, which have ended), the Focus survey and the ANP's available gas (held back until its meaning is known). Ingest them by
   naming their series, and for SICONFI a span of years at a time:
   `ops/observatorio.sh ingest <series ids> --from 2020-01-01 --to 2025-12-31`. Nothing refreshes them otherwise.
   `SiconfiDcaServiceTest` fails if a run that names nothing would plan more than 430 first requests, counted as
