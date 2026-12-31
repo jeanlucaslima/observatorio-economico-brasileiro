@@ -36,6 +36,8 @@ data class HttpLimits(
     val maxBodyBytes: Int = 256 * 1024,
     val running: Int = 8,
     val queued: Int = 16,
+    /** The sum of the estimated costs running at once: what the answers being built may take of the heap. */
+    val runningCost: Long = 2 * QueryLimits.MAX_COST,
     val queueWait: Duration = 5.seconds,
     val execution: Duration = 15.seconds,
     /** Of one answer to an operation, before compression. */
@@ -65,6 +67,8 @@ class HttpService(
     private val files = StaticFiles(web)
     private val slots = Semaphore(limits.running, true)
     private val waiting = AtomicInteger()
+    /** What is left of [HttpLimits.runningCost], in thousands. */
+    private val budget = Semaphore(thousands(limits.runningCost), true)
     /** Room for answers on their way out, in KiB. */
     private val unsent = Semaphore(limits.maxUnsentBytes / 1024)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -157,13 +161,15 @@ class HttpService(
 
         @Suppress("UNCHECKED_CAST") // Keys of a JSON object are strings.
         val bound = (variables ?: emptyMap<String, Any?>()) as Map<String, Any?>
-        try {
+        val cost = try {
             QueryLimits.check(query, bound, operationName as String?)
         } catch (e: Refusal) {
             return exchange.reply(200, refused(e.message.orEmpty(), e.code, e.classification))
         }
 
-        if (!admit()) {
+        // An operation dearer than the whole budget runs alone, not never.
+        val weight = minOf(thousands(cost), thousands(limits.runningCost))
+        if (!admit(weight)) {
             exchange.responseHeaders.set("Retry-After", "2")
             return exchange.fail(503, "Too many operations are running. Try again")
         }
@@ -172,7 +178,10 @@ class HttpService(
             answer(running)
         } finally {
             // The slot is free only when the work has really ended, which may be after the answer.
-            running.invokeOnCompletion { slots.release() }
+            running.invokeOnCompletion {
+                budget.release(weight)
+                slots.release()
+            }
         }
         // A client that reads slowly holds no slot, so what waits for such clients is bounded by itself.
         val room = answer.size / 1024
@@ -223,14 +232,22 @@ class HttpService(
         }
     }
 
-    private fun admit(): Boolean {
-        if (slots.tryAcquire(0, TimeUnit.SECONDS)) return true
+    private fun thousands(cost: Long) = maxOf(1, (cost / 1000).toInt())
+
+    /** Takes a slot and [weight] of the budget, waiting a short while for both together, or takes neither. */
+    private fun admit(weight: Int): Boolean {
+        if (slots.tryAcquire(0, TimeUnit.SECONDS)) {
+            if (budget.tryAcquire(weight, 0, TimeUnit.SECONDS)) return true
+            slots.release()
+        }
         if (waiting.incrementAndGet() > limits.queued) {
             waiting.decrementAndGet()
             return false
         }
         return try {
-            slots.tryAcquire(limits.queueWait.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+            val deadline = System.nanoTime() + limits.queueWait.inWholeNanoseconds
+            slots.tryAcquire(limits.queueWait.inWholeNanoseconds, TimeUnit.NANOSECONDS) &&
+                budget.tryAcquire(weight, deadline - System.nanoTime(), TimeUnit.NANOSECONDS).also { if (!it) slots.release() }
         } finally {
             waiting.decrementAndGet()
         }

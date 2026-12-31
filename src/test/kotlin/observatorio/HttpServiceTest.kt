@@ -319,6 +319,30 @@ class HttpServiceTest {
     }
 
     @Test
+    fun `lets fewer expensive operations run at once than cheap ones`() {
+        val entered = CountDownLatch(1)
+        val release = CompletableDeferred<Unit>()
+        val service = serving(
+            { query, _, _ ->
+                if ("observations" in query) {
+                    entered.countDown()
+                    release.await()
+                }
+                mapOf("data" to null)
+            },
+            HttpLimits(runningCost = 15_000, queueWait = 100.milliseconds),
+        )
+        val dear = "{ catalog { series(limit: 1) { observations(limit: 10000) { values } } } }"
+        val first = thread { service.ask(dear) }
+        assertTrue(entered.await(10, TimeUnit.SECONDS))
+        assertEquals(503, service.ask(dear).status)
+        assertEquals(200, service.ask("{ __typename }").status)
+        release.complete(Unit)
+        first.join()
+        assertEquals(200, service.ask(dear).status)
+    }
+
+    @Test
     fun `keeps helpful messages and hides what is inside`() {
         val service = serve()
         mapOf(

@@ -79,12 +79,13 @@ object QueryLimits {
 
     private val options = ParserOptions.getDefaultOperationParserOptions().transform { it.maxTokens(MAX_TOKENS) }
 
-    /** Throws [Refusal] if [query] may not run. */
-    fun check(query: String, variables: Map<String, Any?> = emptyMap(), operationName: String? = null) {
+    /** The cost of [query]. Throws [Refusal] if it may not run. */
+    fun check(query: String, variables: Map<String, Any?> = emptyMap(), operationName: String? = null): Long {
         val document = parse(query)
         written(document)
         val fragments = document.getDefinitionsOfType(FragmentDefinition::class.java).associateBy { it.name }
         val operations = document.getDefinitionsOfType(OperationDefinition::class.java)
+        var dearest = 0L
         // When the name picks none, the engine may still run one (an empty name counts as none), so all are judged.
         for (operation in operations.filter { it.name == operationName }.ifEmpty { operations }) {
             val defaults = operation.variableDefinitions.associate { it.name.orEmpty() to it.defaultValue }
@@ -95,10 +96,12 @@ object QueryLimits {
             limit(cost.fields <= MAX_FIELDS, "it selects more than $MAX_FIELDS fields")
             limit(cost.aliases <= MAX_ALIASES, "it has more than $MAX_ALIASES aliases")
             limit(cost.cost <= MAX_COST, "its estimated cost is ${cost.cost}, above $MAX_COST. Ask for fewer series or smaller limits")
+            dearest = maxOf(dearest, cost.cost)
         }
         // Fragments nobody spreads are still validated, so their cycles count.
         val walk = Walk(fragments, variables, emptyMap())
         fragments.keys.forEach { walk.fragment(it, Context()) }
+        return dearest
     }
 
     private fun limit(holds: Boolean, otherwise: String) {
