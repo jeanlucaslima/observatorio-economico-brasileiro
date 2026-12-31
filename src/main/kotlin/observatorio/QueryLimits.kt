@@ -30,10 +30,12 @@ class Refusal(message: String, val code: String? = QueryLimits.TOO_COMPLEX, val 
  *   (`limit`, default 50, at most 200).
  * - multiplier is the number of parents the selections are resolved for: `limit` of a list or page (defaults
  *   in [LISTS], at most 500), the number of `ids`, the rows of `observationDetails`, 5 for revisions and
- *   evidence, and 1 otherwise. Columns of `observations` are therefore nearly free.
+ *   evidence, and 1 otherwise.
+ * - Each column selected under `observations` ([COLUMNS]) costs a tenth of the rows, once per time it is
+ *   selected: under another alias or through a fragment it is another copy in the answer.
  * - `series` without a `limit` inside another list counts as 10, about what an indicator holds, not as its
  *   default of 50: searching indicators and reading their series is an ordinary question. The true number
- *   can be five times the estimate, and then [HttpLimits.execution] is what stops it.
+ *   can be five times the estimate, and then [HttpLimits.execution] and [HttpLimits.maxAnswerBytes] stop it.
  * - Under `__schema` and `__type` the multiplier is the rough size of that list in this schema ([INTROSPECTION]).
  *
  * Also limited: nesting, fields and aliases after fragments are expanded, selections as written, and lists of
@@ -41,7 +43,7 @@ class Refusal(message: String, val code: String? = QueryLimits.TOO_COMPLEX, val 
  */
 object QueryLimits {
     const val TOO_COMPLEX = "QUERY_TOO_COMPLEX"
-    const val MAX_COST = 600_000L
+    const val MAX_COST = 800_000L
     const val MAX_DEPTH = 12
     const val MAX_INTROSPECTION_DEPTH = 20
     const val MAX_FIELDS = 1_000L
@@ -66,6 +68,9 @@ object QueryLimits {
     private val PAGES = setOf("search", "indicatorPage", "dimensionValues")
     private val PAGED = setOf("series", "indicators", "values")
     private const val NESTED_SERIES = 10L
+    private val COLUMNS = setOf(
+        "periodStarts", "periodEnds", "startTimes", "values", "kinds", "missingReasons", "stages", "knownFrom", "revisionCounts",
+    )
     private val INTROSPECTION = mapOf(
         "types" to 60, "fields" to 15, "args" to 3, "inputFields" to 10, "enumValues" to 10, "interfaces" to 2,
         "possibleTypes" to 10, "directives" to 5,
@@ -141,10 +146,13 @@ object QueryLimits {
         val dataDepth: Int = 0,
         val lists: Int = 0,
         val introspection: Boolean = false,
+        /** Columns selected here, for the `observations` above to charge by its rows. */
+        val columns: Long = 0,
     ) {
         operator fun plus(other: Cost) = Cost(
             add(cost, other.cost), add(fields, other.fields), add(aliases, other.aliases), maxOf(depth, other.depth),
             maxOf(dataDepth, other.dataDepth), maxOf(lists, other.lists), introspection || other.introspection,
+            add(columns, other.columns),
         )
     }
 
@@ -186,14 +194,17 @@ object QueryLimits {
             val inside = context.introspection || name == "__schema" || name == "__type"
             var own = 1L
             var multiplier = 1L
+            var rows = 0L
             if (inside) {
                 multiplier = INTROSPECTION[name]?.toLong() ?: 1
             } else {
                 if (name in READS) own = 20
                 val ids = field.arguments.firstOrNull { it.name == "ids" }
                 when {
-                    name == "observations" -> own += number(field, "last")?.coerceIn(1, 10_000)
-                        ?: (number(field, "limit") ?: 1_000).coerceIn(1, 10_000)
+                    name == "observations" -> {
+                        rows = (number(field, "last") ?: number(field, "limit") ?: 1_000).coerceIn(1, 10_000)
+                        own += rows
+                    }
                     name == "observationDetails" -> {
                         multiplier = (number(field, "last") ?: number(field, "limit") ?: 50).coerceIn(1, 200)
                         own += 5 * multiplier
@@ -207,8 +218,10 @@ object QueryLimits {
                 }
             }
             val below = field.selectionSet?.let { walk(it, Context(inside, name in PAGES, context.many || multiplier > 1)) } ?: Cost()
+            val copied = if (rows > 0) times(below.columns, rows) / 10 else 0
             return Cost(
-                cost = add(own, times(multiplier, below.cost)),
+                columns = if (rows > 0) 0 else below.columns + if (name in COLUMNS) 1 else 0,
+                cost = add(add(own, copied), times(multiplier, below.cost)),
                 fields = add(1, below.fields),
                 aliases = add(if (field.alias == null) 0 else 1, below.aliases),
                 depth = 1 + below.depth,

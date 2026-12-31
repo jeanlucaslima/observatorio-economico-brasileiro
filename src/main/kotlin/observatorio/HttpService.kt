@@ -21,6 +21,7 @@ import java.util.zip.GZIPOutputStream
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -37,6 +38,10 @@ data class HttpLimits(
     val queued: Int = 16,
     val queueWait: Duration = 5.seconds,
     val execution: Duration = 15.seconds,
+    /** Of one answer to an operation, before compression. */
+    val maxAnswerBytes: Int = 32 * 1024 * 1024,
+    /** Of all answers that are written out and not yet taken by their clients. */
+    val maxUnsentBytes: Int = 128 * 1024 * 1024,
 )
 
 /**
@@ -58,6 +63,8 @@ class HttpService(
     private val files = StaticFiles(web)
     private val slots = Semaphore(limits.running, true)
     private val waiting = AtomicInteger()
+    /** Room for answers on their way out, in KiB. */
+    private val unsent = Semaphore(limits.maxUnsentBytes / 1024)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val threads = Executors.newVirtualThreadPerTaskExecutor()
     private val server: HttpServer
@@ -159,18 +166,59 @@ class HttpService(
             return exchange.fail(503, "Too many operations are running. Try again")
         }
         val running = scope.async { execute(query, bound, operationName as String?) }
-        // The slot is free only when the work has really ended, which may be after the answer.
-        running.invokeOnCompletion { slots.release() }
+        val answer = try {
+            answer(running)
+        } finally {
+            // The slot is free only when the work has really ended, which may be after the answer.
+            running.invokeOnCompletion { slots.release() }
+        }
+        // A client that reads slowly holds no slot, so what waits for such clients is bounded by itself.
+        val room = answer.size / 1024
+        if (!unsent.tryAcquire(room)) {
+            exchange.responseHeaders.set("Retry-After", "2")
+            return exchange.fail(503, "Too many answers are waiting to be read. Try again")
+        }
+        try {
+            exchange.send(200, JSON, answer)
+        } finally {
+            unsent.release(room)
+        }
+    }
+
+    /** The body for what [running] gives, or for why it gave nothing. */
+    private fun answer(running: Deferred<Map<String, Any?>>): ByteArray {
         val response = try {
-            runBlocking { withTimeoutOrNull(limits.execution) { running.await() } }
+            val done = runBlocking { withTimeoutOrNull(limits.execution) { running.await() } }
+            if (done == null) {
+                running.cancel()
+                refused("The operation took longer than ${limits.execution} and was stopped. Ask for less at once.", "TIMEOUT")
+            } else {
+                errors.clean(done)
+            }
         } catch (e: Throwable) {
-            return exchange.reply(200, mapOf("data" to null, "errors" to listOf(errors.unexpected(e))))
+            mapOf("data" to null, "errors" to listOf(errors.unexpected(e)))
         }
-        if (response == null) {
-            running.cancel()
-            return exchange.reply(200, refused("The operation took longer than ${limits.execution} and was stopped. Ask for less at once.", "TIMEOUT"))
+        return try {
+            Bounded(limits.maxAnswerBytes).also { json.writeValue(it, response) }.toByteArray()
+        } catch (_: TooLarge) {
+            val message = "The answer is larger than ${limits.maxAnswerBytes} bytes. Ask for fewer series, rows or columns."
+            json.writeValueAsBytes(refused(message, QueryLimits.TOO_COMPLEX))
         }
-        exchange.reply(200, errors.clean(response))
+    }
+
+    private class TooLarge : IOException()
+
+    /** Keeps at most [limit] bytes, and fails on the first write beyond them. */
+    private class Bounded(private val limit: Int) : ByteArrayOutputStream() {
+        override fun write(b: Int) {
+            if (count >= limit) throw TooLarge()
+            super.write(b)
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (len > limit - count) throw TooLarge()
+            super.write(b, off, len)
+        }
     }
 
     private fun admit(): Boolean {
@@ -193,9 +241,10 @@ class HttpService(
 
     private fun HttpExchange.fail(status: Int, message: String) = reply(status, mapOf("errors" to listOf(mapOf("message" to message))))
 
-    private fun HttpExchange.reply(status: Int, body: Any) = send(status, "application/json; charset=utf-8", json.writeValueAsBytes(body))
+    private fun HttpExchange.reply(status: Int, body: Any) = send(status, JSON, json.writeValueAsBytes(body))
 
     private companion object {
+        const val JSON = "application/json; charset=utf-8"
         const val CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
             "img-src 'self' data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; " +
             "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"

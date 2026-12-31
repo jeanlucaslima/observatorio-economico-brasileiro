@@ -288,6 +288,35 @@ class HttpServiceTest {
     }
 
     @Test
+    fun `charges every column of every row, however it is named or spread`() {
+        val aliases = (1..99).joinToString(" ") { "a$it: periodStarts" }
+        val twelve = "query(\$i: [ID!]!) { nodes(ids: \$i) { ... on Series { observations(limit: 10000) { "
+        val ids = mapOf("i" to List(12) { "x" })
+        costly("$twelve $aliases } } } }", ids)
+        costly("$twelve ...C } } } } fragment C on ObservationTable { $aliases }", ids)
+        costly("$twelve ... on ObservationTable { $aliases } } } } }", ids)
+        // Every column there is, for twelve long series, is an ordinary request.
+        QueryLimits.check(
+            "$twelve count truncated asOf recordedBy periodStarts periodEnds startTimes values kinds missingReasons stages knownFrom revisionCounts } } } }",
+            ids,
+        )
+    }
+
+    @Test
+    fun `gives no answer above the size limit`() {
+        val query = ObjectMapper().writeValueAsString(mapOf("query" to IntrospectionQuery.INTROSPECTION_QUERY))
+        val small = serve(limits = HttpLimits(maxAnswerBytes = 10_000))
+        val response = small.send("POST", "/graphql", query, mapOf("Accept-Encoding" to "gzip"))
+        assertEquals(200, response.status)
+        assertEquals("QUERY_TOO_COMPLEX", response.errors.single().at("extensions", "code"))
+        assertContains(response.message, "larger than")
+        assertTrue(response.bytes.size < 1_000)
+        // The slot and the room for unsent answers are given back.
+        val one = serve(limits = HttpLimits(running = 1, queued = 0, maxAnswerBytes = 100_000, maxUnsentBytes = 100_000))
+        repeat(4) { assertNotNull(one.send("POST", "/graphql", query).json.at("data")) }
+    }
+
+    @Test
     fun `keeps helpful messages and hides what is inside`() {
         val service = serve()
         mapOf(
