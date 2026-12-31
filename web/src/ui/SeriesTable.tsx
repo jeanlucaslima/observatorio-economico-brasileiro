@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useHover } from '../app/hover'
 import type { HistoryState } from '../app/useHistories'
-import type { SeriesView } from '../app/view'
+import { DEFLATOR_ID, type SeriesView } from '../app/view'
+import { REAL_LABEL, realUnavailable, sumLabel, sumUnavailable, type Adjust } from '../domain/adjust'
 import { parseDay, periodLabel, toDay, toIso, type Day } from '../domain/calendar'
 import { todayInBrazil } from '../domain/instant'
 import { paneChoices, type PaneLayout } from '../domain/layout'
@@ -59,6 +60,9 @@ export function SeriesTable({ series, views, layout, pinned, freshness, historie
               </td>
               <td className="value">
                 {view && <Value view={view} pinned={pinned} />}
+                {view && entry.adjust.real && histories.get(DEFLATOR_ID)?.status === 'error' && (
+                  <button type="button" onClick={() => on.onRetry(DEFLATOR_ID)}>Load the index again</button>
+                )}
                 {freshness.has(entry.id) && !['UP_TO_DATE', 'NOT_YET_DUE'].includes(freshness.get(entry.id)!) && (
                   <small>Freshness: {FRESHNESS[freshness.get(entry.id)!].toLowerCase()}</small>
                 )}
@@ -68,7 +72,7 @@ export function SeriesTable({ series, views, layout, pinned, freshness, historie
                 )}
               </td>
               <td className="transform">
-                {view && <TransformControls view={view} onChoose={(c) => on.onChoose(entry.id, c)} onChange={(transform) => on.onChange(entry.id, { transform })} />}
+                {view && <TransformControls view={view} onChoose={(c) => on.onChoose(entry.id, c)} onChange={(transform) => on.onChange(entry.id, { transform })} onAdjust={(adjust) => on.onChange(entry.id, { adjust })} />}
               </td>
               <td className="pane">
                 <select aria-label={`Pane of ${title}`} value={entry.pane} onChange={(e) => on.onChange(entry.id, { pane: Number(e.target.value) })}>
@@ -119,15 +123,30 @@ function Value({ view, pinned }: { view: SeriesView; pinned: boolean }) {
   return <><b title={r.exact ?? undefined}>{r.value ?? '–'}</b> {r.value !== null && unit.symbol}<small>{r.period}{r.detail && <em>{r.detail}</em>}</small></>
 }
 
-function TransformControls({ view, onChoose, onChange }: { view: SeriesView; onChoose(c: Choice): void; onChange(t: Transform): void }) {
-  const { info, points } = view.history
-  const transform = view.entry.transform
+function TransformControls({ view, onChoose, onChange, onAdjust }: {
+  view: SeriesView; onChoose(c: Choice): void; onChange(t: Transform): void; onAdjust(a: Adjust): void
+}) {
+  const { info } = view.history
+  const { adjust, transform } = view.entry
+  const steps = [
+    { key: 'real', label: REAL_LABEL, reason: realUnavailable(info) },
+    { key: 'sum', label: sumLabel(info), reason: sumUnavailable(info) },
+  ] as const
   const basis = transform.kind === 'percent' || transform.kind === 'difference' ? transform.basis : null
   const { calculation } = view.transformed
-  const refused = CHOICES.map((c) => ({ choice: c, reason: unavailable(c, info, points) }))
-  const reasons = new Set(refused.flatMap((r) => r.reason ?? []))
+  const refused = CHOICES.map((c) => ({ choice: c, reason: unavailable(c, info, view.prepared) }))
+  const reasons = new Set([...steps, ...refused].flatMap((r) => r.reason ?? []))
   return (
     <>
+      {steps.map(({ key, label, reason }) => (
+        // One that is already on can always be turned off.
+        <label key={key} title={reason ?? undefined}>
+          <input
+            type="checkbox" aria-label={`${label}, ${info.title}`} checked={adjust[key]} disabled={reason !== null && !adjust[key]}
+            onChange={(e) => onAdjust({ ...adjust, [key]: e.target.checked })}
+          /> {label}
+        </label>
+      ))}
       <select aria-label={`Calculation for ${info.title}`} value={choiceOf(transform)} onChange={(e) => onChoose(e.target.value as Choice)}>
         {refused.map(({ choice, reason }) => (
           <option key={choice} value={choice} disabled={reason !== null}>{choiceLabel(choice, info)}{reason ? ' (not meaningful)' : ''}</option>

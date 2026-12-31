@@ -49,6 +49,8 @@ export interface Point {
   missingReason: MissingReason | null
   knownFrom: string
   revisionCount: number
+  /** Only after an adjustment: why it gives no value here. */
+  note?: string
 }
 
 /** One period as displayed, original or calculated. */

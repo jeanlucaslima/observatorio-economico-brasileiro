@@ -75,8 +75,9 @@ export function ChartArea(props: Props) {
   // Everything that changes what is drawn. The range is left out: the chart itself changes it.
   const byId = new Map(views.map((v) => [v.entry.id, v]))
   const drawn = layout.map((pane) => pane.axes.map((axis) => ({ axis, views: axis.seriesIds.map((id) => byId.get(id)!) })))
-  const signature = JSON.stringify([dark, bridgeGaps, layout, views.map((v) => [v.entry.id, v.number, v.entry.color, v.entry.style, v.entry.transform])])
-  const histories = views.map((v) => v.history)
+  const signature = JSON.stringify([dark, bridgeGaps, layout, views.map((v) => [v.entry.id, v.number, v.entry.color, v.entry.style])])
+  // A path is remembered until its history, its calculation or the price index changes.
+  const paths = views.map((v) => v.path)
   useEffect(() => {
     const chart = chartRef.current!
     const style = getComputedStyle(host.current!)
@@ -97,13 +98,13 @@ export function ChartArea(props: Props) {
         })),
       })),
     })
-  }, [signature, ...padded(histories)])
+  }, [signature, ...padded(paths)])
 
   // The legends wrap, so their height is known only after they are laid out.
   useEffect(() => {
     const heads = [...host.current!.parentElement!.querySelectorAll<HTMLElement>('.pane-head')]
     chartRef.current?.setInsets(heads.map((h) => h.offsetHeight))
-  }, [boxes, signature, ...padded(histories)])
+  }, [boxes, signature, ...padded(paths)])
 
   useEffect(() => chartRef.current?.pin(props.pinned), [props.pinned])
 

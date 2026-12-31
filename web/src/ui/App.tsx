@@ -3,7 +3,7 @@ import { loadRecordingSpan } from '../api/catalog'
 import { useHistories } from '../app/useHistories'
 import { useQuery } from '../app/useQuery'
 import { linkTo, useWorkspace } from '../app/useWorkspace'
-import { layoutOf, place, viewsOf, type SeriesView } from '../app/view'
+import { layoutOf, neededIds, place, viewsOf, type SeriesView } from '../app/view'
 import { calendarOf, clampRange } from '../chart/geometry'
 import type { HistoryChart } from '../chart/HistoryChart'
 import { commonBase, firstValue, needsPositiveBase } from '../domain/baseline'
@@ -35,7 +35,7 @@ export function App() {
   const { dark, theme, setTheme } = useTheme()
   const span = useQuery('span', loadRecordingSpan)
   const evidence = useMemo(() => ({ asOf: workspace.asOf, recordedBy: workspace.recordedBy }), [workspace.asOf, workspace.recordedBy])
-  const { histories, retry } = useHistories(workspace.series.map((s) => s.id), evidence)
+  const { histories, retry } = useHistories(neededIds(workspace), evidence)
   const views = useMemo(() => viewsOf(workspace, histories), [workspace.series, histories])
   const layout = useMemo(() => layoutOf(views), [views])
   const drawable = useMemo(() => views.filter((v) => v.entry.visible && v.path.drawn.length), [views])
@@ -93,7 +93,7 @@ export function App() {
   }
 
   const visible: Range = range ?? (calendar ? { from: calendar.from, to: calendar.to } : { from: 0, to: 1 })
-  const choose = ({ history: { points } }: SeriesView, choice: Choice, common?: Day): Transform => {
+  const choose = ({ prepared: points }: SeriesView, choice: Choice, common?: Day): Transform => {
     const positive = needsPositiveBase(choice)
     const all = { from: -Infinity, to: Infinity }
     const from = common ?? (firstValue(points, visible, positive) ?? firstValue(points, all, positive) ?? points[0])?.start ?? visible.from
@@ -101,10 +101,10 @@ export function App() {
     return makeTransform(choice, from, { from, to: to > from ? to : from + 1 })
   }
   const chooseAll = (choice: Choice) => {
-    const able = views.filter((v) => unavailable(choice, v.history.info, v.history.points) === null)
+    const able = views.filter((v) => unavailable(choice, v.history.info, v.prepared) === null)
     const skipped = views.filter((v) => !able.includes(v))
     const usesBase = choice === 'rebase' || choice.endsWith('interval')
-    const base = usesBase ? commonBase(able.map((v) => ({ title: v.history.info.title, points: v.history.points })), visible, needsPositiveBase(choice)) : null
+    const base = usesBase ? commonBase(able.map((v) => ({ title: v.history.info.title, points: v.prepared })), visible, needsPositiveBase(choice)) : null
     change((w) => able.reduce((next, v) => updateSeries(next, v.entry.id, { transform: choose(v, choice, base?.day) }), w))
     setMessage([
       base?.setBy && `All are compared with ${dayLabel(base.day)}, because “${base.setBy}” has no usable value in view before. To start earlier, leave it out or change the date of each series.`,
@@ -133,7 +133,7 @@ export function App() {
   const inspectedView = inspected && views.find((v) => v.entry.id === inspected.id)
   const pinnedAt = inspectedView && inspected?.day != null ? inspectedView.history.points[indexContaining(inspectedView.history.points, inspected.day)] : null
   const pinned = pinnedAt?.start ?? null
-  const loading = workspace.series.some((s) => histories.get(s.id)?.status === 'loading')
+  const loading = [...histories.values()].some((h) => h.status === 'loading')
   const early = tooEarly(evidence, span.data)
   const nothingKnown = views.length > 0 && views.every((v) => !v.history.points.length)
 

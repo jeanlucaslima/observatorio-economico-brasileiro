@@ -70,6 +70,16 @@ and scheduled periods in view to the right.
 - Irregular series are points without a line.
 - "Connect across gaps" adds dotted lines, and says so above the chart.
 
+## Adjustments
+
+Before its calculation a series can be put at the prices of the last month we hold the IPCA index for
+(`src/domain/adjust.ts`), then summed over 12 months or 4 quarters, so "adjusted, summed, % change on a year earlier"
+is the real growth of the yearly total. The index is `ibge-sidra-1737-2266`, loaded under the same dates as the series;
+quarters and years use the mean of their months. A period that lacks any value or index month gets no value. The
+adjustment is refused for amounts whose names say they are already real, and nothing we hold tells flows from stocks,
+so the label says that sums are for flows. Adjusted and summed values never share a scale with others, nor do
+changes calculated from them.
+
 ## Values
 
 Answers carry decimals as JSON numbers. `src/api/json.ts` keeps the digits as sent for the tables, the

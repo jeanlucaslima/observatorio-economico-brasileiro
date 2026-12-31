@@ -113,7 +113,7 @@ export function applyTransform(series: SeriesInfo, points: readonly Point[], tra
 function original(p: Point): PlottedPoint {
   return {
     start: p.start, end: p.end, value: p.value, kind: p.kind, stage: p.stage,
-    missingReason: p.missingReason, note: null, text: p.text,
+    missingReason: p.missingReason, note: p.note ?? null, text: p.text,
   }
 }
 
@@ -301,11 +301,11 @@ function derive(p: Point, base: Point, calculate: (value: number, base: number) 
 
 const CERTAINTY: readonly ValueKind[] = ['OBSERVED', 'ESTIMATED', 'SCHEDULED', 'FORECAST']
 
-function leastCertain(a: ValueKind, b: ValueKind): ValueKind {
+export function leastCertain(a: ValueKind, b: ValueKind): ValueKind {
   return CERTAINTY.indexOf(a) >= CERTAINTY.indexOf(b) ? a : b
 }
 
-function leastFinal(a: ReleaseStage, b: ReleaseStage): ReleaseStage {
+export function leastFinal(a: ReleaseStage, b: ReleaseStage): ReleaseStage {
   if (a === 'PROVISIONAL' || b === 'PROVISIONAL') return 'PROVISIONAL'
   return a === 'FINAL' && b === 'FINAL' ? 'FINAL' : 'UNSPECIFIED'
 }

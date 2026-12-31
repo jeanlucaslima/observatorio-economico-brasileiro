@@ -1,3 +1,4 @@
+import { UNADJUSTED, type Adjust } from '../domain/adjust'
 import { toDay } from '../domain/calendar'
 import type { Transform } from '../domain/transform'
 import { EMPTY, newSeries, seriesId, type Workspace } from '../domain/workspace'
@@ -6,6 +7,7 @@ interface ExampleSeries {
   id: string
   pane: number
   style?: 'line' | 'steps'
+  adjust?: Partial<Adjust>
   transform?: Transform
 }
 
@@ -90,7 +92,8 @@ export function openExample(example: Example, to: string): Workspace {
   return example.series.reduce<Workspace>((workspace, s) => ({
     ...workspace,
     series: [...workspace.series, {
-      ...newSeries(workspace, seriesId(s.id), s.pane), style: s.style ?? 'line', transform: s.transform ?? { kind: 'original' },
+      ...newSeries(workspace, seriesId(s.id), s.pane), style: s.style ?? 'line',
+      adjust: { ...UNADJUSTED, ...s.adjust }, transform: s.transform ?? { kind: 'original' },
     }],
   }), { ...EMPTY, name: example.name, range: { from: toDay(example.from), to: toDay(to) } })
 }

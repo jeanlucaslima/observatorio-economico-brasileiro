@@ -35,6 +35,9 @@ npm test
 npm run build           # the running server serves the new files at once
 ```
 
+Amounts in reais can be adjusted for inflation (IPCA), and monthly or quarterly flows summed over a year, before any
+other calculation. Both happen in the browser and are always labelled as calculated: the server stores none of it.
+
 [web/README.md](../web/README.md) says how the client is laid out, and how it draws time, gaps and uncertain values.
 
 ## What the server refuses

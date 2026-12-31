@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { Evidence } from '../api/series'
 import type { SeriesView } from '../app/view'
+import { shownAs } from '../domain/adjust'
 import { periodLabel, type Day } from '../domain/calendar'
 import { noValueText, valueText } from '../domain/readout'
 import { buildRows, toCsv } from '../domain/table'
@@ -37,7 +38,7 @@ export function DataTable({ views, range, evidence, onInspect }: Props) {
   const download = () => {
     const csv = toCsv(shown.map((v) => ({
       internalId: internalId(v.entry.id), title: v.history.info.title, origin: v.history.info.origin, unit: originalUnit(v.history.info).label,
-      shownAs: choiceLabel(choiceOf(v.entry.transform), v.history.info), shownUnit: v.transformed.unit.label,
+      shownAs: shownAs(v.entry.adjust, v.history.info, choiceLabel(choiceOf(v.entry.transform), v.history.info), v.entry.transform.kind === 'original'), shownUnit: v.transformed.unit.label,
       calculation: v.transformed.calculation, recorded: v.history.points, shown: v.transformed.points,
       asOf: evidence.asOf, recordedBy: v.history.recordedBy,
     })))
@@ -66,7 +67,7 @@ export function DataTable({ views, range, evidence, onInspect }: Props) {
             <tr>
               <th>Period</th>
               {shown.map((v) => (
-                <th key={v.entry.id} title={v.history.info.title}><Swatch view={v} />{v.history.info.title}<small>{v.transformed.unit.label}</small>{v.transformed.calculation && <small title={v.transformed.calculation.formula}>Calculated. Reference: {v.transformed.calculation.reference}</small>}</th>
+                <th key={v.entry.id} title={v.history.info.title}><Swatch view={v} />{v.history.info.title}<small>{v.transformed.unit.label}</small>{v.transformed.calculation && <small title={v.transformed.calculation.formula}>Calculated{v.transformed.calculation.reference && `. Reference: ${v.transformed.calculation.reference}`}</small>}</th>
               ))}
             </tr>
           </thead>
@@ -96,7 +97,7 @@ function Cell({ point, onInspect }: { point: PlottedPoint; onInspect(): void }) 
   const why = value === null ? noValueText(point) : markText(point.kind, point.stage)
   return (
     <button type="button" onClick={onInspect} title={why ?? undefined}>
-      {value ?? <em>{(point.missingReason ?? (point.note ? 'no base' : point.kind)).toLowerCase().replaceAll('_', ' ')}</em>}
+      {value ?? <em>{(point.missingReason ?? (point.note ? 'not calculated' : point.kind)).toLowerCase().replaceAll('_', ' ')}</em>}
       <sup>{letters}</sup>
     </button>
   )

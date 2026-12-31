@@ -1,3 +1,4 @@
+import { UNADJUSTED, type Adjust } from './adjust'
 import { parseDay, toIso, type Day } from './calendar'
 import type { Basis, Transform } from './transform'
 
@@ -13,6 +14,8 @@ export interface WorkspaceSeries {
   ownScale: boolean
   /** `steps` draws each value across its whole period. */
   style: 'line' | 'steps'
+  /** Done before `transform`. */
+  adjust: Adjust
   transform: Transform
 }
 
@@ -37,7 +40,7 @@ export const EMPTY: Workspace = {
 export function newSeries(workspace: Workspace, id: string, pane: number): WorkspaceSeries {
   const used = new Set(workspace.series.map((s) => s.color))
   const free = Array.from({ length: COLOR_COUNT }, (_, i) => i).find((i) => !used.has(i))
-  return { id, color: free ?? COLOR_COUNT - 1, visible: true, pane, ownScale: false, style: 'line', transform: { kind: 'original' } }
+  return { id, color: free ?? COLOR_COUNT - 1, visible: true, pane, ownScale: false, style: 'line', adjust: UNADJUSTED, transform: { kind: 'original' } }
 }
 
 export function updateSeries(workspace: Workspace, id: string, change: Partial<WorkspaceSeries>): Workspace {
@@ -121,6 +124,7 @@ function readSeries(raw: unknown): WorkspaceSeries | null {
     pane: isIndex(raw.pane, 100) ? raw.pane : 0,
     ownScale: raw.ownScale === true,
     style: raw.style === 'steps' ? 'steps' : 'line',
+    adjust: readAdjust(raw.adjust),
     transform: readTransform(raw.transform) ?? { kind: 'original' },
   }
 }
@@ -133,6 +137,11 @@ function isSeriesId(id: string): boolean {
   } catch {
     return false
   }
+}
+
+/** Workspaces saved before adjustments existed have none. */
+function readAdjust(raw: unknown): Adjust {
+  return isRecord(raw) ? { sum: raw.sum === true, real: raw.real === true } : UNADJUSTED
 }
 
 function readTransform(raw: unknown): Transform | null {

@@ -93,7 +93,7 @@ function ValueFacts({ view, day, evidence, onSelect }: { view: SeriesView; day: 
       {point.text === null && <p>{point.missingReason ? GAP[point.missingReason] : GAP.AMBIGUOUS}.</p>}
       {calculated && (
         <div className="derived">
-          <p>The chart shows <b>{(shown && valueText(shown)) ?? nothing}</b> {shown?.value != null && view.transformed.unit.symbol}, calculated from this value: {calculated.formula}. Reference: {calculated.reference}.</p>
+          <p>The chart shows <b>{(shown && valueText(shown)) ?? nothing}</b> {shown?.value != null && view.transformed.unit.symbol}, calculated from the recorded values: {calculated.formula}.{calculated.reference && ` Reference: ${calculated.reference}.`}</p>
           {shown?.value === null && <p>{noValueText(shown)}.</p>}
         </div>
       )}

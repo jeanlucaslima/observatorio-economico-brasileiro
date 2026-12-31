@@ -34,7 +34,7 @@ export const GAP: Record<GapReason, string> = {
   WITHDRAWN: 'Withdrawn: a value was published and then removed',
   INCOMPLETE_INPUTS: 'Not calculated by us: some of the inputs are missing',
   AMBIGUOUS: 'Ambiguous: several versions may have been current',
-  NOT_CALCULATED: 'Not calculated: no base to compare with',
+  NOT_CALCULATED: 'Not calculated: a value it needs is missing',
   ABSENT: 'Absent: we hold no record for these periods',
 }
 

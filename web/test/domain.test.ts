@@ -180,6 +180,14 @@ describe('workspace', () => {
     }))
     expect(read).toEqual({ ...EMPTY, series: [{ ...newSeries(EMPTY, id, 0) }] })
   })
+  it('opens a workspace saved before adjustments existed, and trusts nothing in a later one', () => {
+    const adjust = (raw: object) => deserialize(JSON.stringify({ version: 1, series: [{ id, ...raw }] }))!.series[0]!.adjust
+    expect(adjust({})).toEqual({ sum: false, real: false })
+    for (const raw of [null, 'real', 1, [true], { sum: 1, real: 'true' }]) expect(adjust({ adjust: raw })).toEqual({ sum: false, real: false })
+    expect(adjust({ adjust: { sum: true, real: 'yes', evil: 1 } })).toEqual({ sum: true, real: false })
+    const saved = { ...full, series: [{ ...full.series[0]!, adjust: { sum: true, real: true } }] }
+    expect(deserialize(serialize(saved))).toEqual(saved)
+  })
   it('accepts only the canonical ID of a series', () => {
     const accepted = (raw: string) => deserialize(JSON.stringify({ version: 1, series: [{ id: raw }] })) !== null
     expect(accepted(id)).toBe(true)
