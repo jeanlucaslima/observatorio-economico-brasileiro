@@ -3,7 +3,8 @@ import {
   type Day,
 } from './calendar'
 import type { Frequency, PlottedPoint, Point, ReleaseStage, SeriesInfo, ValueKind } from './types'
-import { originalUnit, PERCENT, PERCENTAGE_POINTS, unitNature, type DisplayUnit } from './units'
+import { originalUnit, unitNature, type DisplayUnit } from './units'
+import { FREQUENCY } from './wording'
 
 /** Display calculations. Dates are any day inside the period meant, so one date works for every frequency. */
 export type Transform =
@@ -90,15 +91,17 @@ export interface Transformed {
   calculation: { formula: string; reference: string | null } | null
   /** Set if nothing could be calculated, for example because the reference period has no value. */
   problem: string | null
+  /** For a calculation over an interval: on which sides of it there are records that are not shown. */
+  outside: { before: boolean; after: boolean } | null
 }
 
 export function applyTransform(series: SeriesInfo, points: readonly Point[], transform: Transform): Transformed {
   if (transform.kind === 'original') {
-    return { points: points.map(original), unit: originalUnit(series), calculation: null, problem: null }
+    return { points: points.map(original), unit: originalUnit(series), calculation: null, problem: null, outside: null }
   }
   const reason = unavailable(choiceOf(transform), series, points)
   if (reason) {
-    return { points: [], unit: originalUnit(series), calculation: null, problem: reason }
+    return { points: [], unit: originalUnit(series), calculation: null, problem: reason, outside: null }
   }
   if (transform.kind === 'rebase') return rebase(series, points, transform.reference)
   if (transform.basis.type === 'interval') {
@@ -119,22 +122,22 @@ function rebase(series: SeriesInfo, points: readonly Point[], reference: Day): T
     key: `rebase:${reference}`,
     label: `Index, period of ${dayLabel(reference)} = 100`,
     symbol: 'index',
-    generic: false,
+    caution: null,
   }
   const base = referencePoint(series, points, reference, true)
   const calculation = {
     formula: 'value ÷ value in the reference period × 100',
     reference: base.point ? periodLabel(base.point) : dayLabel(reference),
   }
-  if (!base.point) return { points: [], unit, calculation, problem: base.problem }
+  if (!base.point) return { points: [], unit, calculation, problem: base.problem, outside: null }
   const b = base.point
-  return { points: points.map((p) => derive(p, b, (v, r) => (v / r) * 100)), unit, calculation, problem: null }
+  return { points: points.map((p) => derive(p, b, (v, r) => (v / r) * 100)), unit, calculation, problem: null, outside: null }
 }
 
 function overInterval(
   series: SeriesInfo, points: readonly Point[], kind: 'percent' | 'difference', from: Day, to: Day,
 ): Transformed {
-  const { unit, scale } = changeUnit(series, kind, 'since the first period')
+  const { unit, scale } = changeUnit(series, kind, `since:${from}`, `since the period of ${dayLabel(from)}`)
   const base = referencePoint(series, points, from, kind === 'percent')
   const calculation = {
     formula: kind === 'percent'
@@ -142,17 +145,23 @@ function overInterval(
       : `value − value in the first period${scale === 100 ? ', × 100' : ''}`,
     reference: `${base.point ? periodLabel(base.point) : dayLabel(from)}, shown until ${dayLabel(to)}`,
   }
-  if (from >= to) return { points: [], unit, calculation, problem: 'The interval must end after it starts.' }
-  if (!base.point) return { points: [], unit, calculation, problem: base.problem }
+  const failed = (problem: string): Transformed => ({ points: [], unit, calculation, problem, outside: null })
+  if (from >= to) return failed('The interval must end after it starts.')
+  if (!base.point) return failed(base.problem)
   const b = base.point
   const inside = points.filter((p) => p.start >= b.start && p.start <= to)
-  return { points: inside.map((p) => derive(p, b, change(kind, scale))), unit, calculation, problem: null }
+  return {
+    points: inside.map((p) => derive(p, b, change(kind, scale))), unit, calculation, problem: null,
+    outside: { before: points[0]!.start < b.start, after: points.at(-1)!.start > to },
+  }
 }
 
 function lagged(
   series: SeriesInfo, points: readonly Point[], kind: 'percent' | 'difference', type: 'previous' | 'year',
 ): Transformed {
-  const { unit, scale } = changeUnit(series, kind, type === 'year' ? 'on a year earlier' : 'on the previous period')
+  const { unit, scale } = type === 'year'
+    ? changeUnit(series, kind, 'year', 'on a year earlier')
+    : changeUnit(series, kind, `previous:${series.frequency}`, `on the previous period (${FREQUENCY[series.frequency].toLowerCase()})`)
   const calculate = change(kind, scale)
   const base = type === 'year' ? 'value a year earlier' : 'value in the previous period'
   const result = points.map((p, i): PlottedPoint => {
@@ -174,6 +183,7 @@ function lagged(
       reference: referenceRule(series.frequency, type),
     },
     problem: result.some((p) => p.value !== null) ? null : 'No period has a value to compare with.',
+    outside: null,
   }
 }
 
@@ -203,15 +213,22 @@ function previous(frequency: Frequency, points: readonly Point[], i: number): nu
   return target === null ? -1 : indexStartingAt(points, target)
 }
 
-/** The label says what the change is measured from. The key does not, because all are plain percent or points. */
-function changeUnit(series: SeriesInfo, kind: 'percent' | 'difference', since: string): { unit: DisplayUnit; scale: number } {
-  if (kind === 'percent') return { unit: { ...PERCENT, label: `Percent change ${since}`, generic: false }, scale: 1 }
+/** A change since 2015 and one since 2020 are different measures, so key and label both say what the base is. */
+function changeUnit(
+  series: SeriesInfo, kind: 'percent' | 'difference', base: string, words: string,
+): { unit: DisplayUnit; scale: number } {
+  if (kind === 'percent') {
+    return { unit: { key: `unit:percent:${base}`, label: `Percent change ${words}`, symbol: '%', caution: null }, scale: 1 }
+  }
   const nature = unitNature(series.unit.code)
   if (nature !== 'level') {
-    return { unit: { ...PERCENTAGE_POINTS, label: `Percentage points ${since}` }, scale: nature === 'fraction' ? 100 : 1 }
+    return {
+      unit: { key: `unit:percentage-points:${base}`, label: `Percentage points ${words}`, symbol: 'p.p.', caution: null },
+      scale: nature === 'fraction' ? 100 : 1,
+    }
   }
   const own = originalUnit(series)
-  return { unit: { ...own, key: `difference:${own.key}`, label: `Change ${since}, ${own.label}` }, scale: 1 }
+  return { unit: { ...own, key: `difference:${own.key}:${base}`, label: `Change ${words}, ${own.label}` }, scale: 1 }
 }
 
 function change(kind: 'percent' | 'difference', scale: number) {

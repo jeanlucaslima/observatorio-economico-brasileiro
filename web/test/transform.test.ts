@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { toDay } from '../src/domain/calendar'
+import { commonBase, firstValue, needsPositiveBase } from '../src/domain/baseline'
+import { toDay, toIso } from '../src/domain/calendar'
 import { applyTransform, unavailable, type Transform } from '../src/domain/transform'
 import type { Point, SeriesInfo } from '../src/domain/types'
 import { daily, info, missing, monthly, point } from './fixtures'
@@ -80,6 +81,23 @@ describe('interval', () => {
   it('starts at zero in the first period and stops at the last', () => {
     expect(values(info(), monthly('2026-01-01', [5, 10, 12, 15, 20]), interval('percent', '2026-02-10', '2026-04-10'))).toEqual([0, 20, 50])
   })
+  it('names its base in the unit, so changes since different periods never share a scale', () => {
+    const points = monthly('2015-01-01', Array.from({ length: 72 }, (_, i) => i + 1))
+    const unit = (kind: 'percent' | 'difference', from: string, series = info()) => applyTransform(series, points, interval(kind, from, '2020-01-01')).unit
+    for (const kind of ['percent', 'difference'] as const) {
+      expect(unit(kind, '2015-01-01').key).not.toBe(unit(kind, '2016-01-01').key)
+      expect(unit(kind, '2015-01-01').key).toBe(unit(kind, '2015-01-01').key)
+      expect(unit(kind, '2016-01-01').label).toMatch(/since the period of 1 Jan 2016/)
+    }
+    const rate = info({ unit: PERCENT })
+    expect(unit('difference', '2015-01-01', rate).key).not.toBe(unit('difference', '2016-01-01', rate).key)
+  })
+  it('says which side of it holds more records', () => {
+    const points = monthly('2026-01-01', [5, 10, 12, 15, 20])
+    expect(applyTransform(info(), points, interval('percent', '2026-02-10', '2026-04-10')).outside).toEqual({ before: true, after: true })
+    expect(applyTransform(info(), points, interval('percent', '2026-01-10', '2027-04-10')).outside).toEqual({ before: false, after: false })
+    expect(applyTransform(info(), points, YOY).outside).toBeNull()
+  })
   it('refuses an interval that ends before it starts', () => {
     expect(applyTransform(info(), monthly('2026-01-01', [1]), interval('percent', '2026-01-02', '2026-01-01')).problem).toMatch(/end after/)
   })
@@ -100,6 +118,27 @@ describe('units of a change', () => {
     const level = info()
     const points = monthly('2026-01-01', [1, 2])
     expect(applyTransform(level, points, DIFFERENCE).unit.key).not.toBe(applyTransform(level, points, { kind: 'original' }).unit.key)
+  })
+})
+
+describe('baseline', () => {
+  const view = { from: toDay('2020-01-01'), to: toDay('2026-12-31') }
+  const early = { title: 'Early', points: monthly('2019-01-01', Array.from({ length: 60 }, () => 1)) }
+  const late = { title: 'Late', points: monthly('2022-05-01', [-3, 0, 4]) }
+  it('skips values that are not above zero only for a ratio', () => {
+    expect(toIso(firstValue(late.points, view, false)!.start)).toBe('2022-05-01')
+    expect(toIso(firstValue(late.points, view, true)!.start)).toBe('2022-07-01')
+    expect(needsPositiveBase('rebase') && needsPositiveBase('percent-interval') && !needsPositiveBase('difference-interval')).toBe(true)
+  })
+  it('names the series that moves the common base of the others', () => {
+    expect(commonBase([early, late], view, false)).toEqual({ day: toDay('2022-05-01'), setBy: 'Late' })
+    expect(commonBase([early, early], view, false)).toEqual({ day: toDay('2020-01-01'), setBy: null })
+    // The first day of a daily series lies inside the first month of the monthly one, so nothing moves.
+    expect(commonBase([early, { title: 'Daily', points: [daily('2020-01-02', 1)] }], view, false)).toEqual({ day: toDay('2020-01-02'), setBy: null })
+  })
+  it('ignores a series with nothing in view', () => {
+    expect(commonBase([early, { title: 'Old', points: monthly('1990-01-01', [1]) }], view, true)).toEqual({ day: toDay('2020-01-01'), setBy: null })
+    expect(commonBase([{ title: 'Old', points: monthly('1990-01-01', [1]) }], view, true)).toBeNull()
   })
 })
 

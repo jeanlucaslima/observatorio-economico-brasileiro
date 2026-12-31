@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, request } from '../src/api/client'
+import { searchSeries } from '../src/api/catalog'
 import { parseWithDecimals } from '../src/api/json'
 import { loadHistory } from '../src/api/series'
 import { toIso } from '../src/domain/calendar'
@@ -50,6 +51,12 @@ describe('history', () => {
     serve({ data: { node: null } })
     await expect(loadHistory('a', { asOf: null, recordedBy: null }, new AbortController().signal)).rejects.toThrow(/does not exist/)
   })
+})
+
+it('asks for the latest values under the chosen dates', async () => {
+  const sent = serve({ data: { catalog: { search: { total: 0, series: [] } } } })
+  await searchSeries('ipca', {}, 0, { asOf: '2026-12-31', recordedBy: '2026-12-30T10:00:00Z' }, new AbortController().signal)
+  expect(sent[0]!.variables).toMatchObject({ asOf: '2026-12-31', recordedBy: '2026-12-30T10:00:00Z' })
 })
 
 describe('errors', () => {

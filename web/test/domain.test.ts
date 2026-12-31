@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   addMonths, calendarPeriod, indexContaining, nextStart, parseDay, periodLabel, toDay, toIso,
 } from '../src/domain/calendar'
-import { formatAxis, formatComputed, groupDigits, toNumber } from '../src/domain/decimal'
+import { formatAxis, formatComputed, groupDigits, shorten, toNumber } from '../src/domain/decimal'
 import { buildPath } from '../src/domain/gaps'
 import { arrangePanes, paneForNew, panesByUnit, type PlacedSeries } from '../src/domain/layout'
 import { originalUnit } from '../src/domain/units'
 import { deserialize, EMPTY, newSeries, serialize, seriesId, type Workspace } from '../src/domain/workspace'
 import { applyTransform } from '../src/domain/transform'
+import type { Frequency, Transformation } from '../src/domain/types'
 import { daily, info, missing, monthly, point } from './fixtures'
 
 describe('calendar', () => {
@@ -66,6 +67,12 @@ describe('decimal text', () => {
     expect(formatAxis(0.1 + 0.2)).toBe('0.3')
     expect(formatAxis(45_600_000)).toBe('45.6M')
   })
+  it('shortens long decimals for reading and leaves short ones alone', () => {
+    expect(shorten('193321.39472490305')).toBe('193,321.4')
+    expect(shorten('5.434312345')).toBe('5.434')
+    expect(shorten('0.0000000076183412')).toBe('7.618e-9')
+    expect(['5.4321', '1234567.89', '-12345678901', '0.10'].map(shorten)).toEqual(['5.4321', '1,234,567.89', '-12,345,678,901', '0.10'])
+  })
   it('never shows a small value as zero', () => {
     expect(formatComputed(7.6183e-9)).toBe('7.618e-9')
     expect(formatAxis(-7.6183e-9)).toBe('-7.62e-9')
@@ -116,19 +123,37 @@ describe('layout', () => {
   })
   it('flags an axis whose unit does not say what each series is a share of', () => {
     const [pane] = arrangePanes([placed('a', 0, 'percent'), placed('b', 0, 'percent')])
-    expect(pane!.axes[0]).toMatchObject({ label: 'Percent', mixedBases: true })
-    expect(arrangePanes([placed('a', 0, 'mwh'), placed('b', 0, 'mwh')])[0]!.axes[0]!.mixedBases).toBe(false)
+    expect(pane!.axes[0]).toMatchObject({ label: 'percent', caution: 'same unit, different things measured' })
+    expect(arrangePanes([placed('a', 0, 'mwh'), placed('b', 0, 'mwh')])[0]!.axes[0]!.caution).toBeNull()
+    expect(arrangePanes([placed('a', 0, 'index-2010-100'), placed('b', 0, 'index-2010-100')])[0]!.axes[0]!.caution).toMatch(/different things/)
+    expect(arrangePanes([placed('a', 0, 'brl-million'), placed('b', 0, 'brl-million')])[0]!.axes[0]!.caution).toMatch(/current and others at constant prices/)
   })
   it('keeps percent and percent per year apart', () => {
     expect(arrangePanes([placed('a', 0, 'percent'), placed('b', 0, 'percent-per-year')])[0]!.axes).toHaveLength(2)
+  })
+  it('keeps published changes apart from levels and from changes over another time', () => {
+    const percent = (id: string, transformation: Transformation, frequency: Frequency = 'MONTHLY') => ({
+      ...placed(id, 0, 'percent'), unit: originalUnit(info({ frequency, transformation, unit: { code: 'percent', name: 'Percent', symbol: '%' } })),
+    })
+    const axes = arrangePanes([
+      percent('level', 'NONE'), percent('month', 'CHANGE_ON_PREVIOUS_PERIOD'), percent('quarter', 'CHANGE_ON_PREVIOUS_PERIOD', 'QUARTERLY'),
+      percent('year', 'CHANGE_OVER_12_MONTHS'), percent('year too', 'CHANGE_OVER_12_MONTHS'), percent('ytd', 'CHANGE_YEAR_TO_DATE'),
+    ]).flatMap((p) => p.axes)
+    expect(axes.map((a) => [a.label, a.seriesIds.length])).toEqual([
+      ['Percent', 1], ['Percent, change on the previous period (monthly)', 1], ['Percent, change on the previous period (quarterly)', 1],
+      ['Percent, change over 12 months', 2], ['Percent, year-to-date change', 1],
+    ])
   })
   it('gives a series its own scale on request', () => {
     expect(arrangePanes([placed('a', 0, 'mwh'), placed('b', 0, 'mwh', true)])[0]!.axes).toHaveLength(2)
   })
   it('places a new series with its unit, otherwise alone', () => {
     const existing = [placed('a', 0, 'mwh'), placed('b', 1, 'brl')]
-    expect(paneForNew(existing, originalUnit(info({ unit: { code: 'brl', name: '', symbol: '' } })))).toBe(1)
-    expect(paneForNew(existing, originalUnit(info({ unit: { code: 'kg', name: '', symbol: '' } })))).toBe(2)
+    expect(paneForNew(existing, originalUnit(info({ unit: { code: 'brl', name: '', symbol: '' } })), [0, 1])).toBe(1)
+    expect(paneForNew(existing, originalUnit(info({ unit: { code: 'kg', name: '', symbol: '' } })), [0, 1])).toBe(2)
+    // Pane 4 belongs to a series still loading, whose unit is not known yet.
+    expect(paneForNew(existing, originalUnit(info({ unit: { code: 'kg', name: '', symbol: '' } })), [0, 1, 4])).toBe(5)
+    expect(paneForNew([], originalUnit(info()), [0])).toBe(1)
     expect(panesByUnit([placed('a', 5, 'mwh'), placed('b', 5, 'brl'), placed('c', 9, 'mwh')])).toEqual([0, 1, 0])
   })
 })
@@ -154,6 +179,14 @@ describe('workspace', () => {
       series: [{ id: 'nope' }, { id, color: 99, pane: -1, transform: { kind: 'rebase', reference: 'x' } }, { id }],
     }))
     expect(read).toEqual({ ...EMPTY, series: [{ ...newSeries(EMPTY, id, 0) }] })
+  })
+  it('accepts only the canonical ID of a series', () => {
+    const accepted = (raw: string) => deserialize(JSON.stringify({ version: 1, series: [{ id: raw }] })) !== null
+    expect(accepted(id)).toBe(true)
+    const padded = seriesId('bcb-sgs-10')
+    expect(padded).toMatch(/=$/)
+    expect([padded, padded.replace(/=+$/, ''), `${id.slice(0, 6)} ${id.slice(6)}`, `${id}\n`, btoa('Series:'), btoa('Series:a b'), btoa('Indicator:a')].map(accepted))
+      .toEqual([true, false, false, false, false, false, false])
   })
   it('gives each new series a free colour', () => {
     const one = { ...EMPTY, series: [newSeries(EMPTY, id, 0)] }

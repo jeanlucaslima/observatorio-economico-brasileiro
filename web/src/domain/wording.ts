@@ -7,10 +7,10 @@ export const FREQUENCY: Record<Frequency, string> = {
 }
 
 export const TRANSFORMATION: Record<Transformation, string> = {
-  NONE: 'None: values are as measured',
+  NONE: 'None recorded',
   CHANGE_ON_PREVIOUS_PERIOD: 'Change on the previous period, as published',
   CHANGE_OVER_12_MONTHS: 'Change over 12 months, as published',
-  CHANGE_YEAR_TO_DATE: 'Change since the start of the year, as published',
+  CHANGE_YEAR_TO_DATE: 'Year-to-date change, as published; the title says what it is compared with',
 }
 
 export const KIND: Record<ValueKind, string> = {

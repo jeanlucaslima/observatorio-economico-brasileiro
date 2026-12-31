@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calendarOf, calendarTimes, dashOf, sliceFor, thin, xOf } from '../src/chart/geometry'
+import { calendarOf, calendarTimes, clampRange, dashOf, sliceFor, thin, xOf } from '../src/chart/geometry'
 import { toDay } from '../src/domain/calendar'
 import { groupRepeated } from '../src/domain/repeated'
 import { buildPath } from '../src/domain/gaps'
@@ -8,6 +8,7 @@ import { buildRows, toCsv } from '../src/domain/table'
 import { applyTransform } from '../src/domain/transform'
 import type { Frequency, Point } from '../src/domain/types'
 import { EXAMPLES, openExample } from '../src/workflows/examples'
+import { TRANSFORMATION } from '../src/domain/wording'
 import { deserialize, serialize } from '../src/domain/workspace'
 import { daily, info, missing, monthly, point } from './fixtures'
 
@@ -35,6 +36,13 @@ describe('time axis', () => {
     expect(perDay('2024-01-01', '2025-01-01')).toBeCloseTo(0.37)
     expect(perDay('2026-01-06', '2026-03-17')).toBeCloseTo(0.37)
   })
+  it('clips a range to the data, and gives none if they do not meet', () => {
+    const range = (from: string, to: string) => clampRange({ from: toDay(from), to: toDay(to) }, calendar)
+    expect(range('2020-01-01', '2025-01-01')).toEqual({ from: calendar.from, to: toDay('2025-01-01') })
+    expect(range('1950-01-01', '1960-01-01')).toBeNull()
+    expect(range('2030-01-01', '2031-01-01')).toBeNull()
+    expect([clampRange(null, calendar), clampRange({ from: 0, to: 1 }, null)]).toEqual([null, null])
+  })
   it('includes a neighbour on each side of what is visible', () => {
     const months = monthly('2026-01-01', [1, 2, 3, 4, 5, 6])
     expect(sliceFor(months, toDay('2026-03-05'), toDay('2026-03-20'))).toEqual([1, 4])
@@ -56,10 +64,10 @@ describe('time axis', () => {
 describe('readout', () => {
   const read = (points: Point[], iso: string, frequency: Frequency = 'MONTHLY') => {
     const shown = original(points)
-    return readAt(shown, buildPath(shown, frequency).gaps, frequency, toDay(iso))
+    return readAt({ points: shown, outside: null }, buildPath(shown, frequency).gaps, frequency, toDay(iso))
   }
   it('labels a value with the period containing the day', () => {
-    expect(read([point('2026-07-01', '2026-09-30', 1234.5)], '2026-08-20', 'QUARTERLY')).toEqual({ period: 'Q3 2026', value: '1,234.5', detail: null })
+    expect(read([point('2026-07-01', '2026-09-30', 1234.5)], '2026-08-20', 'QUARTERLY')).toEqual({ period: 'Q3 2026', value: '1,234.5', exact: '1,234.5', detail: null })
   })
   it('tells apart the reasons for having no value', () => {
     const points = [...monthly('2026-01-01', [1]), missing('2026-02-01', '2026-02-28', 'SUPPRESSED'), ...monthly('2026-05-01', [5])]
@@ -68,6 +76,17 @@ describe('readout', () => {
     expect(read(points, '2025-12-31').detail).toBe('Starts Jan 2026')
     expect(read(points, '2026-06-01').detail).toBe('Ends May 2026')
     expect(read([daily('2026-12-24', 1), daily('2026-12-28', 1)], '2026-12-26', 'BUSINESS_DAILY').detail).toMatch(/weekend/)
+  })
+  it('tells the end of a chosen interval from the end of the data', () => {
+    const t = applyTransform(info(), monthly('2026-01-01', [1, 2, 3, 4, 5]),
+      { kind: 'percent', basis: { type: 'interval', from: toDay('2026-02-01'), to: toDay('2026-04-01') } })
+    const detail = (iso: string) => readAt(t, [], 'MONTHLY', toDay(iso)).detail
+    expect(detail('2026-01-10')).toBe('Outside the chosen interval, which starts Feb 2026')
+    expect(detail('2026-05-10')).toBe('Outside the chosen interval, which ends Apr 2026')
+  })
+  it('gives a short value for reading and the exact one beside it', () => {
+    const p = { ...point('2026-01-01', '2026-01-31', 1), text: '193321.39472490305', value: 193321.39472490305 }
+    expect(read([p], '2026-01-05')).toMatchObject({ value: '193,321.4', exact: '193,321.39472490305' })
   })
   it('names an unusual kind and stage', () => {
     expect(read([point('2026-01-01', '2026-01-31', 1, { kind: 'FORECAST', stage: 'PROVISIONAL' })], '2026-01-01').detail).toBe('Forecast, provisional')
@@ -84,12 +103,26 @@ describe('table', () => {
   it('keeps periods that reach into the range', () => {
     expect(buildRows([quarter], { start: toDay('2026-02-01'), end: toDay('2026-02-02') })).toHaveLength(1)
   })
-  it('exports the recorded text next to the calculated value', () => {
+  it('exports the recorded text next to the calculation, its base and the evidence dates', () => {
     const recorded = [{ ...monthly('2026-01-01', [1.5])[0]!, text: '1.500' }, missing('2026-02-01', '2026-02-28', 'SUPPRESSED')]
-    const csv = toCsv([{ internalId: 'x', title: 'A, "b"', unit: 'Reais', shownAs: 'Rebase', shownUnit: 'Index', recorded, shown: applyTransform(info(), recorded, { kind: 'rebase', reference: toDay('2026-01-01') }).points }])
-    const lines = csv.split('\r\n')
-    expect(lines[1]).toBe('x,"A, ""b""",Jan 2026,2026-01-01,2026-01-31,1.500,Reais,OBSERVED,UNSPECIFIED,,2026-12-30,Rebase,100,Index,OBSERVED,UNSPECIFIED')
-    expect(lines[2]).toContain(',,Reais,MISSING,UNSPECIFIED,SUPPRESSED,')
+    const { points: shown, unit, calculation } = applyTransform(info(), recorded, { kind: 'rebase', reference: toDay('2026-01-01') })
+    const csv = toCsv([{
+      internalId: 'x', title: 'A, "b"', unit: 'Reais', shownAs: 'Rebase', shownUnit: unit.label, recorded, shown, calculation,
+      asOf: '2026-12-31', recordedBy: '2026-12-30T10:00:00Z',
+    }])
+    // Without the mark Excel reads UTF-8 as something else and breaks every accent.
+    expect(csv.startsWith('\uFEFFseries,')).toBe(true)
+    const [header, first, second] = csv.split('\r\n').map((l) => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/))
+    const row = Object.fromEntries(header!.map((name, i) => [name.replace('\uFEFF', ''), first![i]]))
+    expect(row).toEqual({
+      series: 'x', title: '"A, ""b"""', period: 'Jan 2026', period_start: '2026-01-01', period_end: '2026-01-31',
+      recorded_value: '1.500', recorded_unit: 'Reais', kind: 'OBSERVED', stage: 'UNSPECIFIED', missing_reason: '',
+      known_from_usually_our_retrieval_date: '2026-12-30', shown_as: 'Rebase',
+      calculation: 'value ÷ value in the reference period × 100', calculation_reference: 'Jan 2026',
+      shown_value: '100', shown_unit: '"Index, period of 1 Jan 2026 = 100"', shown_kind: 'OBSERVED', shown_stage: 'UNSPECIFIED',
+      as_of: '2026-12-31', recorded_by: '2026-12-30T10:00:00Z',
+    })
+    expect(second!.slice(5, 10)).toEqual(['', 'Reais', 'MISSING', 'UNSPECIFIED', 'SUPPRESSED'])
   })
 })
 
@@ -97,6 +130,11 @@ it('counts repeated findings once', () => {
   const finding = (run: number, period: string | null) => ({ run, period })
   expect(groupRepeated([finding(3, null), finding(2, '2026-01-01'), finding(1, null)], (f) => f.period))
     .toEqual([{ item: finding(3, null), count: 2 }, { item: finding(2, '2026-01-01'), count: 1 }])
+})
+
+it('words published changes without claiming more than the record does', () => {
+  expect(TRANSFORMATION.NONE).toBe('None recorded')
+  expect(TRANSFORMATION.CHANGE_YEAR_TO_DATE).toBe('Year-to-date change, as published; the title says what it is compared with')
 })
 
 it.each(EXAMPLES)('example "$name" is a valid workspace', (example) => {

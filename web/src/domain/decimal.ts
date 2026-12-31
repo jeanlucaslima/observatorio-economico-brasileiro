@@ -31,6 +31,14 @@ export function formatComputed(value: number): string {
   return value.toLocaleString('en-US', { maximumFractionDigits: decimalsFor(value) })
 }
 
+/** A recorded value cut to a readable length. The full digits must be one step away wherever this is used. */
+export function shorten(text: string): string {
+  const value = toNumber(text)
+  const decimals = /\.(\d+)/.exec(text)?.[1]?.length ?? 0
+  const digits = text.replace(/E.*$/i, '').replace(/^-?[0.]*/, '').replace('.', '').length
+  return value === null || decimals <= 2 || (digits <= 7 && !isTiny(value)) ? groupDigits(text) : formatComputed(value)
+}
+
 /** Short labels for a price axis. */
 export function formatAxis(value: number): string {
   if (isTiny(value)) return value.toExponential(2)

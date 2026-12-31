@@ -13,8 +13,8 @@ export interface Axis {
   side: 'left' | 'right'
   key: string
   label: string
-  /** True if different indicators share a unit, such as percent, that does not say what each is a share of. */
-  mixedBases: boolean
+  /** Set if different indicators share a unit that leaves open whether they are comparable. */
+  caution: string | null
   seriesIds: string[]
 }
 
@@ -41,7 +41,7 @@ export function arrangePanes(series: readonly PlacedSeries[]): PaneLayout[] {
       side: i % 2 === 0 ? 'right' : 'left',
       key,
       label: [...new Set(members.map((m) => m.unit.label))].join(' / '),
-      mixedBases: members.some((m) => m.unit.generic) && new Set(members.map((m) => m.indicatorId)).size > 1,
+      caution: new Set(members.map((m) => m.indicatorId)).size > 1 ? members.find((m) => m.unit.caution)?.unit.caution ?? null : null,
       seriesIds: members.map((m) => m.id),
     }))
     for (let i = 0; i < axes.length; i += 2) {
@@ -55,11 +55,14 @@ function scaleKey(s: PlacedSeries): string {
   return s.ownScale ? `own:${s.id}` : s.unit.key
 }
 
-/** Where a new series goes: with series of the same unit if there are any, otherwise in a pane of its own. */
-export function paneForNew(existing: readonly PlacedSeries[], unit: DisplayUnit): number {
+/**
+ * Where a new series goes: with series of the same unit if there are any, otherwise in a pane of its own.
+ * `taken` lists the panes of all series, since the unit of one still loading may not be known.
+ */
+export function paneForNew(existing: readonly PlacedSeries[], unit: DisplayUnit, taken: readonly number[]): number {
   const match = existing.find((s) => !s.ownScale && s.unit.key === unit.key)
   if (match) return match.pane
-  return existing.length ? Math.max(...existing.map((s) => s.pane)) + 1 : 0
+  return Math.max(-1, ...taken) + 1
 }
 
 /** One pane per unit, in order of first appearance. */

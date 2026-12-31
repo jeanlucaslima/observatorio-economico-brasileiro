@@ -60,7 +60,10 @@ export function serialize(workspace: Workspace): string {
     ['from', 'to', 'reference'].includes(key) && typeof value === 'number' ? toIso(value) : value)
 }
 
-/** Null if `text` is not a workspace. Invalid parts fall back to their defaults and invalid series are left out. */
+/**
+ * Null if `text` is not a workspace or none of its series can be read. Otherwise invalid parts fall back to
+ * their defaults and invalid series are left out.
+ */
 export function deserialize(text: string): Workspace | null {
   let raw: unknown
   try {
@@ -77,6 +80,7 @@ export function deserialize(text: string): Workspace | null {
     seen.add(parsed.id)
     series.push(parsed)
   }
+  if (raw.series.length && !series.length) return null
   return {
     version: 1,
     name: typeof raw.name === 'string' ? raw.name.slice(0, 120) : EMPTY.name,
@@ -123,7 +127,9 @@ function readSeries(raw: unknown): WorkspaceSeries | null {
 
 function isSeriesId(id: string): boolean {
   try {
-    return atob(id).startsWith('Series:')
+    const text = atob(id)
+    // The server knows one spelling only: other ones, such as without padding, would never load.
+    return /^Series:\S+$/.test(text) && btoa(text) === id
   } catch {
     return false
   }
