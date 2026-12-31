@@ -784,7 +784,7 @@
     "implemented": {
       "status": "Connector implemented",
       "asOf": "2026-12-30",
-      "note": "Not merged (branch pending/anac-sums): every figure would be our own sum of airline rows. Owner decision."
+      "note": "Merged but switched off (not in the portfolio): every figure would be our own sum of airline rows. Owner decision."
     }
   },
   {

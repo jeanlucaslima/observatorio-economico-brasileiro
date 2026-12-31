@@ -52,7 +52,7 @@ evidence reachable through the graph. It does not mean every series of the publi
 | 05 Gross tax burden (CTB) | Integration verified | Yearly, by level of government, 2010–2025. |
 | 10 Novo CAGED | Partial coverage | National admissions, separations and balance from January 2020 come from Ipeadata, with and without late declarations. The Ministry's nine workbooks are kept, not read. Months January 2020 to May 2024 are complete, though editions are missing. From July 2024 the workbook is only on Google Drive (robots.txt disallows fetching). Licence CC BY-ND 3.0; nothing of it is published outside. Formal job stocks, by sector and section, come from SGS (package 01). See [acquired files](acquired-files.md). |
 | 24 Fundação SEADE | Integration verified | São Paulo monthly and quarterly GDP. No licence declared. |
-| 40 ANAC | Connector implemented | Not merged (branch pending/anac-sums): every figure would be our own sum of airline rows. Owner decision. |
+| 40 ANAC | Connector implemented | Merged but switched off (not in the portfolio): every figure would be our own sum of airline rows. Owner decision. |
 | 37 ANEEL | Partial coverage | Installed capacity by state and by source, and the tariff flag charge. Tariffs and SAMP too large as CSV. |
 | 27 BCB Pix | Integration verified | Monthly Pix count and value, and registered users. |
 | 28 BCB payment statistics | Partial coverage | TED, boleto, cheque, DOC and TEC monthly; cards, withdrawals, intrabank transfers, direct debit, agreements quarterly; intrabank operations by kind; contested Pix transactions (MED) from 2025. Pix by nature, cards issued, terminals and fees exist only as cross-classified rows or by state: not read. |

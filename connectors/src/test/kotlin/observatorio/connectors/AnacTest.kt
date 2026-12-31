@@ -34,7 +34,7 @@ private fun String.with(vararg changes: Pair<String, String>) =
     split(";").toMutableList().also { cells -> changes.forEach { (column, value) -> cells[ANAC_HEADER.indexOf(column)] = value } }.joinToString(";")
 
 class AnacStatisticsServiceTest : SourceServiceContract() {
-    override val service = Portfolio().services.single { service -> service.datasets.any { it.dataset.id == "anac-air-transport-statistics" } }
+    override val service = anac().services.single()
     override val need = SyncNeed(
         "anac-air-transport-statistics", "anac-resumo-anual-csv", listOf("anac-passengers-paid-domestic"),
         LocalDate.parse("2025-01-01"), LocalDate.parse("2025-12-31"), setOf(NeedReason.REQUESTED),

@@ -17,7 +17,7 @@ A derived observation is a value that **we** calculated from stored observations
 | Not additive | Ratios, averages, medians and opening times are never summed or averaged without their weights |
 | Time | Known from the day its last input was known. `asOf` must give the value computable from what was known then |
 
-**First uses:** IF.data totals by segment, `pending/anac-sums` and `pending/transfers-sums`. The two branches predate these rules: they store sums as ordinary
+**First uses:** IF.data totals by segment, `Anac.kt` and `TreasuryTransfers.kt`. The two connectors, merged but switched off, predate these rules: they store sums as ordinary
 observations and must be reworked, not merged as they are.
 
 **Questions for the owner:** is a missing input always fatal? For IF.data, do institutions that did not report count as missing or as outside the total?
