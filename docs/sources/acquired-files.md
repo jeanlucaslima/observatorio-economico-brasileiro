@@ -17,13 +17,32 @@ The staging copies and manifests are in `data/acquired/` on the owner's machine.
 | `memp-mapa-de-empresas-panel` | 5 workbooks: openings Apr 2020, Apr 2026 and 2010; closures 2018; opening time 2019 | Data, generated on request with our filters | CC BY-ND 3.0, footer of gov.br |
 | `memp-mapa-de-empresas-documentation` | 1 PDF manual | Documentation | CC BY-ND 3.0, footer of gov.br |
 
-**CC BY-ND allows no derived works.** Whether series read from these files may be republished is the owner's decision.
+External publication of anything read from the CAGED and Mapa files is **not approved**. See the terms below.
 
 Not registered: the panel's openings of 1994–2000 (33,907,037 bytes, over the 32 MiB limit, and incomplete: see below).
 
 **Unsuccessful responses.** The bulletins archive also holds 20 HTML pages, a script challenge the site gave the
 engine on an earlier night. The tables are append-only, so they stay. Tell them apart by `content_type = 'text/html'`,
 or by the hashes at the end of this page. The PDFs came later from the same addresses.
+
+## Terms of the CAGED and Mapa files
+
+What was read on 2026-12-30. This is a reading of the texts, not legal advice.
+
+| Source | What it says | What it covers |
+|---|---|---|
+| Footer of both ministries' sites | "Todo o conteúdo deste site" is under CC BY-ND 3.0 | The site as a whole. Neither the files nor their pages state terms of their own |
+| [Decree 8.777/2016](https://www2.camara.leg.br/legin/fed/decret/2016/decreto-8777-11-maio-2016-783082-normaatualizada-pe.html), art. 4, as changed in 2019 | Data made available by the federal executive are "de livre utilização" by society. § 1 allows free use of databases whose copyright belongs to the Union. § 2 obliges the publisher to name any third party that holds rights | Federal executive data in general |
+| [Law 9.610/1998](https://www2.camara.leg.br/legin/fed/lei/1998/lei-9610-19-fevereiro-1998-365399-normaatualizada-pl.html), art. 7 § 2 and art. 87 | Protection of a database does not cover the data themselves. The holder controls the form of its structure: copying it, adapting it, distributing it | Any database |
+| Open data pages of the MTE and the MEMP | Both define open data as free to use without licence restrictions. The MEMP lists the Mapa's monthly workbooks in its open data repository | The MEMP workbooks clearly. The panel exports, the bulletins and the CAGED tables are not named there |
+
+- **Faithful extraction** (a figure copied with its period, place, unit and source) takes facts, which the law leaves
+  unprotected, and the decree points the same way. This supports reading the files and keeping observations here.
+- **Copies and adaptations** (redistributing a workbook, a translated or rearranged version of its tables, a bulletin's text
+  or charts) are what the no-derivatives footer and article 87 reach. The decree seems to allow this for the Union's
+  own databases, but it and the footer do not say the same thing.
+- **Open:** no licence specific to either dataset was found, and dados.gov.br answers 401 to a plain client. Before publishing,
+  ask the MTE and the MEMP (drei@memp.gov.br) in writing which terms apply. Derived figures, once they exist, must be marked as ours.
 
 ## Novo CAGED
 
@@ -67,8 +86,8 @@ or by the hashes at the end of this page. The PDFs came later from the same addr
   A wrong path answers success with the text "Erro interno - Internal error", so check that the body is JSON.
 - **The totals on the page are calculated by the page.** Its code starts each cell at zero and adds the institution rows.
   Recomputing all 180 totals of the sample (18 groups × 10 columns) from its 1,388 institutions gave no difference.
-  For the eight summable columns traced to the files, no entity carries a system-wide value. A total stored by us would be our own sum (the
-  open decision on derived sums), though BCB does mark which columns may be added.
+  For the eight summable columns traced to the files, no entity carries a system-wide value. A total stored by us would be our own sum,
+  marked as derived, though BCB does mark which columns may be added.
 - **Files of a quarter.** `cadastro…_1009/1005/1006`: institutions (prudential, financial, individual). `dados…_1..5`: values.
   `info`: columns. `filtro`: groupings. `sel`: institution types. `trel…`: report layouts, not captured for 2026-09.
 - About 2,000 entities in `dados` are in none of the three registers. Report them, do not drop them silently.
@@ -82,7 +101,7 @@ Three different things, not to be spliced:
 
 | | Earliest | What it is |
 |---|---|---|
-| Bulletins | First edition 2020, first four months. Its chart gives January–April totals back to 2010 | What was published at the time |
+| Bulletins | First edition 2020, first four months. Its chart gives January–April totals back to 2010 | What was published at the time, from 2020 on. The totals for 2010 to 2019 are what the register said in 2020 |
 | Panel: openings and closures by date | Filter starts in 1931 | **Today's register, sorted by date.** Not what was observed then |
 | Panel: opening time | January 2019 | Earlier months are empty |
 | Panel: active companies | None | Always today's stock, whatever dates are chosen |
