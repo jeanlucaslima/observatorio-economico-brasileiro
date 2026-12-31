@@ -47,9 +47,11 @@ data class HttpLimits(
 /**
  * The GraphQL endpoint and the browser client, on the loopback address only.
  *
- * An operation that exceeds [HttpLimits.execution] is answered with `TIMEOUT` and its coroutine is cancelled,
- * so no further resolver starts. A database statement already running is not interrupted: it ends by itself or
- * by the sessions' `statement_timeout`, and its slot stays taken until then.
+ * An operation that exceeds [HttpLimits.execution] is answered with `TIMEOUT` and its coroutine is cancelled, so no
+ * further resolver starts. Cancelling interrupts no JDBC statement: each runs until it ends, or until the sessions'
+ * `statement_timeout` ends it. That bounds one statement, not one store call: a call that runs statement after
+ * statement stops between them only where it checks for cancellation, and otherwise runs them all. The operation
+ * keeps its slot until its last call has returned, however long that takes.
  */
 class HttpService(
     port: Int,

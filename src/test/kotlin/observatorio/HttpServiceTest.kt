@@ -25,7 +25,9 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import observatorio.knowledge.ObservationPage
 import observatorio.knowledge.ObservationQuery
 import observatorio.knowledge.ObservationReader
@@ -384,6 +386,25 @@ class HttpServiceTest {
         assertEquals("TIMEOUT", response.errors.single().at("extensions", "code"))
         Thread.sleep(300)
         assertEquals(2 to 2, started.get() to cancelled.get())
+    }
+
+    @Test
+    fun `keeps the slot of a stopped operation until its blocking work has returned`() {
+        val release = CountDownLatch(1)
+        val blocking = object : ObservationReader by store {
+            override suspend fun observations(query: ObservationQuery): ObservationPage {
+                // As a JDBC call is: cancelling does not reach it.
+                withContext(Dispatchers.IO) { release.await(10, TimeUnit.SECONDS) }
+                return store.observations(query)
+            }
+        }
+        val service = serve(blocking, HttpLimits(running = 1, queued = 0, execution = 300.milliseconds))
+        val query = "{ catalog { series(limit: 1) { observations { count } } } }"
+        assertEquals("TIMEOUT", service.ask(query).errors.single().at("extensions", "code"))
+        assertEquals(503, service.ask("{ __typename }").status)
+        release.countDown()
+        Thread.sleep(500)
+        assertEquals(200, service.ask("{ __typename }").status)
     }
 
     @Test
